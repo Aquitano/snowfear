@@ -242,8 +242,6 @@ impl MenuKind {
                 Choice::Try(Try::Deeper),
                 Choice::Back,
             ],
-            // In a browser there is no way to the other computer.
-            MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
             MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Crew, Choice::Back],
             MenuKind::Crew { .. } => &[Choice::Back],
             MenuKind::Call => &[Choice::HangUp],
@@ -293,9 +291,7 @@ impl MenuKind {
 /// first. Only this computer knows of it, so it is not there while several share a world.
 pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choice] {
     match kind {
-        #[cfg(not(target_arch = "wasm32"))]
         MenuKind::Crew { forget } => party.crew.rows(forget),
-        #[cfg(not(target_arch = "wasm32"))]
         MenuKind::Together if party.crew.private => &[Choice::Back, Choice::HangUp],
         MenuKind::Title if updater.offer().is_some() && !party.is_together() => &[
             Choice::Begin,

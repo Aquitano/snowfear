@@ -1,5 +1,6 @@
 //! The ice that grows over the screen when the player is freezing.
 
+use crate::dice::Dice;
 use std::f32::consts::{FRAC_PI_3, SQRT_2};
 
 use bevy::{prelude::*, render::render_resource::TextureFormat};
@@ -173,7 +174,7 @@ pub fn frost_image(canvas: UVec2) -> Image {
         };
         roots.push((side, (40.0 + rng.f32() * 150.0) * rest));
     }
-    rng.shuffle(&mut roots);
+    rng.mix(&mut roots);
     for (root, length) in roots {
         let stem = Stem {
             angle: (size / 2.0 - root).to_angle() + (rng.f32() - 0.5) * 1.5,

@@ -19,7 +19,11 @@ Windows and macOS warn you the first time, because nobody has paid them to vouch
 
 ## Play with friends
 
-Everybody needs the same version. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to the others in any chat. They copy it and choose "Join friends". You need no account.
+Everybody needs the same build. You need no account.
+
+Choose "With friends", then "Invite friends". On the website, choose "Copy link". If you opened the HTML file, choose "Copy code". The desktop game copies a code for you. Send the invite to up to three friends.
+
+In a browser, open the link and choose "Join". You can also choose "With friends", then "Join friends", paste either a link or a code and choose "Join". On desktop, copy the link or code before you choose "With friends" and "Join friends". The title page shows who's here. The host starts the round.
 
 Whoever has the code can join, so send it only to people you want in your game.
 
@@ -68,7 +72,7 @@ mise run play
 ```
 
 - `mise run check` checks the formatting, runs the lints, and runs the tests, which play the game without a window.
-- `mise run web` builds `dist/snowfear.html`, one file that runs in any browser with WebGL 2. You can only play alone there.
+- `mise run web` builds a standalone `dist/snowfear.html` and a website in `dist/site/`. Open the file in a browser with WebGL 2, or publish the contents of `dist/site/` together over HTTPS. The website downloads Tailcat the first time you use co-op.
 - `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, choose a destination on the title page or press **4** for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **G** shows the map and tour keys. **I** visits the first street. **J** visits the shelters. At the plant, use **I** for the wheel, gate and turbine and **J** for the cooling pumps. **Y** takes you to the freight line with a sample load. **U** takes you back aboard with the six plans and building materials. **L** rides the train into this stop again. **B** visits the branch bosses. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
 
 A game you build yourself never looks for updates.

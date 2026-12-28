@@ -12,6 +12,7 @@ mod choices;
 mod cold;
 mod controls;
 mod country;
+mod dice;
 mod draught;
 mod dread;
 mod effects;

@@ -1,5 +1,6 @@
 //! What happens to whoever is killed: it is hit, staggers, falls and bursts open, and is soon gone.
 
+use crate::dice::Dice;
 use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
@@ -232,7 +233,7 @@ fn spill(
     // More people kill more, but the train burns no more. So of three or four bodies only two have
     // something on them.
     let players = run.players();
-    let is_empty = players > 2 && chance.0.usize(..players) >= 2;
+    let is_empty = players > 2 && chance.0.index(players) >= 2;
     // Nobody lives on those who come for them.
     let times = match is_poor || is_empty {
         true => 0,
@@ -371,10 +372,7 @@ fn worth(breed: Breed, times: u32, rng: &mut fastrand::Rng) -> Vec<Loot> {
     let mut drops = vec![Loot::Ember; breed.embers() as usize];
     for _ in 0..times {
         drops.extend(match breed {
-            Breed::Walker => vec![
-                *rng.choice(&[Loot::Coal, Loot::Scrap])
-                    .unwrap_or(&Loot::Coal),
-            ],
+            Breed::Walker => vec![*rng.draw(&[Loot::Coal, Loot::Scrap]).unwrap_or(&Loot::Coal)],
             Breed::Crawler if rng.bool() => vec![Loot::Coal],
             Breed::Crawler | Breed::Driver => Vec::new(),
             Breed::Shooter => vec![Loot::Rounds, Loot::Scrap],

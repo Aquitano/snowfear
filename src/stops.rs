@@ -1,6 +1,7 @@
 //! The places the train can stop at. Each map lies along the near side of the train, with the first
 //! column at x = 4 and the first row at y = -5.
 
+use crate::dice::Dice;
 use std::sync::LazyLock;
 
 pub mod arenas;
@@ -2347,7 +2348,7 @@ pub fn spawn_stop(
         fronts::install(commands, art, stop, offset);
     }
     let mut finds = run.still_out_there();
-    run.rng.shuffle(&mut finds);
+    run.rng.mix(&mut finds);
     let mut places = Vec::new();
     let mut seats = Vec::new();
     // As long as the sun is up they sleep in the warmth behind the glass. That is settled now, or dusk
@@ -2749,7 +2750,7 @@ pub fn spawn_stop(
         }
         return (blocked, cover);
     }
-    run.rng.shuffle(&mut seats);
+    run.rng.mix(&mut seats);
     let sleepers = (3 + run.trips as usize).min(seats.len());
     let has_sleepers = !seats.is_empty();
     for (index, seat) in seats.into_iter().take(sleepers).enumerate() {
@@ -2803,7 +2804,7 @@ pub fn spawn_stop(
         // The others are in there.
         crowd.truncate(crowd.len().div_ceil(3));
     }
-    run.rng.shuffle(&mut places);
+    run.rng.mix(&mut places);
     let ground = bounds(stop);
     let is_open = |cell: IVec2| ground.contains(cell) && !blocked.contains(&cell);
     // The station has a fire of its own that is not good for anybody.

@@ -3,7 +3,6 @@
 //! it. Guests only talk to the host, who passes everything on. The order in which that comes is the same
 //! for everybody, so whoever joins or leaves does it in the same step everywhere.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod crew;
 
 use std::{
@@ -56,7 +55,6 @@ const BROKEN: &str = "The connection is broken. Call again.";
 
 #[derive(Resource, Default)]
 pub struct Party {
-    #[cfg(not(target_arch = "wasm32"))]
     pub crew: crew::Crew,
     /// The seat of the player at this computer. The host has the first one.
     pub me: usize,
@@ -681,6 +679,15 @@ pub fn use_telephone(
     mut menu: ResMut<Menu>,
     mut next: ResMut<NextState<Screen>>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(code) = snowfearTakeJoin()
+        && party.is_alone()
+        && matches!(menu.kind, Some(MenuKind::Title | MenuKind::Friend))
+    {
+        party.join(&code, run.legacy.progress);
+        menu.open(MenuKind::Call);
+        return;
+    }
     let gives_up = party.is_waiting() && keys.just_pressed(KeyCode::Escape);
     if gives_up && party.is_host() {
         if let Some(who) = party.can_go_on_without() {
@@ -693,7 +700,6 @@ pub fn use_telephone(
     match party.wants.take() {
         _ if gives_up => party.leave(""),
         Some(Choice::HangUp) => party.leave(""),
-        #[cfg(not(target_arch = "wasm32"))]
         Some(
             choice @ (Choice::Refresh | Choice::Contact(_) | Choice::OpenCrew | Choice::Remember),
         ) => {
@@ -718,16 +724,21 @@ pub fn use_telephone(
             return;
         }
         Some(Choice::Join) if party.is_alone() => {
-            let copied = clipboard.fetch_text().poll_result();
-            let copied = copied.and_then(Result::ok);
-            let code = copied.as_deref().and_then(find_code).map(String::from);
-            // Whoever has lost their friends may have copied something else since.
-            match code.or_else(|| party.code.clone()) {
-                Some(code) => {
-                    party.join(&code, run.legacy.progress);
-                    menu.open(MenuKind::Call);
+            #[cfg(target_arch = "wasm32")]
+            snowfearInvite(party.code.as_deref().unwrap_or_default(), false);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let copied = clipboard.fetch_text().poll_result();
+                let copied = copied.and_then(Result::ok);
+                let code = copied.as_deref().and_then(find_code).map(String::from);
+                // Whoever has lost their friends may have copied something else since.
+                match code.or_else(|| party.code.clone()) {
+                    Some(code) => {
+                        party.join(&code, run.legacy.progress);
+                        menu.open(MenuKind::Call);
+                    }
+                    _ => party.news = "Copy the code first.".into(),
                 }
-                _ => party.news = "Copy the code first.".into(),
             }
             return;
         }
@@ -736,6 +747,20 @@ pub fn use_telephone(
     next.set(Screen::Title);
 }
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    fn snowfearInvite(code: &str, hosting: bool);
+    fn snowfearTakeJoin() -> Option<String>;
+}
+
+#[cfg(target_arch = "wasm32")]
+fn copy(_: &mut Clipboard, code: String) -> &'static str {
+    snowfearInvite(&code, true);
+    "Waiting for friends ..."
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn copy(clipboard: &mut Clipboard, code: String) -> &'static str {
     match clipboard.set_text(code) {
         Ok(_) => "The code is copied. Send it to your friends and wait.",
@@ -744,6 +769,7 @@ fn copy(clipboard: &mut Clipboard, code: String) -> &'static str {
 }
 
 /// People copy a bit more than the code now and then.
+#[cfg(not(target_arch = "wasm32"))]
 fn find_code(text: &str) -> Option<&str> {
     text.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '-' && letter != '_')
         .find(|word| word.starts_with("tc") && word.len() > 40)
@@ -754,7 +780,6 @@ pub fn keep_in_touch(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     let is_title = *world.resource::<State<Screen>>().get() == Screen::Title;
     world.resource_scope(|world, mut party: Mut<Party>| {
-        #[cfg(not(target_arch = "wasm32"))]
         party.update_crew(
             is_title,
             matches!(world.resource::<Menu>().kind, Some(MenuKind::Crew { .. })),
@@ -825,13 +850,10 @@ impl Party {
             };
             let Some(news) = link.hear() else { return };
             match news {
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Open(name) => {
                     self.news = format!("Open to crew. Friends can join {name} from Saved crew.")
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Listing(..) => {}
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Note(line, note @ (Note::Remember | Note::Card(_))) => {
                     self.pairing(line, note)
                 }
@@ -1033,7 +1055,6 @@ impl Party {
             return;
         };
         let guest = host.guests.remove(index);
-        #[cfg(not(target_arch = "wasm32"))]
         self.crew.disconnected(line);
         if why != Why::Left {
             host.link.send(line, Note::Out(why));

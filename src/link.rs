@@ -1,12 +1,10 @@
 //! The connection to the computers of the others, as the game sees it: notes go out, news come in. The
 //! host has a line to each guest, and a guest has one to the host. Guests do not know each other's.
 
-// In a browser there is nobody at the other end.
-#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
-
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg_attr(target_arch = "wasm32", path = "link/browser_crew.rs")]
 pub mod crew;
-#[cfg(not(target_arch = "wasm32"))]
 mod tunnel;
 
 use std::{
@@ -39,6 +37,43 @@ impl std::fmt::Debug for Card {
         f.write_str("Card")
     }
 }
+
+pub const LIMIT: usize = 6;
+
+impl Card {
+    pub(super) fn new(code: &str) -> Self {
+        let mut card = Self([0; CARD_BYTES]);
+        card.0[..code.len()].copy_from_slice(code.as_bytes());
+        card
+    }
+
+    pub(super) fn code(&self) -> anyhow::Result<&str> {
+        Ok(std::str::from_utf8(&self.0)?.trim_end_matches('\0'))
+    }
+}
+
+/// Stable call signs instead of sharing a login or computer name.
+fn name(key: [u8; 32]) -> String {
+    let names = [
+        "Pine", "Snow", "Hare", "Fox", "Owl", "Wolf", "Birch", "Elk", "Pike", "Crow", "Lynx",
+        "Ash", "Seal", "Oak", "Deer", "Bear",
+    ];
+    let [a, b, c, ..] = key;
+    format!(
+        "{} {:04X}",
+        names[usize::from(a % 16)],
+        u16::from_le_bytes([b, c])
+    )
+}
+
+#[derive(Clone, Copy)]
+pub enum Edit {
+    Read,
+    Prepare,
+    Add(Card),
+    Forget(usize),
+}
+
 /// How long the last words may take when the window closes.
 const GOODBYE: Duration = Duration::from_millis(400);
 
@@ -154,9 +189,7 @@ impl Note {
 }
 
 pub enum News {
-    #[cfg(not(target_arch = "wasm32"))]
     Listing(usize, String),
-    #[cfg(not(target_arch = "wasm32"))]
     Open(String),
     /// The host waits. Whoever has this code can join.
     Code(String),
@@ -203,18 +236,6 @@ impl Link {
             thread: None,
         };
         (link, notes, tell)
-    }
-}
-
-/// The title offers neither of the two in a browser.
-#[cfg(target_arch = "wasm32")]
-impl Link {
-    pub fn host() -> Self {
-        unreachable!("nobody can call from a browser")
-    }
-
-    pub fn join(_: String, _: Progress) -> Self {
-        unreachable!("nobody can join from a browser")
     }
 }
 

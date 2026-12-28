@@ -2,6 +2,7 @@
 //! lamp. A hot fire gets away from it. When it has caught up it comes alongside, and it gets shorter
 //! with every car that is cut off.
 
+use crate::dice::Dice;
 use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
@@ -312,7 +313,7 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
             "It is warmer over here.".into(),
         ],
     };
-    run.rng.choice(&lines).cloned()
+    run.rng.draw(&lines).cloned()
 }
 
 pub fn speak(
@@ -769,7 +770,7 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
     let cars = run.rival.cars;
     let unknown = run.unknown_recipes();
     let mut drawings = unknown.clone();
-    run.rng.shuffle(&mut drawings);
+    run.rng.mix(&mut drawings);
     for car in 0..cars {
         let start = car_start(car);
         commands.spawn((

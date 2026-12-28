@@ -1,5 +1,6 @@
 //! Who the players are this time. A look changes nothing but the picture.
 
+use crate::dice::Dice;
 use bevy::prelude::*;
 
 use crate::run::SEATS;
@@ -84,7 +85,7 @@ impl Wardrobe {
         people: &[Skin],
     ) -> ([Skin; SEATS], Skin) {
         let mut free = people.to_vec();
-        fastrand::Rng::with_seed(seed).shuffle(&mut free);
+        fastrand::Rng::with_seed(seed).mix(&mut free);
         let reserved = std::mem::take(&mut self.reserved);
         free.retain(|skin| !reserved.contains(&Some(*skin)));
         // Who has not been there yet comes first.

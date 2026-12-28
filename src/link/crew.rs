@@ -3,11 +3,10 @@ use std::{fs, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use tailcat_rust::{Address, Admission, Identity, PeerKey, Server, ServerConfig};
+use tailcat_rust::{Address, Admission, Identity, Server, ServerConfig};
 
-use super::{CARD_BYTES, Card, tunnel::relays};
-
-pub const LIMIT: usize = 6;
+use super::{CARD_BYTES, Card, name, tunnel::relays};
+pub use super::{Edit, LIMIT};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Book {
@@ -22,32 +21,6 @@ fn address(code: &str) -> Result<Address> {
     let address = Address::parse(code)?;
     ensure!(address.region_id().is_some(), "expected a relay map");
     Ok(address)
-}
-
-impl Card {
-    fn new(code: &str) -> Self {
-        let mut card = Self([0; CARD_BYTES]);
-        card.0[..code.len()].copy_from_slice(code.as_bytes());
-        card
-    }
-
-    fn code(&self) -> Result<&str> {
-        Ok(std::str::from_utf8(&self.0)?.trim_end_matches('\0'))
-    }
-}
-
-/// Stable call signs instead of sharing a login or computer name.
-fn name(key: PeerKey) -> String {
-    let names = [
-        "Pine", "Snow", "Hare", "Fox", "Owl", "Wolf", "Birch", "Elk", "Pike", "Crow", "Lynx",
-        "Ash", "Seal", "Oak", "Deer", "Bear",
-    ];
-    let [a, b, c, ..] = key.to_bytes();
-    format!(
-        "{} {:04X}",
-        names[usize::from(a % 16)],
-        u16::from_le_bytes([b, c])
-    )
 }
 
 impl Book {
@@ -86,13 +59,13 @@ impl Book {
     }
 
     pub fn name(&self) -> String {
-        name(self.key().unwrap().public_key())
+        name(self.key().unwrap().public_key().to_bytes())
     }
 
     pub fn names(&self) -> Vec<String> {
         self.friends
             .iter()
-            .map(|code| name(address(code).unwrap().peer_key()))
+            .map(|code| name(address(code).unwrap().peer_key().to_bytes()))
             .collect()
     }
 
@@ -248,14 +221,6 @@ mod tests {
         fs::remove_dir_all(folder)?;
         Ok(())
     }
-}
-
-#[derive(Clone, Copy)]
-pub enum Edit {
-    Read,
-    Prepare,
-    Add(Card),
-    Forget(usize),
 }
 
 /// Run on a worker. Check the previous contents under a process lock so another window cannot

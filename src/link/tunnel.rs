@@ -1,23 +1,30 @@
 //! The way to the other computers. tailcat finds it and encrypts what goes over it, without an account
-//! and without a server of ours. It works in the background, on threads of its own.
+//! and without a server of ours. It works in the background, on a thread or in a browser worker.
 
-use std::{
-    collections::HashMap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU8, Ordering},
-    },
-    time::{Duration, Instant},
+#[cfg(target_arch = "wasm32")]
+use super::browser::{time, visit_board};
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::platform::time::Instant;
+use futures_util::{StreamExt, stream::FuturesUnordered};
+use std::{collections::HashMap, time::Duration};
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::time;
+
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::anyhow;
+use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU8, Ordering},
 };
-
-use anyhow::{Context, Result, anyhow, bail, ensure};
+#[cfg(not(target_arch = "wasm32"))]
 use tailcat_rust::{
     Address, Admission, Client, ClientConfig, Error, Identity, Server, ServerConfig, Stream,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     sync::mpsc::{self, Sender, UnboundedReceiver},
-    task::JoinSet,
 };
 
 use super::{Card, GOODBYE, LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why, crew::Book};
@@ -30,25 +37,27 @@ use crate::{
 };
 
 /// Both ports are inside the tunnel. Looking up a train never takes a seat.
-const PORT: u16 = 7;
-const STATUS: u16 = 8;
+pub(super) const PORT: u16 = 7;
+pub(super) const STATUS: u16 = 8;
 /// Held while somebody looks who is there. This identity can only be in one place at a time.
-static BROWSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static BROWSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Two computers with different rules would soon be in different worlds.
-const BUILD: &str = env!("SNOWFEAR_BUILD");
+pub(super) const BUILD: &str = env!("SNOWFEAR_BUILD");
 const OTHER_VERSION: &str = "One of you has a different version of the game";
-const PINGS: usize = 12;
+pub(super) const PINGS: usize = 12;
 /// Two who have reached each other need no longer than this to compare their games.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 /// For how long a guest keeps trying. The host may still be on the way back to the page.
+#[cfg(not(target_arch = "wasm32"))]
 const TRIES_FOR: Duration = Duration::from_secs(60);
 /// News that the game has not heard yet. Whoever sends more has to wait.
-const MOST_NEWS: usize = 1024;
+pub(super) const MOST_NEWS: usize = 1024;
 /// As many can be at the door at once, also those who have hung up and are not gone yet.
 const MOST_VISITORS: usize = 12;
 
 /// What the code of this computer is made of. It stays the same as long as the game is open, so whoever
 /// has lost their friends can join again with the code they already have.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 struct Lock {
     key: Identity,
@@ -57,17 +66,21 @@ struct Lock {
     region: i64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 static LOCK: Mutex<Option<Lock>> = Mutex::new(None);
 
+#[cfg(not(target_arch = "wasm32"))]
 fn lock() -> std::sync::MutexGuard<'static, Option<Lock>> {
     LOCK.lock().unwrap_or_else(|broken| broken.into_inner())
 }
 
 /// Whoever runs relays of their own names the list of them here, on all computers.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn relays() -> Option<String> {
     std::env::var("SNOWFEAR_RELAYS").ok()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Link {
     pub fn host() -> Self {
         Self::open(host)
@@ -111,32 +124,6 @@ impl Link {
         })
     }
 
-    pub fn browse(book: Book) -> Self {
-        let mut link = Self::open(move |mut end| async move {
-            let _alone = BROWSING.lock().await;
-            // Check the most recently added friend first, in the order shown on screen.
-            for index in (0..book.len()).rev() {
-                let check = async {
-                    let result =
-                        tokio::time::timeout(Duration::from_secs(5), visit_board(&book, index))
-                            .await;
-                    Ok(result
-                        .ok()
-                        .and_then(Result::ok)
-                        .unwrap_or_else(|| "No reply".into()))
-                };
-                let Some(label) = end.unless_hung_up(check).await? else {
-                    break;
-                };
-                let _ = end.tell.send(News::Listing(index, label)).await;
-            }
-            Ok(())
-        });
-        // There are no last words, so the picture does not wait for the end of it.
-        link.thread = None;
-        link
-    }
-
     fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(End) -> F + Send + 'static) -> Self {
         let (out, notes) = mpsc::unbounded_channel();
         let (tell, news) = mpsc::channel(MOST_NEWS);
@@ -164,14 +151,42 @@ impl Link {
     }
 }
 
+impl Link {
+    pub fn browse(book: Book) -> Self {
+        let mut link = Self::open(move |mut end| async move {
+            let _alone = BROWSING.lock().await;
+            // Check the most recently added friend first, in the order shown on screen.
+            for index in (0..book.len()).rev() {
+                let check = async {
+                    let result =
+                        time::timeout(Duration::from_secs(5), visit_board(&book, index)).await;
+                    Ok(result
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_else(|| "No reply".into()))
+                };
+                let Some(label) = end.unless_hung_up(check).await? else {
+                    break;
+                };
+                let _ = end.tell.send(News::Listing(index, label)).await;
+            }
+            Ok(())
+        });
+        // There are no last words, so the picture does not wait for the end of it.
+        link.thread = None;
+        link
+    }
+}
+
 type Notes = UnboundedReceiver<(usize, Note)>;
 
 /// The end of a `Link` that belongs to the background.
-struct End {
-    notes: Notes,
-    tell: Sender<News>,
+pub(super) struct End {
+    pub(super) notes: Notes,
+    pub(super) tell: Sender<News>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn host(mut end: End) -> Result<()> {
     let mine = lock()
         .get_or_insert_with(|| Lock {
@@ -210,60 +225,64 @@ async fn host(mut end: End) -> Result<()> {
 }
 
 /// Keeps the door open for the whole evening, and a line to everybody who has come in.
-async fn welcome<S>(end: End, mut visitor: impl AsyncFnMut() -> Result<S>) -> Result<()>
+pub(super) async fn welcome<S>(end: End, mut visitor: impl AsyncFnMut() -> Result<S>) -> Result<()>
 where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: Visitor,
 {
     let End { mut notes, tell } = end;
     let mut lines = HashMap::new();
-    let mut talks = JoinSet::new();
+    let mut talks = FuturesUnordered::new();
     let mut last = TO_THE_HOST;
-    let ended = loop {
-        tokio::select! {
-            stream = visitor() => {
-                let stream = match stream {
-                    Ok(stream) => stream,
-                    Err(error) => break Err(error),
-                };
-                if talks.len() >= MOST_VISITORS {
-                    continue;
+    // Accept can already be waiting in a browser worker. Keep the same
+    // request alive when a player sends a note or another line ends.
+    let ended = 'waiting: loop {
+        let mut incoming = std::pin::pin!(visitor());
+        loop {
+            tokio::select! {
+                stream = &mut incoming => {
+                    let stream = match stream {
+                        Ok(stream) => stream,
+                        Err(error) => break 'waiting Err(error),
+                    };
+                    if talks.len() >= MOST_VISITORS {
+                        break;
+                    }
+                    last += 1;
+                    let (out, notes) = mpsc::unbounded_channel();
+                    lines.insert(last, out);
+                    talks.push(receive(last, stream, notes, tell.clone()));
+                    break;
                 }
-                last += 1;
-                let (out, notes) = mpsc::unbounded_channel();
-                lines.insert(last, out);
-                talks.spawn(receive(last, stream, notes, tell.clone()));
-            }
-            note = notes.recv() => {
-                let Some((line, note)) = note else { break Ok(()) };
-                // `talk` says goodbye itself when its notes end.
-                if note == Note::Bye {
-                    lines.remove(&line);
-                } else if let Some(out) = lines.get(&line) {
-                    let _ = out.send((line, note));
+                note = notes.recv() => {
+                    let Some((line, note)) = note else { break 'waiting Ok(()) };
+                    // `talk` says goodbye itself when its notes end.
+                    if note == Note::Bye {
+                        lines.remove(&line);
+                    } else if let Some(out) = lines.get(&line) {
+                        let _ = out.send((line, note));
+                    }
                 }
-            }
-            Some(line) = talks.join_next() => {
-                if let Ok(line) = line {
+                Some(line) = talks.next(), if !talks.is_empty() => {
                     lines.remove(&line);
                 }
             }
         }
     };
     lines.clear();
-    let all_have_gone = async { while talks.join_next().await.is_some() {} };
-    let _ = tokio::time::timeout(GOODBYE / 2, all_have_gone).await;
+    let all_have_gone = async { while talks.next().await.is_some() {} };
+    let _ = time::timeout(GOODBYE / 2, all_have_gone).await;
     ended
 }
 
 /// From the first word of a visitor to the last. Returns the number of the line.
 async fn receive(
     line: usize,
-    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    mut stream: impl Visitor,
     mut notes: Notes,
     tell: Sender<News>,
 ) -> usize {
     let met = tokio::select! {
-        met = greet(&mut stream) => met,
+        met = stream.greet() => met,
         // Nothing is sent to somebody who is not here yet, so the host has hung up.
         _ = notes.recv() => return line,
     };
@@ -282,6 +301,7 @@ async fn receive(
     line
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn display(board: &mut tailcat_rust::Listener, status: Arc<AtomicU8>) -> Result<()> {
     let build: u64 = BUILD.parse()?;
     loop {
@@ -291,10 +311,11 @@ async fn display(board: &mut tailcat_rust::Listener, status: Arc<AtomicU8>) -> R
             stream.write_u8(status.load(Ordering::Relaxed)).await?;
             stream.shutdown().await
         };
-        let _ = tokio::time::timeout(Duration::from_secs(1), reply).await;
+        let _ = time::timeout(Duration::from_secs(1), reply).await;
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn visit_board(book: &Book, index: usize) -> Result<String> {
     let mut config = ClientConfig::new(book.friend(index)?);
     config.identity = book.key()?;
@@ -311,7 +332,7 @@ async fn visit_board(book: &Book, index: usize) -> Result<String> {
     result
 }
 
-fn listing(build: u64, status: u8) -> Result<String> {
+pub(super) fn listing(build: u64, status: u8) -> Result<String> {
     let count = usize::from(status & 0x7f);
     ensure!((1..=SEATS).contains(&count), "invalid seat count");
     Ok(if build != BUILD.parse::<u64>()? {
@@ -325,6 +346,7 @@ fn listing(build: u64, status: u8) -> Result<String> {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn join(
     address: Address,
     key: Option<Identity>,
@@ -346,12 +368,12 @@ async fn join(
                 };
                 return Err(why.context(line));
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            time::sleep(Duration::from_secs(1)).await;
         }
     };
     let meets = async {
         if key.is_some() {
-            tokio::time::timeout(Duration::from_secs(15), meets)
+            time::timeout(Duration::from_secs(15), meets)
                 .await
                 .context("No reply. Ask your friend to open to crew")?
         } else {
@@ -371,6 +393,7 @@ async fn join(
 }
 
 /// Goes to the door of the host once.
+#[cfg(not(target_arch = "wasm32"))]
 async fn knock(
     address: Address,
     key: Option<Identity>,
@@ -390,7 +413,7 @@ async fn knock(
 impl End {
     /// Nothing is sent before somebody has come, so the end of the notes means that the player here
     /// has changed their mind.
-    async fn unless_hung_up<T>(
+    pub(super) async fn unless_hung_up<T>(
         &mut self,
         work: impl Future<Output = Result<T>>,
     ) -> Result<Option<T>> {
@@ -403,7 +426,7 @@ impl End {
 
 /// Carries notes in both directions until one side has enough. It is a mistake if the other side goes
 /// without a word.
-async fn talk(
+pub(super) async fn talk(
     stream: impl AsyncRead + AsyncWrite,
     line: usize,
     mut notes: Notes,
@@ -443,37 +466,43 @@ async fn talk(
 }
 
 /// Or what to say if they cannot play together, because their versions differ.
-type Met<T> = Result<T, String>;
+pub(super) type Met<T> = Result<T, String>;
 
-/// What the host does first: compares the versions and measures the way there and back.
-async fn greet(
-    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
-) -> Result<Met<(Duration, Progress)>> {
-    let work = async {
-        if let Err(differs) = compare_builds(stream).await? {
-            return Ok(Err(differs));
-        }
-        // tailcat begins with a detour and needs a moment to find the straight way.
-        let mut longest = Duration::ZERO;
-        for ping in 0..PINGS {
-            let since = Instant::now();
-            write(stream, Note::Ping).await?;
-            ensure!(read(stream).await? == Note::Pong, "not a pong");
-            if ping >= PINGS / 2 {
-                longest = longest.max(since.elapsed());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        let mut bytes = [0; Progress::LENGTH];
-        stream.read_exact(&mut bytes).await?;
-        let progress = Progress::unpack(&bytes).context("invalid starting skills")?;
-        Ok(Ok((longest, progress)))
-    };
-    tokio::time::timeout(PATIENCE, work).await?
+pub(super) trait Visitor: AsyncRead + AsyncWrite + Unpin {
+    async fn greet(&mut self) -> Result<Met<(Duration, Progress)>>;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl<S: AsyncRead + AsyncWrite + Unpin> Visitor for S {
+    async fn greet(&mut self) -> Result<Met<(Duration, Progress)>> {
+        let stream = self;
+        let work = async {
+            if let Err(differs) = compare_builds(stream).await? {
+                return Ok(Err(differs));
+            }
+            // tailcat begins with a detour and needs a moment to find the straight way.
+            let mut longest = Duration::ZERO;
+            for ping in 0..PINGS {
+                let since = Instant::now();
+                write(stream, Note::Ping).await?;
+                ensure!(read(stream).await? == Note::Pong, "not a pong");
+                if ping >= PINGS / 2 {
+                    longest = longest.max(since.elapsed());
+                }
+                time::sleep(Duration::from_millis(100)).await;
+            }
+            let mut bytes = [0; Progress::LENGTH];
+            stream.read_exact(&mut bytes).await?;
+            let progress = Progress::unpack(&bytes).context("invalid starting skills")?;
+            Ok(Ok((longest, progress)))
+        };
+        time::timeout(PATIENCE, work).await?
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 /// What a guest does meanwhile.
-async fn introduce(
+pub(super) async fn introduce(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     progress: Progress,
 ) -> Result<Met<()>> {
@@ -488,13 +517,22 @@ async fn introduce(
         stream.write_all(&progress.pack()).await?;
         Ok(Ok(()))
     };
-    tokio::time::timeout(PATIENCE, work).await?
+    time::timeout(PATIENCE, work).await?
 }
 
+pub(super) fn hello() -> Result<Note> {
+    Ok(Note::Build(BUILD.parse()?, Version::here()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn compare_builds(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<()>> {
-    let (build, version) = (BUILD.parse()?, Version::here());
-    write(stream, Note::Build(build, version)).await?;
-    Ok(match read(stream).await? {
+    write(stream, hello()?).await?;
+    compare(read(stream).await?)
+}
+
+pub(super) fn compare(note: Note) -> Result<Met<()>> {
+    let (build, version) = (BUILD.parse::<u64>()?, Version::here());
+    Ok(match note {
         Note::Build(theirs, _) if theirs == build => Ok(()),
         Note::Build(_, theirs) => {
             if version < theirs && version.is_some() {
@@ -523,7 +561,7 @@ async fn write(to: &mut (impl AsyncWriteExt + Unpin), note: Note) -> Result<()> 
     Ok(to.write_all(&encode(note)).await?)
 }
 
-async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
+pub(super) async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
     let kind = from.read_u8().await?;
     let mut bytes = [0; LONGEST_NOTE];
     let rest = &mut bytes[..length(kind)?];
@@ -557,7 +595,7 @@ fn length(kind: u8) -> Result<usize> {
     })
 }
 
-fn encode(note: Note) -> Vec<u8> {
+pub(super) fn encode(note: Note) -> Vec<u8> {
     let small = |number: usize| u8::try_from(number).unwrap_or(u8::MAX);
     match note {
         Note::Build(build, version) => {

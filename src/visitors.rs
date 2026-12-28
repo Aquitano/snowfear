@@ -1,6 +1,7 @@
 //! Whoever stays too long gets visitors. They come in steps that one hears and sees, the better the
 //! fire the later, and more of them come until the train rolls.
 
+use crate::dice::Dice;
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
@@ -148,7 +149,7 @@ impl Run {
         let cold: Vec<usize> = (1..self.cars_open)
             .filter(|car| !self.is_heated(*car))
             .collect();
-        self.rng.choice(cold)
+        self.rng.draw(cold)
     }
 
     /// Spends what the next wave may cost.
@@ -325,7 +326,7 @@ pub fn come(
                 .into_iter()
                 .filter(|y| faces.iter().all(|at| (at.tile.y - y).abs() > 1.0))
                 .collect();
-            run.rng.shuffle(&mut windows);
+            run.rng.mix(&mut windows);
             let cold = run.cold_car();
             let wave = run.next_visitors();
             for (index, breed) in wave
@@ -371,7 +372,7 @@ fn ways_to_the_door(ground: &Ground) -> Vec<IVec2> {
 }
 
 fn take_one(run: &mut Run, places: &mut Vec<Vec2>) -> Option<Vec2> {
-    let index = run.rng.choice(0..places.len())?;
+    let index = run.rng.draw(0..places.len())?;
     Some(places.swap_remove(index))
 }
 

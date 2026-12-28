@@ -1,5 +1,6 @@
 //! What the player can learn: skills, drawings of things to make, and plans for the train.
 
+use crate::dice::Dice;
 use crate::{
     arms::{Gun, Part},
     art::{Look, icons::Icon},
@@ -385,7 +386,7 @@ impl Run {
             let card = self.draw_card();
             self.me.cards.extend(card);
         }
-        self.rng.shuffle(&mut self.me.cards);
+        self.rng.mix(&mut self.me.cards);
     }
 
     /// One more skill card for them. Recipes come from exploration.
@@ -397,7 +398,7 @@ impl Run {
         let mut cards: Vec<Card> = skills
             .filter(|card| !self.me.cards.contains(card))
             .collect();
-        self.rng.shuffle(&mut cards);
+        self.rng.mix(&mut cards);
         cards
             .into_iter()
             .min_by_key(|card| self.me.last_cards.contains(card))
@@ -448,7 +449,7 @@ mod tests {
             for (index, card) in run.me.cards.iter().enumerate() {
                 assert!(!run.me.cards[..index].contains(card));
             }
-            let card = run.me.cards[run.rng.usize(0..3)];
+            let card = run.me.cards[run.rng.index(3)];
             run.learn(card);
             assert_eq!(run.me.lessons, 0);
         }

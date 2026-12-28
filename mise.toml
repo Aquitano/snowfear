@@ -1,16 +1,17 @@
 [tools]
 rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", components = "clippy,rustfmt" }
 bun = "1.4.5"
+go = "1.27.5"
 uv = "0.14.0"
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"
-"github:WebAssembly/binaryen" = "version_134"
+"github:WebAssembly/binaryen" = "version_134.a"
 
 [tasks.play]
 description = "Run the game in a native window"
 run = "cargo run --release"
 
 [tasks.web]
-description = "Build dist/snowfear.html, one file that runs in any browser"
+description = "Build dist/snowfear.html, and dist/site for static hosting"
 run = [
     "cargo build --release --target wasm32-unknown-unknown",
     "mise run wasm",
@@ -29,8 +30,14 @@ run = [
     "bun web/pack.ts dist/snowfear-debug.html",
 ]
 
+[tasks.tailcat]
+hide = true
+env = { GOOS = "js", GOARCH = "wasm" }
+run = 'go -C web/tailcat build -mod=readonly -tags ts_omit_ssh,ts_omit_udptransport,ts_omit_nattraversal,ts_omit_logtail -ldflags="-s -w" -o ../../target/tailcat.wasm .'
+
 [tasks.wasm]
 hide = true
+depends = ["tailcat"]
 run = [
     "wasm-bindgen --target no-modules --no-typescript --out-dir target/web target/wasm32-unknown-unknown/release/snowfear.wasm",
     "wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-multivalue --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals -o target/web/snowfear.wasm target/web/snowfear_bg.wasm",

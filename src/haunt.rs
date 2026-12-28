@@ -1,6 +1,7 @@
 //! What comes aboard, and what it does until somebody stops it. Each kind leaves a trace, costs
 //! something that can be seen, and has its own end.
 
+use crate::dice::Dice;
 use bevy::prelude::*;
 
 use crate::{
@@ -170,7 +171,7 @@ impl Run {
             })
             .filter(|cell| !is_seen(cell.as_vec2() + 0.5))
             .collect();
-        let wall = self.rng.choice(&walls).copied();
+        let wall = self.rng.draw(&walls).copied();
         let options: Vec<Haunt> = [
             copy,
             fire.map(|stove| Haunt::Fire { stove }),
@@ -185,7 +186,7 @@ impl Run {
         if fresh.is_empty() {
             fresh = options;
         }
-        let Some(&haunt) = self.rng.choice(&fresh) else {
+        let Some(&haunt) = self.rng.draw(&fresh) else {
             return;
         };
         self.last_haunt = Some(haunt);
@@ -203,7 +204,7 @@ impl Run {
             .filter(|thing| !thing.is_lifted && holds(self, thing))
             .map(|thing| thing.id)
             .collect();
-        self.rng.choice(&ids).copied()
+        self.rng.draw(&ids).copied()
     }
 
     /// Every tile of the open cars.
@@ -222,7 +223,7 @@ impl Run {
             .filter(|thing| thing.can_be_copied() && self.copy_of(thing.id).is_none())
             .copied()
             .collect();
-        self.rng.shuffle(&mut things);
+        self.rng.mix(&mut things);
         for thing in things {
             let make = thing.kind.make();
             let swaps = self.trips > 2 && make.size == IVec2::ONE && self.rng.f32() < 0.4;
@@ -250,7 +251,7 @@ impl Run {
                 .filter(|place| refusal(self, thing.kind, *place, None, &[]).is_none())
                 .filter(|place| !is_seen(place.pos(thing.kind).tile))
                 .collect();
-            if let Some(place) = self.rng.choice(&free) {
+            if let Some(place) = self.rng.draw(&free) {
                 return Some(Haunt::Copy {
                     of: thing.id,
                     disguise: Disguise::Double(*place),
