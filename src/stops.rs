@@ -772,11 +772,14 @@ const HILL_AT: Vec2 = Vec2::new(8.0, 8.0);
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
+/// Just opposite the working end of the first carriage.
+pub const WAITING_ROOM: Vec2 = Vec2::new(-5.75, 6.25);
+
 /// What stands beyond the edges of the map, where nobody can go.
 fn backdrop(stop: Stop) -> Vec<Thing> {
     let things: &[(Look, f32, f32)] = match stop {
         Stop::Station => &[
-            (Look::CoolingTower, -10.0, 5.0),
+            (Look::CoolingTower, -13.0, 3.0),
             (Look::CoolingTower, 45.0, -11.0),
             (Look::CoolingTower, 57.0, -14.0),
             (Look::PerimeterWall, 70.5, 0.0),
@@ -1042,6 +1045,21 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             }
         }
     }
+    // Keep the sign in relief. Its lettering is visible from the train
+    // windows in the other camera, and has its own reading light at night.
+    let board = WAITING_ROOM + Vec2::X * 0.75;
+    let land = stop.land();
+    let light = districts::colour(land);
+    things.push(Thing {
+        glow: Some(Glow::new(Vec3::new(1., 0.68, 0.37), 155., 1.35).halo(50., 0.29, 38.)),
+        ..Thing::new(Look::WaitingRoom(land), WAITING_ROOM.x, WAITING_ROOM.y)
+    });
+    things.push(Thing {
+        at: Pos::at(board, 53.),
+        glow: Some(Glow::new(light.lerp(Vec3::ONE, 0.6), 125., 1.54).lifted(12.)),
+        nudge: 0.1,
+        ..Thing::new(Look::PlaceName(stop), board.x, board.y)
+    });
     things
 }
 
@@ -1568,6 +1586,27 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
             _ => tone(&STONE, level),
         })
     })
+}
+
+/// Leave the snow that collects on top of a sign, grating or path marking
+/// alone. Feet on the surrounding drifts can leave tracks.
+pub fn takes_prints(stop: Stop, tile: Vec2) -> bool {
+    let map = Map::of(stop);
+    let at = tile - MAP_CORNER.as_vec2();
+    let IVec2 { x, y } = at.floor().as_ivec2();
+    let symbol = map.at(x, y);
+    let off_the_line = (at.y - districts::LINE as f32 - 0.5).abs() > 0.95;
+    x >= 2
+        && matches!(
+            symbol,
+            b' ' | b',' | b'm' | b'w' | b'c' | b's' | b'^' | b'$' | b'~'
+        )
+        && !map.is_indoors(x, y)
+        && !map.is_ice(x, y)
+        && map
+            .square
+            .is_none_or(|center| off_the_line && tile.distance_squared(center) > 30.)
+        && (stop != Stop::Station || station::floor::markings(at * 16., 0.5).is_none())
 }
 
 /// Floors and paths of a stop as one picture.
@@ -2197,10 +2236,12 @@ pub fn spawn_stop(
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     let mut tower = None;
     let is_ice = stop.land() == Land::Ice;
+    // Rotate the planting order in different places instead of using the
+    // same seed for two neighbouring trees in a row of identical cells.
+    let mut trees = (stop as usize * 7) % TREES as usize;
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
-        let tree = (raster::noise(column * 3 + 1, row * 5) * TREES as f32) as u8;
         let mut put_at = |look: Look, tile: Vec2| -> Entity {
             let mut thing = commands.spawn((
                 AtStop,
@@ -2331,7 +2372,16 @@ pub fn spawn_stop(
             b'i' => stand(Look::InstrumentBox),
             b'a' => stand(Look::SnowStake),
             b'F' => stand(Look::CoatOnFence),
-            b'T' => rich = Some((put(Look::Tree(tree)), RichKind::Tree)),
+            b'T' => {
+                let stock: [u8; TREES as usize] = match stop.land() {
+                    Land::Woods => [5, 7, 0, 9, 1, 4, 8, 10, 6, 3, 5, 11],
+                    Land::Waste | Land::Ice => [2, 8, 3, 1, 11, 0, 2, 9, 3, 8, 6, 11],
+                    _ => [0, 10, 2, 7, 3, 11, 6, 1, 5, 9, 4, 8],
+                };
+                let tree = stock[trees];
+                trees = (trees + 1) % stock.len();
+                rich = Some((put(Look::Tree(tree)), RichKind::Tree));
+            }
             b'o' if is_ice => stand(Look::Frozen(Frozen::Block)),
             b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 3))),
             b'o' => stand(Look::Boulder),

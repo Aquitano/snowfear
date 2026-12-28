@@ -75,6 +75,7 @@ pub enum Look {
     Table,
     SupplyCrate,
     Boots,
+    Bootprint(u8),
     Bucket,
     Lantern,
     HangingLamp,
@@ -253,6 +254,8 @@ pub enum Look {
     Planet(u8),
     Rotor(Stop, u8),
     Outpost(Land),
+    WaitingRoom(Land),
+    PlaceName(Stop),
     Shelter(stops::districts::Shelter, bool),
     FieldTool(Land),
     Street(monuments::Street),
@@ -473,7 +476,7 @@ pub const TRACK_EDGE: f32 = 4.5;
 pub const TO_RAIL: f32 = 28.0;
 /// How high the wheels stand on the rails, in pixels.
 pub const RAIL_HEIGHT: f32 = 3.0;
-pub const TREES: u8 = 4;
+pub const TREES: u8 = 12;
 const SNOWFIELDS: u8 = 3;
 
 #[derive(Clone)]
@@ -874,6 +877,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models
         .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
     models.extend(Frozen::ALL.map(|piece| (Look::Frozen(piece), piece.model())));
+    models.extend((0..8).map(|i| (Look::Bootprint(i), wilds::bootprint(i))));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
         for front in [false, true] {
@@ -1145,6 +1149,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             | Look::Puff(_)
             | Look::Gust(_)
             | Look::Slash(_)
+            | Look::Bootprint(_)
             | Look::LightPatch => Paint::Haze,
             _ => Paint::Solid,
         };

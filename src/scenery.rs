@@ -39,7 +39,7 @@ pub struct Passing {
 /// What a thing gives way to while the train is at a stop.
 #[derive(Clone, Copy, PartialEq)]
 enum Room {
-    /// On the far side, where a stop has nothing but the leg of what crosses the track.
+    /// On the far side, clear of the waiting room and the leg of what crosses the track.
     Leg,
     /// Stands where the stop is.
     Stop,
@@ -762,9 +762,14 @@ pub fn pass_by(
             || plot.is_some_and(|(start, plot)| {
                 let from_start = pos.tile.y - start.tile.y;
                 match thing.room {
-                    Room::Leg => plot
-                        .crossing
-                        .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH),
+                    Room::Leg => {
+                        let bench =
+                            crate::stops::WAITING_ROOM.y - crate::stops::MAP_CORNER.y as f32;
+                        ((from_start - bench).abs() < HALF_LENGTH + 4. && pos.tile.x > -15.)
+                            || plot
+                                .crossing
+                                .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH)
+                    }
                     Room::Stop => (-14.0..plot.length + 6.0).contains(&from_start),
                     Room::Train => (-16.0..plot.length + 20.0).contains(&from_start),
                 }

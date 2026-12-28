@@ -6,6 +6,7 @@ use bevy::{prelude::*, sprite::Anchor};
 pub mod kit;
 pub mod lights;
 pub mod shelters;
+pub mod traces;
 pub mod watch;
 
 use crate::{
