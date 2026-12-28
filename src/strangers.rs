@@ -8,12 +8,14 @@ use crate::{
     art::{
         Art, Look,
         creatures::{Act, Creature, Creatures, Guise},
+        custodian::{self, Frame as Rig},
         figures::{Figures, Legs, Pose, TWO_STEPS, Tool},
         models::FLOOR,
     },
     blood::Blood,
     bodies::begin_to_fall,
     body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
+    bosses::{self, Bout},
     effects::{Banner, Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
     flare::{FEARED, Shunned},
     furnish::walkable_near,
@@ -49,6 +51,12 @@ pub enum Breed {
     Double,
     /// Drives the train behind.
     Driver,
+    /// The refuelling crane that guards the core.
+    Custodian,
+    /// District guards. They stay near their machinery.
+    Ballista,
+    Skimmer,
+    Mender,
     /// In the city. Blind, and goes for noise.
     Listener,
     /// In the ice desert. Comes up under whoever stands still.
@@ -154,6 +162,50 @@ impl Breed {
                 light: 0.0,
                 girth: 0.5,
                 chest: 18.0,
+            },
+            Breed::Custodian => Traits {
+                health: 260.0,
+                speed: 2.6,
+                winds: 1.0,
+                reach: 1.6,
+                damage: 16.0,
+                embers: 0,
+                light: 0.0,
+                girth: 1.3,
+                chest: 41.0,
+            },
+            Breed::Ballista => Traits {
+                health: 32.,
+                speed: 1.65,
+                winds: 1.15,
+                reach: 10.,
+                damage: 15.,
+                embers: 3,
+                light: 0.1,
+                girth: 0.74,
+                chest: 18.,
+            },
+            Breed::Skimmer => Traits {
+                health: 15.,
+                speed: 4.2,
+                winds: 0.9,
+                reach: 6.,
+                damage: 11.,
+                embers: 2,
+                light: 0.85,
+                girth: 0.48,
+                chest: 23.,
+            },
+            Breed::Mender => Traits {
+                health: 21.,
+                speed: 2.4,
+                winds: 1.45,
+                reach: 7.,
+                damage: 9.,
+                embers: 3,
+                light: 0.75,
+                girth: 0.58,
+                chest: 22.,
             },
             Breed::Driver => Traits {
                 health: 210.0,
@@ -327,12 +379,32 @@ impl Breed {
     pub fn is_heavy(self) -> bool {
         matches!(
             self,
-            Breed::Brute | Breed::Stoker | Breed::Smelter | Breed::Icebound | Breed::Drowned
+            Breed::Brute
+                | Breed::Stoker
+                | Breed::Smelter
+                | Breed::Icebound
+                | Breed::Drowned
+                | Breed::Custodian
+                | Breed::Ballista
         )
     }
 
     pub fn is_a_boss(self) -> bool {
         BossKind::ALL.iter().any(|kind| boss_breed(*kind) == self)
+    }
+
+    pub fn is_mechanical(self) -> bool {
+        self == Breed::Custodian || self.machine().is_some()
+    }
+
+    pub fn machine(self) -> Option<crate::art::watch::Kind> {
+        use crate::art::watch::Kind;
+        match self {
+            Breed::Ballista => Some(Kind::Ballista),
+            Breed::Skimmer => Some(Kind::Skimmer),
+            Breed::Mender => Some(Kind::Mender),
+            _ => None,
+        }
     }
 
     /// Who lives only in this land.
@@ -368,7 +440,12 @@ impl Breed {
             Breed::Tenant => Some(Creature::Tenant),
             Breed::Maw => Some(Creature::Maw),
             Breed::Specimen => Some(Creature::Specimen),
-            Breed::Double | Breed::Driver => None,
+            Breed::Double
+            | Breed::Driver
+            | Breed::Custodian
+            | Breed::Ballista
+            | Breed::Skimmer
+            | Breed::Mender => None,
         }
     }
 
@@ -390,7 +467,12 @@ impl Breed {
             Breed::Stalker => 2,
             Breed::Stoker => 4,
             Breed::Drifter => 3,
-            Breed::Double | Breed::Driver => 99,
+            Breed::Double
+            | Breed::Driver
+            | Breed::Custodian
+            | Breed::Ballista
+            | Breed::Skimmer
+            | Breed::Mender => 99,
             // Nobody pays for a boss.
             Breed::Smelter
             | Breed::Sawyer
@@ -528,7 +610,7 @@ pub struct Stranger {
     stands_at: Option<(Vec2, Vec2)>,
     /// Only noise wakes it, or a blow.
     is_asleep: bool,
-    /// Where the bell calls it to, and for how many seconds.
+    /// Where the log winch draws it, and for how many seconds.
     called: Option<(Vec2, f32)>,
 }
 
@@ -614,10 +696,10 @@ const COMES_BACK_BEHIND: f32 = 0.5;
 const STEPS_ASIDE: f32 = 1.5;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
-/// Closer than this, somebody is worth more than a bell.
-const FORGETS_THE_BELL: f32 = 2.4;
 /// The share of his health below which the driver calls for the others.
-pub const CALLS_BELOW: f32 = 0.55;
+const CALLS_BELOW: f32 = 0.55;
+/// Closer than this, somebody is worth more than a noisy machine.
+const IGNORES_THE_WINCH: f32 = 2.4;
 pub const LOSES_SIGHT: f32 = 14.0;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
@@ -964,9 +1046,14 @@ impl Stranger {
         }
     }
 
-    /// It goes to where the bell rings, unless it has somebody right in front of it.
-    pub fn call_to(&mut self, bell: Vec2, seconds: f32) {
-        self.called = Some((bell, seconds));
+    pub fn stand_guard(&mut self) {
+        self.mood = Mood::Idle(1.);
+        self.perform_as(Act::Idle, 0.1);
+    }
+
+    /// It follows the winch or the moving picture, unless someone stands closer.
+    pub fn call_to(&mut self, winch: Vec2, seconds: f32) {
+        self.called = Some((winch, seconds));
         self.think_in = 0.0;
         self.rouse();
     }
@@ -981,6 +1068,25 @@ impl Stranger {
     /// An ice lance has gone through it.
     pub fn chill(&mut self) {
         self.chilled = 4.0;
+    }
+
+    /// The frost trap and the reversed field slow pursuit. Already marked
+    /// dives and strikes keep the timing and range that were promised.
+    pub fn walk_speed(&self, normal: f32) -> f32 {
+        if self.chilled <= 0. {
+            normal
+        } else if self.is_boss() || self.is_facility_guardian() {
+            normal * 0.75
+        } else {
+            normal * 0.5
+        }
+    }
+
+    /// A decoy can change a sentry's next target while it is looking.
+    pub fn distracted_by(&self, at: Vec2, prey: Vec2) -> Option<Vec2> {
+        self.called
+            .filter(|_| at.distance(prey) > IGNORES_THE_WINCH)
+            .map(|(call, _)| call)
     }
 
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
@@ -1005,7 +1111,7 @@ impl Stranger {
         if was_raiding {
             self.prey = None;
         }
-        if is_thrown && self.breed != Breed::Driver {
+        if is_thrown && !matches!(self.breed, Breed::Driver | Breed::Custodian) {
             self.mood = Mood::Reeling(1.1);
         } else if was_raiding || matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
             self.mood = Mood::Hunting;
@@ -1057,7 +1163,11 @@ impl Stranger {
         let before = at.tile;
         if let Some(goal) = self.route.follow(ground, before, to, false, dt) {
             let way = goal - before;
-            at.tile = ground.slide(before, way.clamp_length_max(speed * dt), false);
+            at.tile = ground.slide(
+                before,
+                way.clamp_length_max(self.walk_speed(speed) * dt),
+                false,
+            );
             if way.length() > TURNS_FROM {
                 self.face_walk(way);
             }
@@ -1359,8 +1469,8 @@ pub fn hunt(
             traits.winds = FIRST_WARNS;
         }
         if other.chilled > 0.0 {
+            traits.speed = other.walk_speed(traits.speed);
             other.chilled -= dt;
-            traits.speed *= if other.is_boss() { 0.75 } else { 0.5 };
         }
         traits.speed += other.haste;
         let side = ground.side(other.aboard);
@@ -1435,6 +1545,11 @@ pub fn hunt(
             other.shove *= slows;
         }
 
+        // The lifetime of a lure passes even during a custom attack.
+        let call = other.called;
+        if let Some((point, left)) = call {
+            other.called = (left > dt && !other.aboard).then_some((point, left - dt));
+        }
         if other.performs > 0.0 {
             other.performs -= dt;
             continue;
@@ -1498,16 +1613,15 @@ pub fn hunt(
         if other.watches() && distance < WATCHES_UNTIL {
             other.visit = Some(Visit::Comes);
         }
-        if let Some((bell, left)) = other.called {
-            other.called = (left > dt && !other.aboard).then_some((bell, left - dt));
+        if let Some((winch, _)) = call {
             let is_free = matches!(other.mood, Mood::Hunting | Mood::Idle(_));
-            if is_free && flare.is_none() && distance > FORGETS_THE_BELL {
+            if is_free && flare.is_none() && distance > IGNORES_THE_WINCH {
                 // They stand around it, not on it.
-                if pos.tile.distance(bell) < 1.8 + spread.abs() * 0.4 {
-                    other.facing = bell - pos.tile;
+                if pos.tile.distance(winch) < 1.8 + spread.abs() * 0.4 {
+                    other.facing = winch - pos.tile;
                     continue;
                 }
-                if let Some(goal) = other.route.follow(&ground, pos.tile, bell, false, dt) {
+                if let Some(goal) = other.route.follow(&ground, pos.tile, winch, false, dt) {
                     let way = goal - pos.tile;
                     let step = way.clamp_length_max(traits.speed * dt);
                     let before = pos.tile;
@@ -2079,6 +2193,7 @@ pub fn pose_strangers(
     run: Res<Run>,
     own: Res<Own>,
     players: Query<(&Player, &Pos)>,
+    bouts: Query<&Bout>,
     mut strangers: Query<(
         Entity,
         &mut Stranger,
@@ -2096,7 +2211,11 @@ pub fn pose_strangers(
         let goal = match other.breed {
             _ if other.is_hidden => IN_THE_DARK,
             Breed::Drifter if other.is_in_the_snow() => HARDLY_SEEN,
-            Breed::Brute | Breed::Smelter | Breed::Stargazer if is_hiding(pos) => SEEN_THROUGH,
+            Breed::Brute | Breed::Smelter | Breed::Stargazer | Breed::Custodian
+                if is_hiding(pos) =>
+            {
+                SEEN_THROUGH
+            }
             _ => 1.0,
         };
         let step = 5.0 * dt;
@@ -2114,6 +2233,12 @@ pub fn pose_strangers(
             (other.act, other.acts_for) = (act, 0.0);
         }
         let color = match other.mood {
+            _ if other.flinch > 0. && other.breed.is_mechanical() => {
+                // Heat the metal briefly. Keep the warning colour of the
+                // valves and the blue vents readable while taking fire.
+                let t = (other.flinch / FLINCHES).min(1.);
+                Color::linear_rgb(1. + 2.8 * t, 1. + 0.97 * t, 1. + 0.25 * t)
+            }
             _ if other.flinch > 0.0 => STRUCK,
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
@@ -2123,6 +2248,31 @@ pub fn pose_strangers(
         if other.is_under {
             // Without a shadow either.
             art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            continue;
+        }
+        if let Some(machine) = other.breed.machine() {
+            let frame = machine.look(direction_index(other.facing), act, other.stride);
+            art.repaint(
+                frame,
+                color.with_alpha(other.solid),
+                &mut sprite,
+                &mut anchor,
+            );
+            continue;
+        }
+        if other.breed == Breed::Custodian {
+            let rig = bouts
+                .get(entity)
+                .ok()
+                .and_then(bosses::rig)
+                .unwrap_or_else(|| custodian::walk(other.stride, other.stands_for < STANDS_AFTER));
+            let frame = Look::Custodian(rig, direction_index(other.facing));
+            art.repaint(
+                frame,
+                color.with_alpha(other.solid),
+                &mut sprite,
+                &mut anchor,
+            );
             continue;
         }
         if let Some(who) = other.breed.creature() {
@@ -2170,15 +2320,22 @@ impl Stranger {
         let is_big = self.breed.is_heavy() || self.breed == Breed::Specimen;
         match self.act {
             _ if self.is_under => Fire(0.0, 0.0, 0.0),
-            _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
+            _ if self.flinch > 0.0 && !self.breed.is_mechanical() => Fire(60.0, 3.0, self.chest()),
             _ if self.is_hidden => Fire(0.0, 0.0, 0.0),
             _ if self.hide.tint().is_some() => Fire(70.0, 1.9, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
+            Act::Reel if self.breed == Breed::Custodian => Fire(150., 2.5, 47.),
+            Act::Wind if self.breed == Breed::Custodian => Fire(122., 2.1, 54.),
+            _ if self.breed == Breed::Custodian => Fire(100., 1.4, 48.),
+            Act::Reel if self.breed.machine().is_some() => Fire(58., 1.4, 19.),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),
             Act::Attack | Act::Rush | Act::Leap if is_big => Fire(90.0, 1.2, 26.0),
             Act::Attack | Act::Rush | Act::Leap => Fire(64.0, 1.0, 18.0),
+            // The afterglow of a branch's machinery picks out its keeper,
+            // even in the dark. One lamp. A warning still takes precedence.
+            _ if self.is_boss() => Fire(80., 1.12, self.chest() + 14.),
             _ if is_big => Fire(56.0, 0.7, 26.0),
             _ if self.breed == Breed::Driver => Fire(44.0, 0.6, 34.0),
             _ => Fire(0.0, 0.0, 0.0),
@@ -2213,6 +2370,7 @@ pub fn give_signs(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    bouts: Query<&Bout>,
     mut strangers: Query<(Entity, &Stranger, &Pos, &Layer, &mut Glow)>,
 ) {
     // While everything holds still, a sign that has just begun would begin again in every step.
@@ -2221,7 +2379,39 @@ pub fn give_signs(
     }
     for (entity, other, pos, layer, mut glow) in &mut strangers {
         let Fire(radius, power, lift) = other.fire();
-        if (glow.radius, glow.power) != (radius, power) {
+        if other.is_boss() {
+            glow.color = match other.breed {
+                Breed::Specimen => BROTH,
+                _ if other.flinch > 0.
+                    || matches!(other.act, Act::Wind | Act::Attack | Act::Rush | Act::Leap) =>
+                {
+                    EMBERS
+                }
+                Breed::Sawyer => Vec3::new(1., 0.61, 0.18),
+                Breed::Stargazer => Vec3::new(0.25, 0.56, 1.),
+                Breed::Icebound | Breed::Maw => COLD,
+                Breed::Drowned => Vec3::new(0.27, 0.86, 0.84),
+                Breed::Tenant => Vec3::new(1., 0.16, 0.37),
+                _ => EMBERS,
+            };
+        }
+        if other.breed == Breed::Custodian {
+            glow.color = match bouts.get(entity).ok().and_then(bosses::rig) {
+                Some(Rig::Pressure) => Vec3::new(1., 0.13, 0.33),
+                Some(Rig::Rods) => Vec3::new(1., 0.68, 0.14),
+                Some(Rig::Brace) => Vec3::new(1., 0.47, 0.055),
+                Some(Rig::Vent) => Vec3::new(0.23, 0.68, 1.),
+                _ => EMBERS,
+            };
+        }
+        if other.breed.machine().is_some() {
+            glow.color = if other.act == Act::Reel {
+                COLD
+            } else {
+                Vec3::new(1., 0.24, 0.12)
+            };
+        }
+        if (glow.radius, glow.power, glow.lift) != (radius, power, lift) {
             glow.radius = radius;
             glow.power = power;
             glow.lift = lift;
@@ -2282,8 +2472,8 @@ mod tests {
         use crate::wardrobe::Skin;
         let mut run = Run::new(1, default());
         run.trips = 40;
-        let guardian = |run: &Run| new_stranger(Breed::Driver, false).facility_guardian(run);
-        let driver = Stranger::most_health(Breed::Driver);
+        let guardian = |run: &Run| new_stranger(Breed::Custodian, false).facility_guardian(run);
+        let base = Stranger::most_health(Breed::Custodian);
         for players in 1..=SEATS {
             run.me.level = 6;
             run.seat(std::array::from_fn(|who| {
@@ -2299,7 +2489,7 @@ mod tests {
                 assert_eq!(crew.health_share(), 0.5);
             }
             let full = guardian(&run).health();
-            assert!((full / driver - (1.9 + extra)).abs() < 0.001);
+            assert!((full / base - (1.9 + extra)).abs() < 0.001);
             run.me.level = 30;
             assert_eq!(guardian(&run).health(), full);
             run.bosses_beaten = BossKind::ALL.to_vec();
@@ -2370,7 +2560,7 @@ mod tests {
             ..default()
         };
         let door = IVec2::new(10, 8);
-        ground.doors.insert(door);
+        ground.doors.insert(door, crate::ground::Latch::Shut);
         ground
             .outside_blocked
             .extend((4..=12).map(|y| IVec2::new(10, y)));

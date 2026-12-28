@@ -68,7 +68,7 @@ impl Foe {
             breed: boss.breed,
             name: match kind_of(boss.breed) {
                 Some(kind) => kind.title().to_uppercase(),
-                None => "THE GUARDIAN".into(),
+                None => "THE CUSTODIAN".into(),
             },
             share,
             pale: share,
@@ -324,9 +324,9 @@ mod tests {
             let boss = new_stranger(boss_breed(kind), false).branch_boss(run);
             (boss, kind.title().to_uppercase())
         };
-        let guardian = new_stranger(Breed::Driver, false).facility_guardian(run);
+        let guardian = new_stranger(Breed::Custodian, false).facility_guardian(run);
         let mut all: Vec<_> = BossKind::ALL.map(of_a_land).into();
-        all.push((guardian, "THE GUARDIAN".into()));
+        all.push((guardian, "THE CUSTODIAN".into()));
         all
     }
 

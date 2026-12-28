@@ -3,7 +3,7 @@
 use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
-    arms::bleed_out,
+    arms::fragments,
     art::{
         Art, Look,
         creatures::{Act, Creature, Creatures},
@@ -122,9 +122,10 @@ pub fn begin_to_fall(
         });
         crate::trophies::honour(run, banner, other);
     }
-    bleed_out(
+    fragments(
         commands,
         art,
+        breed,
         at,
         side.layer(),
         if is_big { 24 } else { 14 },
@@ -133,7 +134,12 @@ pub fn begin_to_fall(
     effects.jolt(if is_big { 6.0 } else { 4.0 });
     effects.freeze(if is_big { 8 } else { 3 });
     if is_big {
-        cues.write(Cue::Roars.at(at.tile));
+        let sound = if breed.is_mechanical() {
+            Cue::FrameRattles
+        } else {
+            Cue::Roars
+        };
+        cues.write(sound.at(at.tile));
     }
     let seconds = match breed.creature() {
         Some(who) => creatures.seconds(who, Act::Die),
@@ -222,7 +228,7 @@ fn spill(
     is_poor: bool,
     (by, fought_by): (Option<usize>, [bool; SEATS]),
 ) {
-    bleed_out(commands, art, at, side.layer(), 12);
+    fragments(commands, art, breed, at, side.layer(), 12);
     // More people kill more, but the train burns no more. So of three or four bodies only two have
     // something on them.
     let players = run.players();
@@ -256,6 +262,19 @@ fn spill(
     });
 }
 
+fn fragment(breed: Breed, piece: u8) -> Look {
+    if breed.is_mechanical() {
+        Look::Shrapnel(piece % 3)
+    } else {
+        Look::Creature {
+            who: Creature::Remains,
+            frame: piece % PIECES,
+            // As it is and mirrored.
+            direction: piece / PIECES % 2 * 2,
+        }
+    }
+}
+
 /// It hits the floor.
 fn burst(
     commands: &mut Commands,
@@ -270,8 +289,23 @@ fn burst(
 ) {
     let layer = side.layer();
     let is_big = is_big(breed);
-    bleed_out(commands, art, at, layer, if is_big { 44 } else { 24 });
-    leave_stain(commands, art, at, side, BLACK_BLOOD);
+    let metal = breed.is_mechanical();
+    fragments(
+        commands,
+        art,
+        breed,
+        at,
+        layer,
+        if is_big { 44 } else { 24 },
+    );
+    let oil = Color::srgb(0.06, 0.08, 0.11);
+    leave_stain(
+        commands,
+        art,
+        at,
+        side,
+        if metal { oil } else { BLACK_BLOOD },
+    );
     let dust = match side {
         Side::Snow => Color::srgb(0.86, 0.92, 0.97),
         Side::Train | Side::Deck => Color::srgb(0.4, 0.36, 0.33),
@@ -287,7 +321,12 @@ fn burst(
     flash(commands, at, EMBERS, 110.0, 1.3, 0.1);
     effects.jolt(if is_big { 9.0 } else { 4.0 });
     effects.freeze(if is_big { 4 } else { 2 });
-    cues.write(Cue::StrangerFalls.at(at.tile));
+    let sound = if metal {
+        Cue::HitsIron
+    } else {
+        Cue::StrangerFalls
+    };
+    cues.write(sound.at(at.tile));
     for piece in 0..if is_big { 9 } else { 4 } {
         let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
         let rise = 70.0 + 80.0 * chance.0.f32();
@@ -310,12 +349,7 @@ fn burst(
                 ..at
             },
             layer,
-            art.sprite(Look::Creature {
-                who: Creature::Remains,
-                frame: piece % PIECES,
-                // As it is and mirrored.
-                direction: piece / PIECES % 2 * 2,
-            }),
+            art.sprite(fragment(breed, piece)),
         ));
         match side {
             Side::Snow => {
@@ -405,6 +439,12 @@ pub fn pose_falling(
                 });
                 stance.look()
             }
+            (None, None) if body.breed == Breed::Custodian => {
+                Look::Custodian(crate::art::custodian::Frame::Wreck, direction)
+            }
+            (None, None) if let Some(machine) = body.breed.machine() => {
+                machine.look(direction, Act::Dead, 0.)
+            }
             (None, None) => continue,
         };
         art.repaint(look, color, &mut sprite, &mut anchor);
@@ -414,5 +454,35 @@ pub fn pose_falling(
                 .remove::<(Falling, Stance)>()
                 .insert((Body, Vanishes::after(LIES_FOR)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mechanical_enemies_leave_scrap() {
+        for breed in [
+            Breed::Skimmer,
+            Breed::Ballista,
+            Breed::Mender,
+            Breed::Custodian,
+        ] {
+            for i in 0..9 {
+                let piece = fragment(breed, i);
+                assert!(
+                    matches!(piece, Look::Shrapnel(0..=2)),
+                    "{breed:?} {piece:?}"
+                );
+            }
+        }
+        assert!(matches!(
+            fragment(Breed::Walker, 1),
+            Look::Creature {
+                who: Creature::Remains,
+                ..
+            }
+        ));
     }
 }

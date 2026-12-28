@@ -44,6 +44,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 
+mod film;
+
 use super::*;
 use crate::{art::Look, hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
 
@@ -455,7 +457,7 @@ impl Game {
     }
 
     /// Everybody outside at a large stop, with a crowd that does not get smaller.
-    fn fight_a_crowd(&mut self, seconds: f32) {
+    fn measure_fight(&mut self, seconds: f32) {
         let world = self.0.world_mut();
         let ground = world.resource::<Ground>();
         let near = |middle: Vec2, from: f32, to: f32| -> Vec<Vec2> {
@@ -534,9 +536,9 @@ fn fight_at(stop: Stop) {
     game.go_on(2.0);
     watch();
     note("the first shots and creatures");
-    game.fight_a_crowd(1.0);
+    game.measure_fight(1.0);
     note("the fight goes on");
-    game.fight_a_crowd(7.0);
+    game.measure_fight(7.0);
 }
 
 /// The boss of the foundry loses a part of its health, and falls.
@@ -565,7 +567,7 @@ fn boss_falls() {
     game.go_on(3.6);
 }
 
-const SCENES: [(&str, Play); 18] = [
+const SCENES: [(&str, Play); 20] = [
     ("boss", boss_falls),
     ("death", || {
         let mut game = Game::whole_and_late(1);
@@ -582,6 +584,37 @@ const SCENES: [(&str, Play); 18] = [
         watch();
         game.run().ending = Some(Ending::TookTheCore);
         game.wait(5.0);
+    }),
+    ("reactor", || {
+        let mut game = Game::whole();
+        game.tap(KeyCode::Digit4);
+        game.get_to(Stop::Station, 6.);
+        for _ in 0..4 {
+            game.tap(KeyCode::Digit4);
+        }
+        game.go_on(1.);
+        assert!(game.place().distance(game.part(Works::Core)) < 2.);
+        watch();
+        note("trolley and extraction");
+        game.hold(KeyCode::KeyE, 2.8);
+        assert!(game.run().carries_the_core());
+        note("rail warning and first vent");
+        game.go_on(6.);
+    }),
+    ("lux", || {
+        let mut game = Game::whole();
+        game.tap(KeyCode::Digit8);
+        game.get_to(Stop::Parking, 6.);
+        game.tap(KeyCode::Digit8);
+        game.get_to(Stop::Boulevard, 6.);
+        game.run().hour = 23.0;
+        game.go_on(1.);
+        watch();
+        note("start the projector");
+        game.tap(KeyCode::KeyE);
+        assert!(game.run().expedition.active);
+        note("street patrol and moving beam");
+        game.go_on(8.);
     }),
     ("particles", || {
         let mut game = Game::whole_and_late(1);

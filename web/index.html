@@ -6,6 +6,11 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,/*ICON*/" />
     <title>Snowfear</title>
     <style>
+      @font-face {
+        font-family: Jersey;
+        font-display: block;
+        src: url(data:font/ttf;base64,/*JERSEY*/) format("truetype");
+      }
       html,
       body {
         margin: 0;
@@ -19,32 +24,174 @@
         display: block;
         outline: none;
       }
+      #look {
+        position: fixed;
+        z-index: 1;
+        top: 16%;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 5px 12px;
+        border: 1px solid #bb9562;
+        color: #ffdb91;
+        background: #101923e8;
+        pointer-events: none;
+      }
       #status {
         position: fixed;
         inset: 0;
+        z-index: 2;
         display: grid;
         place-items: center;
+        background: #09121d;
         pointer-events: none;
       }
+      #status section {
+        width: min(94vw, 1060px, 160vh);
+        text-align: center;
+        font-family: Jersey, monospace;
+      }
+      #status h1 {
+        font: 400 clamp(36px, 11vmin, 104px)/0.82 Jersey, monospace;
+        letter-spacing: 0.045em;
+        color: #ede6cd;
+        margin: 0 0 1.5vh;
+        text-shadow: 0 0.04em #8e9ba1, 0 0.09em #203449;
+      }
+      #scenery {
+        position: relative;
+        overflow: hidden;
+        aspect-ratio: 360 / 128;
+      }
+      #scenery svg { width: 100%; display: block }
+      #scenery::after {
+        content: "";
+        position: absolute;
+        inset: -50% -20%;
+        opacity: .6;
+        background:
+          radial-gradient(1.6px 1.6px at 18% 30%, #e6fff7 70%, transparent) 0 0 / 113px 97px,
+          radial-gradient(1.1px 1.1px at 62% 55%, #c4deff 70%, transparent) 0 0 / 71px 105px;
+        animation: snow 6s linear infinite;
+      }
+      #load {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 1em;
+        color: #ffbf6a;
+        margin: 1.8vh auto 0;
+        font-size: clamp(18px, 3.6vmin, 30px);
+        line-height: 1.1;
+      }
+      #load::before, #load::after {
+        content: "";
+        width: 9%;
+        height: 2px;
+        background: linear-gradient(90deg, transparent, #89663c);
+      }
+      #load::after { transform: scaleX(-1) }
+      #load::before, #load::after { animation: pulse 2s ease-in-out infinite alternate }
+      @keyframes snow {
+        from { transform: translate(2%, -10%); opacity: 0 }
+        15%, 85% { opacity: .6 }
+        to { transform: translate(-5%, 10%); opacity: 0 }
+      }
+      @keyframes pulse { from { opacity: .42 } to { opacity: 1 } }
+      @media (prefers-reduced-motion: reduce) {
+        #scenery::after, #load::before, #load::after { animation: none }
+      }
+      #status[role=alert] { pointer-events: auto; padding: 1.5em; overflow-wrap: anywhere }
     </style>
   </head>
   <body>
-    <div id="status">Loading</div>
+    <div id="status" role="status">
+      <section>
+        <h1>SNOWFEAR</h1>
+        <div id="scenery" aria-hidden="true"><!--SCENE--></div>
+        <div id="load">Unpacking the game</div>
+      </section>
+    </div>
+    <script type="text/plain" id="font-license">/*OFL*/</script>
+    <div id="look" role="status" hidden>Click to look around</div>
     <script id="game" type="application/octet-stream">/*GAME*/</script>
     <script>/*LOADER*/</script>
     <script>
       const status = document.getElementById("status");
       // The right button swings the bar.
       addEventListener("contextmenu", (event) => event.preventDefault());
+      // On the first dive the browser may finish painting the world
+      // after the V key has stopped counting as a user gesture.
+      const mouseLook = (canvas) => {
+        if (!canvas.requestPointerLock) return;
+        const hint = document.getElementById("look");
+        let looking = false;
+        let pending = false;
+        const locked = () => document.pointerLockElement === canvas;
+        const changed = () => {
+          pending = false;
+          hint.hidden = !looking || locked();
+          if (!looking && locked()) document.exitPointerLock();
+        };
+        const capture = async () => {
+          if (locked() || pending) return;
+          pending = true;
+          try {
+            await canvas.requestPointerLock();
+          } catch {
+            changed();
+          }
+        };
+        document.addEventListener("pointerlockchange", changed);
+        document.addEventListener("pointerlockerror", changed);
+        addEventListener("snowfear-look", () => {
+          looking = true;
+          if (navigator.userActivation?.isActive === false) changed();
+          else capture();
+        });
+        addEventListener("snowfear-point", () => {
+          looking = false;
+          changed();
+        });
+        // Moving the free cursor to collect that click must not turn
+        // the character, especially after resizing or changing tabs.
+        for (const kind of ["pointermove", "mousemove"]) {
+          addEventListener(kind, (event) => {
+            if (looking && !locked() && event.target === canvas) {
+              event.stopImmediatePropagation();
+            }
+          }, true);
+        }
+        addEventListener("pointerdown", (event) => {
+          if (!looking || locked() || event.target !== canvas) return;
+          // Collect the first click here so it does not fire a weapon.
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          capture();
+        }, true);
+      };
       const start = async () => {
-        const packed = Uint8Array.from(atob(document.getElementById("game").textContent), (c) => c.charCodeAt(0));
+        // Let the bundled typeface load while the stream is unpacked.
+        // Drawing the maps then occupies the main thread for several seconds.
+        const lettering = document.fonts.load("40px Jersey").catch(() => {});
+        const data = document.getElementById("game");
+        const packed = Uint8Array.fromBase64
+          ? Uint8Array.fromBase64(data.textContent)
+          : Uint8Array.from(atob(data.textContent), (c) => c.charCodeAt(0));
+        data.remove();
         const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
         const bytes = await new Response(stream).arrayBuffer();
+        await lettering;
+        document.getElementById("load").textContent = "Drawing the railway";
+        await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+        // The canvas exists before any scenery or lights have been drawn.
+        addEventListener("snowfear-ready", () => {
+          requestAnimationFrame(() => requestAnimationFrame(() => status.remove()));
+        }, { once: true });
         new MutationObserver((_, observer) => {
           const canvas = document.querySelector("canvas");
           if (!canvas) return;
           observer.disconnect();
-          status.remove();
+          mouseLook(canvas);
           canvas.focus();
         }).observe(document.body, { childList: true });
         await wasm_bindgen({ module_or_path: bytes });
@@ -52,7 +199,8 @@
       start().catch((error) => {
         // Bevy leaves the start function through an exception that is not an error.
         if (String(error).includes("Using exceptions for control flow")) return;
-        status.textContent = `The game could not start: ${error}`;
+        status.setAttribute("role", "alert");
+        status.textContent = `The game could not start. ${error}`;
       });
     </script>
   </body>

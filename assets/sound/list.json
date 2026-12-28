@@ -87,13 +87,13 @@
    },
    "name": "shot_saw",
    "files": [
-    "hits_iron_1.flac",
-    "hits_iron_2.flac",
-    "hits_iron_3.flac"
+    "shot_saw_1.flac",
+    "shot_saw_2.flac",
+    "shot_saw_3.flac"
    ],
    "loop": false,
-   "volume": 0.4,
-   "heard": "The blade jumps out of its fork: a clank with a ring, like iron on iron."
+   "volume": 1.043,
+   "heard": "The fork snaps back and the blade scrapes along the rail."
   },
   {
    "sound": {
@@ -246,8 +246,8 @@
     "hits_iron_3.flac"
    ],
    "loop": false,
-   "volume": 0.185,
-   "heard": "Iron on iron: a clank with a cold ring."
+   "volume": 0.599,
+   "heard": "A short impact and a rough scrape. A second knock from inside the box."
   },
   {
    "sound": {
@@ -299,8 +299,8 @@
     "taken_3.flac"
    ],
    "loop": false,
-   "volume": 0.226,
-   "heard": "A piece lands in the pack: soft canvas, a warm wooden note, a grain of metal."
+   "volume": 0.375,
+   "heard": "The canvas of the pack folds around a piece."
   },
   {
    "sound": {
@@ -312,8 +312,8 @@
     "ember_taken_2.flac"
    ],
    "loop": false,
-   "volume": 0.247,
-   "heard": "A glowing ember flies in: a small warm glint and a breath of fire."
+   "volume": 0.45,
+   "heard": "A crumb of fire hisses between the gloves."
   },
   {
    "sound": {
@@ -328,8 +328,8 @@
     "bagged_coal_3.flac"
    ],
    "loop": false,
-   "volume": 0.229,
-   "heard": "Coal goes into the bag: a dull knock in canvas, one step higher with each piece."
+   "volume": 0.269,
+   "heard": "Canvas rustles around a brittle crunch."
   },
   {
    "sound": {
@@ -344,8 +344,8 @@
     "bagged_wood_3.flac"
    ],
    "loop": false,
-   "volume": 0.234,
-   "heard": "Wood goes into the bag: a soft clack in canvas, one step higher with each piece."
+   "volume": 0.258,
+   "heard": "Canvas rustles around a hollow knock."
   },
   {
    "sound": {
@@ -360,8 +360,8 @@
     "bagged_iron_3.flac"
    ],
    "loop": false,
-   "volume": 0.188,
-   "heard": "Scrap goes into the bag: a small clink in canvas, one step higher with each piece."
+   "volume": 0.201,
+   "heard": "Canvas rustles around two dry clicks."
   },
   {
    "sound": {
@@ -376,8 +376,8 @@
     "stowed_coal_3.flac"
    ],
    "loop": false,
-   "volume": 0.749,
-   "heard": "Coal lands in the store crate: a dull knock that is gone at once, on the note of its turn."
+   "volume": 0.69,
+   "heard": "In the store crate, a brittle crunch against the boards."
   },
   {
    "sound": {
@@ -392,8 +392,8 @@
     "stowed_wood_3.flac"
    ],
    "loop": false,
-   "volume": 0.544,
-   "heard": "Wood lands in the store crate: a hollow clack, on the note of its turn."
+   "volume": 0.645,
+   "heard": "In the store crate, a hollow knock against the boards."
   },
   {
    "sound": {
@@ -408,8 +408,8 @@
     "stowed_iron_3.flac"
    ],
    "loop": false,
-   "volume": 0.553,
-   "heard": "Scrap lands in the store crate: a thin clink that touches twice, on the note of its turn."
+   "volume": 0.535,
+   "heard": "In the store crate, two dry clicks against the boards."
   },
   {
    "sound": {
@@ -421,8 +421,8 @@
     "emptied_2.flac"
    ],
    "loop": false,
-   "volume": 0.51,
-   "heard": "The bag is empty: a beat later the crate settles with a low wooden chord, and the climbing notes are home."
+   "volume": 0.514,
+   "heard": "The lid settles and the latch catches."
   },
   {
    "sound": {
@@ -433,8 +433,8 @@
     "found_1.flac"
    ],
    "loop": false,
-   "volume": 0.461,
-   "heard": "Something good: a lid gives, and metal glints twice."
+   "volume": 0.438,
+   "heard": "The lid slides across wood. An old latch comes free."
   },
   {
    "sound": {
@@ -471,8 +471,8 @@
     "dropped_in_3.flac"
    ],
    "loop": false,
-   "volume": 0.456,
-   "heard": "The blow under the note: weight on boards, iron that finds its place."
+   "volume": 0.419,
+   "heard": "Wood and canvas compress under a load."
   },
   {
    "sound": {
@@ -485,8 +485,8 @@
     "part_calm_1.flac"
    ],
    "loop": false,
-   "volume": 0.576,
-   "heard": "The note of a piece that drops in, over the blow: a struck bar of iron, one step higher for each piece."
+   "volume": 0.464,
+   "heard": "A ratchet catches its first tooth."
   },
   {
    "sound": {
@@ -499,8 +499,8 @@
     "part_quick_1.flac"
    ],
    "loop": false,
-   "volume": 0.663,
-   "heard": "The same bar once the pieces come quickly: brighter, and it rings longer."
+   "volume": 0.555,
+   "heard": "The ratchet moves faster."
   },
   {
    "sound": {
@@ -513,8 +513,8 @@
     "part_hot_1.flac"
    ],
    "loop": false,
-   "volume": 0.686,
-   "heard": "The same at full speed: a low tone and a fifth ring with it."
+   "volume": 0.522,
+   "heard": "A short, sharp scrape under load."
   },
   {
    "sound": {
@@ -527,8 +527,8 @@
     "part_last_1.flac"
    ],
    "loop": false,
-   "volume": 0.894,
-   "heard": "The last piece: struck, and stopped by a hand. Then a short hush."
+   "volume": 0.509,
+   "heard": "The last tooth gives and pressure escapes."
   },
   {
    "sound": {
@@ -539,8 +539,8 @@
     "built_1.flac"
    ],
    "loop": false,
-   "volume": 0.981,
-   "heard": "After the bang of the last piece: a wide chord runs up from the floor and rings on through the car."
+   "volume": 0.963,
+   "heard": "Two catches lock and the cylinder vents."
   },
   {
    "sound": {
@@ -553,8 +553,8 @@
     "boom_3.flac"
    ],
    "loop": false,
-   "volume": 0.649,
-   "heard": "The last piece: a sledge of iron, the floor drops, the whole car rings. It stands."
+   "volume": 1.603,
+   "heard": "A ram hits the stop. The floor shudders."
   },
   {
    "sound": {
@@ -567,7 +567,7 @@
     "radiator_fills_3.flac"
    ],
    "loop": false,
-   "volume": 0.517,
+   "volume": 0.531,
    "heard": "A piece goes into a radiator: a knock on iron ribs, and water runs inside."
   },
   {
@@ -622,15 +622,15 @@
   },
   {
    "sound": {
-    "Cue": "Bell"
+    "Cue": "Winch"
    },
-   "name": "bell",
+   "name": "winch",
    "files": [
-    "bell_1.flac"
+    "winch_1.flac"
    ],
    "loop": false,
-   "volume": 0.8,
-   "heard": "A cracked village bell: a hard stroke, and a tone that beats and hangs in the cold air."
+   "volume": 0.88,
+   "heard": "A log winch takes the weight. The ratchet accelerates and the trunk drops."
   },
   {
    "sound": {
@@ -642,8 +642,8 @@
     "stamps_2.flac"
    ],
    "loop": false,
-   "volume": 0.368,
-   "heard": "The press: a lever, the stamp comes down, a new part drops out ringing."
+   "volume": 1.075,
+   "heard": "A lever, the press and a part sliding down a chute."
   },
   {
    "sound": {
@@ -654,8 +654,8 @@
     "level_up_1.flac"
    ],
    "loop": false,
-   "volume": 0.424,
-   "heard": "A level: four struck bars that climb, over one low blow. Iron, but warm."
+   "volume": 1.034,
+   "heard": "A rush of steam and a double click."
   },
   {
    "sound": {
@@ -764,8 +764,8 @@
     "lamps_catch_1.flac"
    ],
    "loop": false,
-   "volume": 0.511,
-   "heard": "The lamps catch: a click, a small breath of gas, the glass hums."
+   "volume": 0.641,
+   "heard": "A switch clicks. A short breath of gas."
   },
   {
    "sound": {
@@ -1552,8 +1552,8 @@
     "menu_confirm_1.flac"
    ],
    "loop": false,
-   "volume": 0.096,
-   "heard": "A stamp on paper: yes."
+   "volume": 0.282,
+   "heard": "A rubber stamp on paper."
   },
   {
    "sound": {

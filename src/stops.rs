@@ -3,7 +3,13 @@
 
 use std::sync::LazyLock;
 
+pub mod arenas;
 pub mod city;
+pub mod districts;
+pub mod fronts;
+pub mod glaze;
+mod grain;
+pub use grain::Grain;
 pub mod ice;
 pub mod institute;
 mod sidings;
@@ -18,6 +24,7 @@ use crate::{
         Art, BANKS, BUS_HALF, Frozen, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT,
         TRAM_HALF, TREES, WallKind,
         institute::{Piece, Vat, floor as clean_floor, painted_pad},
+        monuments::Street,
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -35,7 +42,7 @@ use crate::{
     spots, station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
-    train::{CAR_LENGTH, CARS, DOOR_Y, FOUND, Kind, car_start, side_door},
+    train::{CAR_LENGTH, CARS, DOOR_HALF, DOOR_Y, FOUND, Kind, car_start, side_door},
     view::Glow,
 };
 
@@ -90,7 +97,7 @@ pub enum Stop {
 }
 
 /// What the country around a stop is like, and the ride to it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Land {
     Woods,
     Works,
@@ -221,7 +228,10 @@ impl Stop {
             Stop::Signals => ("Signal box", "In a cutting without sun. The lamps are out."),
             Stop::Lake => ("Frozen lake", "A ship in the ice. Go light."),
             Stop::Express => ("Dead express", "All seats are taken. Be quiet."),
-            Stop::Village => ("Bell village", "They still come when the bell rings."),
+            Stop::Village => (
+                "Pitchwood",
+                "Start the log winch. Get clear before they come.",
+            ),
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
             Stop::Pit => ("Pit 4", "It goes a long way in."),
@@ -435,7 +445,7 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
-// V bell tower
+// V log winch
 // u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
 // Z watchtower   r fire basket   X solid rock   M mine cart
@@ -695,12 +705,12 @@ const GLASSHOUSE: &str = "\
 
 const CAMP: &str = "\
 ==  T    d        T
+==#####
+==#l.c#      m  m  m  T
+==#...#
+==#b..#       s
+==##.##      m  m  m
 ==
-==   #####   m  m  m  T
-==   #l.c#
-==   #...#    s
-==   #b..#   m  m  m
-==   ##.##
 ==L
 ==      m  m  m  m  #####
 ==    s             #.lQ#
@@ -767,19 +777,25 @@ const HILL_AT: Vec2 = Vec2::new(8.0, 8.0);
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
+/// Just opposite the working end of the first carriage.
+pub const WAITING_ROOM: Vec2 = Vec2::new(-5.75, 6.25);
+
 /// What stands beyond the edges of the map, where nobody can go.
 fn backdrop(stop: Stop) -> Vec<Thing> {
     let things: &[(Look, f32, f32)] = match stop {
         Stop::Station => &[
-            (Look::CoolingTower, -10.0, 5.0),
-            (Look::PerimeterWall, 42.5, 1.0),
-            (Look::PerimeterWall, 42.5, 9.0),
-            (Look::PerimeterWall, 42.5, 17.0),
-            (Look::Watchtower, 20.0, -8.5),
-            (Look::Stumps, 11.0, 22.5),
-            (Look::Barriers, 20.0, 21.5),
-            (Look::Drift { large: true }, 29.0, 23.0),
+            (Look::CoolingTower, -13.0, 3.0),
+            (Look::CoolingTower, 45.0, -11.0),
+            (Look::CoolingTower, 57.0, -14.0),
+            (Look::PerimeterWall, 70.5, 0.0),
+            (Look::PerimeterWall, 70.5, 8.0),
+            (Look::PerimeterWall, 70.5, 16.0),
+            (Look::PerimeterWall, 70.5, 24.0),
+            (Look::PerimeterWall, 70.5, 32.0),
+            (Look::Watchtower, 19.0, -8.5),
+            (Look::Watchtower, 71.0, 38.5),
             (Look::Pylon, 34.0, -9.0),
+            (Look::Pylon, 28.0, 42.0),
         ],
         Stop::Halt => &[
             (Look::MissingBlock, 25.5, -11.6),
@@ -1015,6 +1031,39 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
         }
         _ => {}
     }
+    // Keep scenery beyond the snowline when a district is attached. Objects
+    // bound to a specific building (glass, pit props) keep their old origins.
+    let map = Map::of(stop);
+    if districts::name(stop).is_some() {
+        let edge = (MAP_CORNER + map.original).as_vec2();
+        let growth = map.size().as_vec2() - map.original.as_vec2();
+        for thing in &mut things {
+            if thing.crosses || matches!(thing.look, Look::GlassRoof(_) | Look::PitProps { .. }) {
+                continue;
+            }
+            let at = &mut thing.at.tile;
+            if at.x >= edge.x - 1.5 && at.y >= -5.0 {
+                at.x += growth.x;
+            }
+            if at.y >= edge.y - 1.0 {
+                at.y += growth.y;
+            }
+        }
+    }
+    // Keep the sign in relief. Its lettering is visible from the train
+    // windows in the other camera, and has its own reading light at night.
+    let board = WAITING_ROOM + Vec2::X * 0.75;
+    let land = stop.land();
+    things.push(Thing {
+        glow: Some(Glow::new(Vec3::new(1., 0.68, 0.37), 155., 1.35).halo(50., 0.29, 38.)),
+        ..Thing::new(Look::WaitingRoom(land), WAITING_ROOM.x, WAITING_ROOM.y)
+    });
+    things.push(Thing {
+        at: Pos::at(board, 53.),
+        glow: None,
+        nudge: 0.1,
+        ..Thing::new(Look::PlaceName(stop), board.x, board.y)
+    });
     things
 }
 
@@ -1240,6 +1289,10 @@ impl Hides {
         if look == Look::Watchtower {
             area.min.y = area.max.y - TOWER_CABIN;
         }
+        if matches!(look, Look::Wall { .. }) {
+            area.min.x -= 5.;
+            area.max.x += 5.;
+        }
         (area.height() > HIDES_A_PERSON).then_some(Self(area))
     }
 }
@@ -1255,13 +1308,25 @@ fn moved(area: Rect, by: Vec2) -> Rect {
     Rect::from_corners(area.min + by, area.max + by)
 }
 
+/// A large structure stays solid when a loose item or a distant sentry crosses
+/// its silhouette. Only the crew need to see through the whole building.
+#[derive(Component)]
+pub struct Landmark;
+
 pub fn see_through(
     time: Res<Time>,
     players: Query<&Pos, With<Player>>,
     strangers: Query<(&Stranger, &Pos)>,
     loot: Query<&Pos, With<Drop>>,
+    devices: Query<(&crate::expedition::Device, &Pos)>,
+    stands: Query<(&Rich, &Pos)>,
+    workshops: Query<&Pos, With<crate::expedition::shelters::Burner>>,
+    loose: Query<&Pos, With<crate::expedition::breakables::Released>>,
     // Glass opens by a rule of its own.
-    mut things: Query<(&Pos, &Hides, &mut Sprite), Without<spots::Glazing>>,
+    mut things: Query<
+        (&Pos, &Hides, &mut Sprite, Has<Landmark>, Option<&Nudge>),
+        Without<spots::Glazing>,
+    >,
 ) {
     const BODY: Rect = Rect {
         min: Vec2::new(-6.0, 6.0),
@@ -1271,12 +1336,48 @@ pub fn see_through(
         min: Vec2::new(-3.0, 1.0),
         max: Vec2::new(3.0, 6.0),
     };
+    // Make room for the little objects above the catch as well as for the
+    // person opening it. Stop cutting away the foreground once they step away.
+    const SHELF: Rect = Rect {
+        min: Vec2::new(-16., 3.),
+        max: Vec2::new(16., 38.),
+    };
+    let shelves = devices
+        .iter()
+        .filter_map(|(device, at)| (*device == crate::expedition::Device::Cache).then_some(at));
+    let equipment = stands
+        .iter()
+        .filter_map(|(rich, at)| matches!(rich.kind, RichKind::Salvage(_)).then_some(at));
+    let in_reach = shelves
+        .chain(equipment)
+        .chain(loose.iter())
+        .filter_map(|at| {
+            players
+                .iter()
+                .any(|pos| pos.tile.distance(at.tile) <= crate::interact::REACH)
+                .then_some((at, SHELF))
+        });
+    // At arm's length the burner, windows and moving parts matter more
+    // than a tree in front of them. A passer-by still sees the whole grove.
+    const WORKSHOP: Rect = Rect {
+        min: Vec2::new(-29., 1.),
+        max: Vec2::new(29., 53.),
+    };
+    let warming = workshops.iter().filter_map(|at| {
+        players
+            .iter()
+            .any(|pos| pos.tile.distance_squared(at.tile) <= 4.0 * 4.0)
+            .then_some((at, WORKSHOP))
+    });
     // Whoever still lies in wait must not be given away.
     let shown = strangers.iter().filter(|(other, _)| other.shows_itself());
+    let crew = players.iter().len();
     let people = players.iter().chain(shown.map(|(_, at)| at));
     let bodies: Vec<(f32, Rect)> = people
         .map(|at| (at, BODY))
         .chain(loot.iter().map(|at| (at, LUMP)))
+        .chain(in_reach)
+        .chain(warming)
         .map(|(at, area)| {
             (
                 at.tile.element_sum(),
@@ -1284,12 +1385,16 @@ pub fn see_through(
             )
         })
         .collect();
-    for (pos, hides, mut sprite) in &mut things {
+    for (pos, hides, mut sprite, landmark, nudge) in &mut things {
         let place = project(pos.tile, pos.height);
         let area = moved(hides.0, place);
-        let covers = bodies.iter().any(|(depth, body)| {
-            pos.tile.element_sum() > depth + 0.3 && !area.intersect(*body).is_empty()
-        });
+        // The foot of a bridge can be several tiles behind its leading
+        // edge. Use the same depth as the sprite when walking underneath.
+        let front = pos.tile.element_sum() + nudge.map_or(0., |n| n.0);
+        let relevant = if landmark { &bodies[..crew] } else { &bodies };
+        let covers = relevant
+            .iter()
+            .any(|(depth, body)| front > depth + 0.3 && !area.intersect(*body).is_empty());
         let goal = if covers { 0.38 } else { 1.0 };
         let alpha = sprite.color.alpha();
         if alpha != goal {
@@ -1302,14 +1407,43 @@ pub fn see_through(
 }
 
 struct Map {
-    rows: Vec<&'static [u8]>,
+    rows: Vec<Vec<u8>>,
+    original: IVec2,
+    square: Option<Vec2>,
 }
 
 impl Map {
-    fn of(stop: Stop) -> Self {
-        Self {
-            rows: stop.map().lines().map(str::as_bytes).collect(),
-        }
+    fn of(stop: Stop) -> &'static Self {
+        static ALL: LazyLock<Vec<(Stop, Map)>> = LazyLock::new(|| {
+            Stop::ALL
+                .into_iter()
+                .map(|stop| {
+                    let mut rows: Vec<_> =
+                        stop.map().lines().map(|s| s.as_bytes().to_vec()).collect();
+                    let original = IVec2::new(
+                        rows.iter().map(Vec::len).max().unwrap() as i32,
+                        rows.len() as i32,
+                    );
+                    districts::extend(stop, &mut rows);
+                    let mut map = Map {
+                        rows,
+                        original,
+                        square: None,
+                    };
+                    let square = map
+                        .cells()
+                        .find(|(_, s)| *s == b'&')
+                        .map(|(at, _)| (MAP_CORNER + at).as_vec2() + 0.5);
+                    map.square = square;
+                    (stop, map)
+                })
+                .collect()
+        });
+        &ALL.iter().find(|(other, _)| *other == stop).unwrap().1
+    }
+
+    fn size(&self) -> IVec2 {
+        IVec2::new(self.width(), self.rows.len() as i32)
     }
 
     fn at(&self, column: i32, row: i32) -> u8 {
@@ -1375,7 +1509,7 @@ impl Map {
 
     /// The ground right under the walls of a building.
     fn is_footing(&self, column: i32, row: i32) -> bool {
-        matches!(self.at(column, row), b'#' | b'I')
+        matches!(self.at(column, row), b'#' | b'I' | b'[' | b']' | b'_')
             && (-1..=1).any(|x| (-1..=1).any(|y| self.is_indoors(column + x, row + y)))
     }
 
@@ -1416,7 +1550,7 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         Ruin::Brick | Ruin::Concrete | Ruin::Shop => textured(PANEL, Texture::Plates(16.0, 16.0)),
         Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
         Ruin::Institute => plain(PANEL).grimy(0.4),
-        // Its own roof lies right on top. From inside one sees this one.
+        Ruin::Station if stop == Stop::Station => return Some(station::ceiling()),
         Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
         Ruin::Gallery => plain(STONE),
         Ruin::Glass => return None,
@@ -1431,7 +1565,34 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         sides.map(move |side| cell + side)
     };
     let mut model = Model::new();
+    // Raise only the hall containing the large machinery. Keep the entrance
+    // and perimeter rooms at their original eaves in first person.
+    let upper = match stop {
+        Stop::Vault => Some((IRect::new(8, 2, 28, 17), 151.)),
+        Stop::Flooded => Some((IRect::new(8, 7, 17, 9), 116.)),
+        _ => None,
+    };
+    if let Some((area, top)) = upper {
+        let [x, y] = (area.min.as_vec2() * 16.).to_array();
+        let [far_x, far_y] = ((area.max.as_vec2() + 1.) * 16.).to_array();
+        let lining = textured(HULL, Texture::Folds(4.)).grimy(0.55);
+        let girder = plain(IRON).rusty(0.4);
+        model = model.cuboid([x, y, top], [far_x, far_y, top + 3.], boards);
+        for col in [x, far_x] {
+            model = model.cuboid([col - 2., y, high], [col + 2., far_y, top], lining);
+        }
+        for row in [y, far_y] {
+            model = model.cuboid([x, row - 2., high], [far_x, row + 2., top], lining);
+        }
+        for col in (area.min.x..=area.max.x).step_by(4) {
+            let beam = col as f32 * 16. + 8.;
+            model = model.cuboid([beam - 3., y, top - 7.], [beam + 3., far_y, top], girder);
+        }
+    }
     for (cell, symbol) in map.cells() {
+        if upper.is_some_and(|(area, _)| area.contains(cell)) {
+            continue;
+        }
         let is_wall = matches!(symbol, b'#' | b'J') && around(cell).any(is_house);
         if !is_house(cell) && !is_wall {
             continue;
@@ -1469,7 +1630,7 @@ pub fn bounds(stop: Stop) -> IRect {
     static ALL: LazyLock<Vec<(Stop, IRect)>> = LazyLock::new(|| {
         let of = |stop: Stop| {
             let map = Map::of(stop);
-            let size = IVec2::new(map.width(), map.rows.len() as i32);
+            let size = map.size();
             IRect::from_corners(MAP_CORNER, MAP_CORNER + size - 1)
         };
         Stop::ALL.map(|stop| (stop, of(stop))).to_vec()
@@ -1485,11 +1646,14 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
         let stains = raster::clouds(x / 14.0, y / 14.0);
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
         let along = MAP_CORNER.y as f32 + y / 16.0;
-        let step = (along - side_door(along).y).abs() < 0.75 && x < 15.0;
+        let across = (along - side_door(along).y).abs();
+        let step = across < DOOR_HALF && x < 21.;
+        let chevron = across < 0.65 && (22. ..=25.).contains(&(x - across * 8.));
         let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
         let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
         let level = 1.1 + stains * 1.5 + grit * 0.25;
         Some(match () {
+            _ if chevron && grit > 0.09 => tone(&OCHRE, level + 1.6),
             _ if step && (x + y).rem_euclid(8.0) < 4.0 && grit > 0.12 => tone(&OCHRE, level + 1.4),
             _ if snow > 0.6 - (x / 32.0).powi(3) * 0.12 => tone(&SNOW, 0.7 + snow * 2.2),
             _ if seam || crack => tone(&STONE, 0.6),
@@ -1500,8 +1664,42 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
     })
 }
 
+/// Leave the snow that collects on top of a sign, grating or path marking
+/// alone. Feet on the surrounding drifts can leave tracks.
+pub fn takes_prints(stop: Stop, tile: Vec2) -> bool {
+    let map = Map::of(stop);
+    let at = tile - MAP_CORNER.as_vec2();
+    let IVec2 { x, y } = at.floor().as_ivec2();
+    let symbol = map.at(x, y);
+    let off_the_line = (at.y - districts::LINE as f32 - 0.5).abs() > 0.95;
+    x >= 2
+        && matches!(
+            symbol,
+            b' ' | b',' | b'm' | b'w' | b'c' | b's' | b'^' | b'$' | b'~'
+        )
+        && !map.is_indoors(x, y)
+        && !map.is_ice(x, y)
+        && map
+            .square
+            .is_none_or(|center| off_the_line && tile.distance_squared(center) > 30.)
+        && (stop != Stop::Station || station::floor::markings(at * 16., 0.5).is_none())
+}
+
 /// Floors and paths of a stop as one picture.
 pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
+    paint_with_weather(seen, stop, None)
+}
+
+fn paint_with_weather(seen: Seen, stop: Stop, field: Option<&Grain>) -> (Image, Vec2) {
+    // Don't distort the shoreline twice per pixel on a map without water.
+    let shore = Map::of(stop)
+        .cells()
+        .any(|(_, mark)| matches!(mark, b'-' | b'A'));
+    colour_floor(seen, stop, field, shore)
+}
+
+fn colour_floor(seen: Seen, stop: Stop, field: Option<&Grain>, has_ice: bool) -> (Image, Vec2) {
+    debug_assert!(field.is_none() || seen == Seen::Slanted);
     let map = Map::of(stop);
     let size = Vec2::new(map.width() as f32, map.rows.len() as f32) * 16.0;
     let middles = |wanted: u8| -> Vec<Vec2> {
@@ -1511,16 +1709,34 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             .collect()
     };
     let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
+    let square = middles(b'&').first().copied();
+    let arena = boss_kind(stop);
     raster::ground(seen, size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
         let (column, row) = cell(x, y);
         let grit = raster::noise(x as i32, y as i32);
-        let stains = raster::clouds(x / 14.0, y / 14.0);
-        let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
-        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if column < 2 {
             return None;
+        }
+        let [stains, snow] = field.map_or_else(|| grain::weather(x, y), |grid| grid.at(x, y));
+        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
+        if let Some(centre) = square
+            && (column >= map.original.x || row >= map.original.y)
+            && let Some(paint) =
+                districts::surface(stop, here, map.at(column, row), grit, centre, snow)
+        {
+            return Some(paint);
+        }
+        if let Some(kind) = arena
+            && let Some(paint) = arenas::markings(kind, here, grit, snow, stains)
+        {
+            return Some(paint);
+        }
+        if stop == Stop::Station
+            && let Some(paint) = station::floor::markings(here, grit)
+        {
+            return Some(paint);
         }
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
@@ -1574,10 +1790,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                         _ => tone(&HULL, level),
                     }
                 }
-                Stop::Station => {
-                    let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
-                    tone(&LINING, if seam { 0.4 } else { level })
-                }
+                Stop::Station => station::floor::floor(here, level, grit),
                 Stop::ColdStore => {
                     let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
                     let frozen = raster::clouds(x / 34.0 + 9.0, y / 34.0) > 0.6;
@@ -1648,10 +1861,12 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             }
         }
         // The edge of the ice winds along the shore.
-        let shore = |phase: f32| (raster::clouds(x / 18.0 + phase, y / 18.0) - 0.5) * 22.0;
-        let (over, along) = cell((x + shore(0.0)).max(0.0), (y + shore(70.0)).max(0.0));
-        if map.is_ice(over, along) {
-            return blown(0.62).or(Some(ice(x, y)));
+        if has_ice {
+            let shore = |phase: f32| (raster::clouds(x / 18.0 + phase, y / 18.0) - 0.5) * 22.0;
+            let (over, along) = cell((x + shore(0.0)).max(0.0), (y + shore(70.0)).max(0.0));
+            if map.is_ice(over, along) {
+                return blown(0.62).or_else(|| Some(ice(x, y)));
+            }
         }
         if coal
             .iter()
@@ -1821,6 +2036,7 @@ fn fill(
             (6.0, yields)
         }
         RichKind::Crate if symbol == b'b' => (1.0, vec![small(&mut run.rng), small(&mut run.rng)]),
+        RichKind::Salvage(_) => (1.0, vec![Loot::Flare, Loot::Coal]),
         RichKind::Crate => (1.0, heap(Loot::Wood, 2)),
         RichKind::Door => (4.0, Vec::new()),
         RichKind::Prize => (
@@ -1890,7 +2106,7 @@ fn prize_look(stop: Stop) -> Look {
     match stop {
         Stop::Camp => Look::LampCase,
         Stop::Pit => Look::MinersChest,
-        _ => Look::GlassBell,
+        _ => Look::SeedCabinet,
     }
 }
 
@@ -1915,7 +2131,11 @@ pub fn indoors(stop: Stop) -> HashSet<IVec2> {
 /// Solid tiles under each map symbol, in world coordinates.
 fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
     let reach = match symbol {
-        b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'@' => return Vec::new(),
+        b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'@' | b'^' | b'~' | b'$' | b':' => {
+            return Vec::new();
+        }
+        b'&' => IVec2::splat(2),
+        b'*' => IVec2::ONE,
         b'W' => return truck_tiles(cell).collect(),
         b'S' | b'F' => IVec2::Y,
         b'C' => IVec2::new(1, 2),
@@ -1942,9 +2162,9 @@ fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
 fn half_of(symbol: u8) -> Option<Vec2> {
     let (x, y) = match symbol {
         b'a' => (3.5, 3.5),
-        b'T' | b'L' => (4.0, 4.0),
+        b'T' | b'L' | b'|' => (4.0, 4.0),
         b'h' => (5.5, 5.5),
-        b'I' => (7.0, 7.0),
+        b'I' | b'[' | b']' | b'_' => (7.0, 7.0),
         b'B' => (6.0, 8.0),
         b'S' | b'F' => (4.0, 21.0),
         b'C' => (20.0, 40.0),
@@ -2084,6 +2304,20 @@ pub fn spawn_stop(
             entity.insert(hides);
         }
         match thing.look {
+            Look::PlaceName(stop) => {
+                // A reading light in front of the letters. A bulb buried
+                // inside the board shines through only the central strokes.
+                let at = shifted(thing.at.tile + Vec2::X * 1.15, thing.at.height + 11.);
+                let colour = districts::colour(stop.land()).lerp(Vec3::ONE, 0.8);
+                commands.spawn((
+                    AtStop,
+                    at,
+                    Soft,
+                    Visibility::default(),
+                    Glow::new(colour, 113., 1.08),
+                ));
+                continue;
+            }
             Look::Hill => entity.insert(spots::Hill),
             Look::GlassRoof(_) => {
                 let cell = (thing.at.tile - 0.5).as_ivec2() - MAP_CORNER;
@@ -2102,6 +2336,11 @@ pub fn spawn_stop(
         commands.spawn((AtStop, shifted(mouth, 0.0), Layer::NearSide, spots::mouth()));
     }
 
+    if let Some(kind) = boss_kind(stop) {
+        arenas::install(commands, art, stop, kind, offset);
+    } else {
+        fronts::install(commands, art, stop, offset);
+    }
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();
@@ -2112,10 +2351,12 @@ pub fn spawn_stop(
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     let mut tower = None;
     let is_ice = stop.land() == Land::Ice;
+    // Rotate the planting order in different places instead of using the
+    // same seed for two neighbouring trees in a row of identical cells.
+    let mut trees = (stop as usize * 7) % TREES as usize;
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
-        let tree = (raster::noise(column * 3 + 1, row * 5) * TREES as f32) as u8;
         let mut put_at = |look: Look, tile: Vec2| -> Entity {
             let mut thing = commands.spawn((
                 AtStop,
@@ -2153,15 +2394,144 @@ pub fn spawn_stop(
                     }
                 }
             }
+            b'*' if let Some(shelter) = districts::shelter(stop, cell) => {
+                let entity = put(Look::Shelter(shelter, false));
+                commands
+                    .entity(entity)
+                    .insert(crate::expedition::shelters::frozen(shelter));
+            }
+            b'&' | b'*' => {
+                let spire = symbol == b'&';
+                let land = stop.land();
+                let look = if spire {
+                    Look::Monument(stop)
+                } else {
+                    Look::Outpost(land)
+                };
+                let entity = put(look);
+                if spire {
+                    commands.entity(entity).insert(Landmark);
+                    crate::expedition::lights::install(commands, art, stop, shifted(tile, 0.));
+                }
+                let (radius, lift) = if spire { (210., 66.) } else { (92., 35.) };
+                commands.entity(entity).insert((
+                    Soft,
+                    Glow::new(districts::colour(land), radius, 1.15)
+                        .lifted(lift)
+                        .halo(radius * 0.35, 0.34, lift),
+                ));
+            }
+            b'^' | b'~' | b'$' => crate::expedition::watch::post(run, symbol, tile),
+            b'+' if is_ice => {
+                let seam = (column + row * 3).rem_euclid(4) as u8;
+                let wall = put(Look::Frozen(Frozen::Seam(seam)));
+                commands.entity(wall).insert(crate::expedition::Brittle);
+            }
+            b'+' => {
+                let across = [-1, 1]
+                    .iter()
+                    .any(|side| map.at(column + side, row) == b'+');
+                stand(Look::Bollard(stop.land(), across));
+            }
+            b':' => {
+                commands.spawn((
+                    AtStop,
+                    crate::expedition::Indicator,
+                    shifted(tile, 0.6),
+                    Layer::Ground,
+                    Nudge(31.3),
+                    art.sprite(Look::Dot),
+                ));
+            }
+            b'%' => {
+                let stand = put(Look::Salvage(stop));
+                // A little spill from the yellow hazard band. Save the
+                // distinct colour of each mechanism for when it fires.
+                commands.entity(stand).insert((
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.74, 0.22), 47., 0.64).lifted(6.),
+                ));
+                rich = Some((stand, RichKind::Salvage(stop)));
+            }
+            b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
+            b';' => {
+                let post = put(Look::Freight(crate::art::monuments::freight::Part::Landing));
+                commands.entity(post).insert((
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 1.24)
+                        .lifted(47.)
+                        .halo(24., 0.43, 47.),
+                ));
+            }
+            b'!' | b'?' | b'<' | b'>' | b'}' => {
+                let land = stop.land();
+                let look = match symbol {
+                    b'!' => Look::Activator(land),
+                    b'?' => Look::Strongbox(stop, false),
+                    b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
+                    _ => Look::TramStop,
+                };
+                let entity = put(look);
+                if symbol == b'}' {
+                    crate::expedition::freight::install(commands, art, stop, tile, offset);
+                }
+                let colour = if symbol == b'?' {
+                    Vec3::new(1., 0.76, 0.25)
+                } else {
+                    districts::colour(land)
+                };
+                let device = crate::expedition::Device::for_symbol(symbol);
+                commands
+                    .entity(entity)
+                    .insert((device, crate::interact::Action::Device(device)));
+                commands.entity(entity).insert((
+                    Soft,
+                    Glow::new(colour, 65., 0.8).lifted(18.).halo(25., 0.65, 18.),
+                ));
+            }
+            b'_' => stand(Look::Trade(stop.land())),
+            b'I' | b'L' | b'|'
+                if map.square.is_some() && (column >= map.original.x || row >= map.original.y) =>
+            {
+                let fixture = if symbol == b'|' {
+                    Street::Local(stop.land())
+                } else if symbol == b'I' {
+                    Street::column(stop)
+                } else {
+                    Street::lamp(stop, (row + column) % 3 == 0)
+                };
+                let street = put(Look::Street(fixture));
+                let light = crate::expedition::lights::StreetLamp(fixture);
+                commands
+                    .entity(street)
+                    .insert((light.glow(run.hour, false), light));
+            }
             b'I' => stand(Look::Pillar),
+            b'[' => stand(Look::BrokenPost),
+            b']' => stand(Look::JunctionBox(stop.land())),
             b'q' => stand(Look::QueueRail),
             b'h' => stand(Look::Loudspeakers),
             b'i' => stand(Look::InstrumentBox),
             b'a' => stand(Look::SnowStake),
             b'F' => stand(Look::CoatOnFence),
-            b'T' => rich = Some((put(Look::Tree(tree)), RichKind::Tree)),
-            b'o' if is_ice => stand(Look::Frozen(Frozen::Block)),
-            b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 3))),
+            b'T' => {
+                let stock: [u8; TREES as usize] = match stop.land() {
+                    Land::Woods => [5, 7, 0, 9, 1, 4, 8, 10, 6, 3, 5, 11],
+                    Land::Waste | Land::Ice => [2, 8, 3, 1, 11, 0, 2, 9, 3, 8, 6, 11],
+                    _ => [0, 10, 2, 7, 3, 11, 6, 1, 5, 9, 4, 8],
+                };
+                let tree = stock[trees];
+                trees = (trees + 1) % stock.len();
+                rich = Some((put(Look::Tree(tree)), RichKind::Tree));
+            }
+            b'o' if is_ice => {
+                let ice = match (column * 3 + row).rem_euclid(4) as u8 {
+                    0 => Frozen::Block,
+                    i => Frozen::Shelf(i - 1),
+                };
+                stand(Look::Frozen(ice));
+            }
+            b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 6))),
             b'o' => stand(Look::Boulder),
             b'R' => stand(Look::Rubble),
             b'd' if is_ice => stand(Look::Frozen(Frozen::Dune { large: false })),
@@ -2211,8 +2581,8 @@ pub fn spawn_stop(
                 tower = Some(tile);
             }
             b'V' => {
-                let bell = put(Look::BellTower);
-                commands.entity(bell).insert(spots::bell());
+                let winch = put(Look::LogWinch);
+                commands.entity(winch).insert(spots::winch());
             }
             b'f' => {
                 let mast = put(Look::Floodlight);
@@ -2314,7 +2684,23 @@ pub fn spawn_stop(
             blocked.insert(part);
             if matches!(
                 symbol,
-                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A' | b't' | b'U' | b'O'
+                b'#' | b'J'
+                    | b'X'
+                    | b'I'
+                    | b'['
+                    | b']'
+                    | b'_'
+                    | b'H'
+                    | b'W'
+                    | b'C'
+                    | b'G'
+                    | b'A'
+                    | b't'
+                    | b'U'
+                    | b'O'
+                    | b'&'
+                    | b'*'
+                    | b'+'
             ) {
                 cover.insert(part);
             }
@@ -2389,8 +2775,11 @@ pub fn spawn_stop(
         return (blocked, cover);
     }
     let mut crowd = crowd(&mut run.rng, stop, run.trips);
-    if tower.is_some() {
-        // Those of the land do not come in here.
+    if tower.is_some()
+        || (run.tries.touring && (stop == Stop::Station || boss_kind(stop).is_some()))
+    {
+        // At the tower everyone is already in line. The solo preview goes
+        // straight to a boss without first fighting through the patrol.
         crowd.clear();
     }
     let friends = run.players() as u32 - 1;
@@ -2475,6 +2864,8 @@ fn flare_at(stop: Stop) -> Vec2 {
     match stop {
         // Beside the shed. Only the lever leads there this early.
         Stop::Halt => Vec2::new(10.0, 8.5),
+        // At the head of the yellow service road.
+        Stop::Station => Vec2::new(8.5, 11.6),
         // In front of the hill.
         Stop::Pit => Vec2::new(6.9, 10.9),
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
@@ -2512,7 +2903,7 @@ mod tests {
     use crate::{ground::Ground, legacy::Legacy, train::DOOR_Y};
 
     /// Whether a crate as high as a person turns see-through for what lies or stands right behind it.
-    fn is_seen_through(behind: impl Bundle) -> bool {
+    fn is_seen_through(behind: impl Bundle, landmark: bool) -> bool {
         let mut world = World::new();
         let mut time = Time::<()>::default();
         time.advance_by(std::time::Duration::from_secs(1));
@@ -2520,6 +2911,9 @@ mod tests {
         let place = Pos::at(Vec2::splat(10.0), 0.0);
         let area = Rect::new(-16.0, 0.0, 16.0, 50.0);
         let front = world.spawn((place, Hides(area), Sprite::default())).id();
+        if landmark {
+            world.entity_mut(front).insert(Landmark);
+        }
         world.spawn((behind, Pos::at(Vec2::splat(9.5), 0.0)));
         world.run_system_once(see_through).unwrap();
         world.get::<Sprite>(front).unwrap().color.alpha() < 1.0
@@ -2528,8 +2922,109 @@ mod tests {
     #[test]
     fn what_hides_somebody_does_not_give_away_who_lies_in_wait() {
         let walker = || new_stranger(Breed::Walker, false);
-        assert!(is_seen_through(walker().hunt_at_once()));
-        assert!(!is_seen_through(walker().wait()));
+        assert!(is_seen_through(walker().hunt_at_once(), false));
+        assert!(!is_seen_through(walker().hunt_at_once(), true));
+        assert!(!is_seen_through(walker().wait(), false));
+    }
+
+    #[test]
+    fn the_near_wall_reveals_the_shelf_while_reading_it() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let at = Vec2::splat(11.5);
+        let wall = world
+            .spawn((
+                Pos::at(at + Vec2::X, 0.),
+                Hides(Rect::new(-12., -8., 12., 50.)),
+                Sprite::default(),
+            ))
+            .id();
+        let player = world
+            .spawn((Player::default(), Pos::at(at + Vec2::new(-1.24, 1.24), 0.)))
+            .id();
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(wall).unwrap().color.alpha(), 1.);
+        let machine = world
+            .spawn((
+                Rich {
+                    kind: RichKind::Salvage(Stop::Timber),
+                    left: 1.,
+                    taken: 0.,
+                    yields: Vec::new(),
+                    cell: None,
+                },
+                Pos::at(at, 0.),
+            ))
+            .id();
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(wall).unwrap().color.alpha() < 0.5);
+        world.despawn(machine);
+        world.spawn((crate::expedition::Device::Cache, Pos::at(at, 0.)));
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(wall).unwrap().color.alpha() < 0.5);
+        world.get_mut::<Pos>(player).unwrap().tile = at - Vec2::X * 4.;
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(wall).unwrap().color.alpha(), 1.);
+    }
+
+    #[test]
+    fn through_the_pine_the_kiln_is_visible_from_the_fire() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let at = Vec2::splat(11.5);
+        let pine = world
+            .spawn((
+                Pos::at(at + Vec2::splat(3.), 0.),
+                Hides(Rect::new(-22., -8., 22., 126.)),
+                Sprite::default(),
+            ))
+            .id();
+        let player = world
+            .spawn((Player::default(), Pos::at(at + Vec2::X * 3., 0.)))
+            .id();
+        let kiln = world
+            .spawn((
+                crate::expedition::shelters::frozen(districts::Shelter::Kiln),
+                Pos::at(at, 0.),
+                Hides(Rect::new(-34., -10., 34., 63.)),
+                Sprite::default(),
+            ))
+            .id();
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(pine).unwrap().color.alpha() < 0.5);
+        assert_eq!(world.get::<Sprite>(kiln).unwrap().color.alpha(), 1.);
+        world.get_mut::<Pos>(player).unwrap().tile = at + Vec2::X * 5.;
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(pine).unwrap().color.alpha(), 1.);
+    }
+
+    #[test]
+    fn a_porch_fades_until_the_last_person_has_stepped_clear() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let porch = world
+            .spawn((
+                Pos::at(Vec2::splat(10.), 0.),
+                Hides(Rect::new(-32., -16., 32., 90.)),
+                Nudge(3.),
+                Landmark,
+                Sprite::default(),
+            ))
+            .id();
+        let here = |depth| Pos::at(Vec2::splat(depth), 0.);
+        world.spawn((Player::default(), here(12.)));
+        let other = world.spawn((Player::default(), here(11.))).id();
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(porch).unwrap().color.alpha() < 0.5);
+        *world.get_mut::<Pos>(other).unwrap() = here(12.);
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(porch).unwrap().color.alpha(), 1.);
     }
 
     #[test]
@@ -2623,7 +3118,7 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr!?%<>".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 for tile in footprint(MAP_CORNER + cell, symbol) {
@@ -2649,6 +3144,58 @@ mod tests {
                     is_edge || is_reached,
                     "{stop:?} {} at {cell}",
                     symbol as char
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_district_connects_to_the_train_without_cutting_through_the_supply_rooms() {
+        for stop in Stop::ROUTE.into_iter().filter(|s| *s != Stop::Station) {
+            let map = Map::of(stop);
+            let area = map.size().element_product();
+            assert!(area >= 3 * map.original.element_product(), "{stop:?}");
+            let blocked: HashSet<_> = map.cells().flat_map(|(c, s)| footprint(c, s)).collect();
+            let open = |cell: IVec2| {
+                cell.cmpge(IVec2::ZERO).all()
+                    && cell.cmplt(map.size()).all()
+                    && !blocked.contains(&cell)
+                    && (cell.x < 2 || cell.x >= map.original.x || cell.y >= map.original.y)
+            };
+            let reached: HashSet<_> = within_reach(IVec2::new(0, 12), open).into_iter().collect();
+            let streets = districts::side_streets(stop);
+            assert_eq!(streets.len(), 2, "{stop:?}");
+            for center in streets {
+                let at = center.floor().as_ivec2() - MAP_CORNER;
+                let faces = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                assert!(
+                    faces
+                        .into_iter()
+                        .any(|side| reached.contains(&(at + side * 2))
+                            && reached.contains(&(at + side * 3))),
+                    "No clear throw at {stop:?} {center}"
+                );
+            }
+            let line = districts::LINE as i32;
+            for x in 2..map.size().x - 2 {
+                assert!(
+                    reached.contains(&IVec2::new(x, line)),
+                    "Blocked road at {stop:?} column {x}"
+                );
+            }
+            for point in b"&!?{};" {
+                assert_eq!(
+                    map.cells().filter(|(_, s)| s == point).count(),
+                    1,
+                    "{stop:?}"
+                );
+            }
+            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$}".contains(s)) {
+                let beside = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                assert!(
+                    beside.iter().any(|&side| reached.contains(&(at + side))),
+                    "{stop:?} {} at {at}",
+                    mark as char
                 );
             }
         }

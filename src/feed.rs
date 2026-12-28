@@ -19,7 +19,7 @@ use crate::{
     rival::Radio,
     room::Item,
     run::{Loot, Run, Socket},
-    sound::{By, Cue, Pace, Stuff, by, note},
+    sound::{By, Cue, Pace, Stuff, by, work_rate},
     strangers::{Breed, new_stranger, spawn_stranger},
     train::{Compartment, Kind, TRAIN_WIDTH, car_start},
     upgrades::Upgrade,
@@ -480,7 +480,7 @@ pub fn fly(
                     0.3.. => Pace::Quick,
                     _ => Pace::Calm,
                 };
-                let height = note(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
+                let height = work_rate(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
                 cues.write(by(match socket {
                     Socket::Radiator | Socket::Upgrade(Upgrade::Wheels | Upgrade::Armour, _) => {
                         Cue::RadiatorFills

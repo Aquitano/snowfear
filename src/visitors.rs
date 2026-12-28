@@ -231,10 +231,19 @@ pub fn come(
     run.visitors.near = next;
     let door = OUTSIDE_THE_DOOR;
     // Nobody walks up to a train that has not quite left its stop, they only come to the windows.
-    let mut hidden = match is_dead_on_the_line {
+    let approaches = match is_dead_on_the_line {
         true => Vec::new(),
-        false => hidden_places(&ground, players.iter().map(|at| at.tile)),
+        false => ways_to_the_door(&ground),
     };
+    let mut hidden = approaches
+        .iter()
+        .map(|cell| cell.as_vec2() + 0.5)
+        .filter(|tile| {
+            players
+                .iter()
+                .all(|at| is_out_of_the_picture(*tile, at.tile, PICTURE))
+        })
+        .collect();
     match next {
         Near::Nowhere => {}
         Near::Calling => {
@@ -294,11 +303,12 @@ pub fn come(
                     .count();
             let mut callers: Vec<_> = strangers
                 .iter_mut()
-                .filter(|(other, ..)| {
+                .filter(|(other, at, _)| {
                     !other.aboard
-                        && !other.is_boss()
                         && other.can_be_called()
-                        && !is_dead_on_the_line
+                        // The closest room can be locked. Its residents
+                        // can't take a place in a wave at the train.
+                        && approaches.contains(&at.tile.floor().as_ivec2())
                 })
                 .collect();
             callers.sort_by(|(_, a, one), (_, b, other)| {
@@ -344,8 +354,8 @@ pub fn come(
     }
 }
 
-/// Where they can come from: with a way to the door, and out of the picture of everybody.
-fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -> Vec<Vec2> {
+/// New visitors and residents answering the call both need a route to the train.
+fn ways_to_the_door(ground: &Ground) -> Vec<IVec2> {
     let Some(stop) = ground.stop.filter(|_| ground.deck.is_none()) else {
         return Vec::new();
     };
@@ -355,14 +365,6 @@ fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -
     within_reach(door, |cell| {
         area.contains(cell) && ground.is_open(cell, false)
     })
-    .into_iter()
-    .map(|cell| cell.as_vec2() + 0.5)
-    .filter(|tile| {
-        players
-            .clone()
-            .all(|player| is_out_of_the_picture(*tile, player, PICTURE))
-    })
-    .collect()
 }
 
 fn take_one(run: &mut Run, places: &mut Vec<Vec2>) -> Option<Vec2> {

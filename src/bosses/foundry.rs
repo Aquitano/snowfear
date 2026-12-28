@@ -108,7 +108,7 @@ pub(super) fn target(targets: &[(usize, Vec2)], from: Vec2, count: u32) -> Optio
 }
 
 /// How far a straight line gets before a wall.
-pub(super) fn free_way(ground: &Ground, from: Vec2, way: Vec2, far: f32) -> f32 {
+pub(crate) fn free_way(ground: &Ground, from: Vec2, way: Vec2, far: f32) -> f32 {
     let wall = ground.wall_between(from, from + way * far);
     wall.map_or(far, |at| from.distance(at))
 }

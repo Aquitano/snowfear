@@ -15,6 +15,7 @@ mod country;
 mod draught;
 mod dread;
 mod effects;
+mod expedition;
 mod eyes;
 mod feed;
 mod fire;
@@ -133,7 +134,19 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(PostUpdate, ready_in_browser.run_if(run_once));
     app.run();
+}
+
+/// The page can lift its curtain once the first world has been built.
+#[cfg(target_arch = "wasm32")]
+fn ready_in_browser() {
+    if let Some(window) = web_sys::window()
+        && let Ok(event) = web_sys::Event::new("snowfear-ready")
+    {
+        let _ = window.dispatch_event(&event);
+    }
 }
 
 /// The parts of Bevy that the game runs on.
@@ -187,7 +200,14 @@ fn lay_out_frames(app: &mut App) {
         (
             (hud::boss::watch_the_fight, hud::moment::play_moment).chain(),
             (hud::show_panels, hud::prize::show_prize).chain(),
-            hud::write_readouts,
+            (
+                hud::write_readouts,
+                hud::plant::update,
+                hud::chart::update,
+                hud::chart::equipment,
+                hud::itinerary::show,
+                hud::return_trip::show,
+            ),
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
@@ -229,7 +249,7 @@ fn lay_out_frames(app: &mut App) {
             )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
-            hud::enamel::paint_plates
+            (hud::enamel::paint_plates, hud::return_trip::draw)
                 .after(UiSystems::Layout)
                 .before(AssetEventSystems),
         ),
@@ -357,8 +377,10 @@ fn lay_out_steps(app: &mut App) {
             draught::shut,
             (
                 spots::throw_the_switch,
-                spots::ring_the_bell,
+                spots::engage_winch,
                 spots::light_a_basket,
+                expedition::use_device,
+                expedition::kit::use_tool,
             )
                 .chain(),
             blood::work_at_stove,
@@ -440,16 +462,27 @@ fn lay_out_steps(app: &mut App) {
                     stops::warn_observatory_gust,
                     stops::announce_bosses,
                     spots::sleep_lightly,
-                    spots::swing_the_bell,
+                    spots::wind_logs,
                     arms::keep_watch,
                     arms::fly_bullets,
                     arms::burn_slag,
                     (visitors::come, visitors::tread).chain(),
                     (
-                        bosses::fight(),
-                        natives::act(),
-                        strangers::hunt,
-                        bosses::strike,
+                        expedition::live,
+                        expedition::shelters::thaw,
+                        expedition::breakables::live,
+                        expedition::kit::live,
+                        expedition::workshop::service,
+                        (
+                            expedition::watch::wake,
+                            expedition::watch::defend,
+                            bosses::fight(),
+                            natives::act(),
+                            strangers::hunt,
+                            bosses::strike,
+                        )
+                            .chain()
+                            .run_if(tryout::in_motion),
                     )
                         .chain(),
                     station::live,
@@ -519,6 +552,21 @@ fn lay_out_steps(app: &mut App) {
                     furnish::show_sight,
                     station::place_case,
                     station::show,
+                    station::run_machines,
+                    station::service::show,
+                    stops::arenas::show,
+                    stops::fronts::show,
+                    expedition::workshop::lights,
+                    expedition::indicators,
+                    expedition::kit::show,
+                    expedition::lights::show,
+                    expedition::shelters::show,
+                    expedition::traces::walk,
+                    expedition::flocks::show,
+                    expedition::guides::show,
+                    expedition::freight::show,
+                    expedition::searchlight::project,
+                    bosses::signals::show,
                 )
                     .chain(),
                 (
@@ -528,6 +576,7 @@ fn lay_out_steps(app: &mut App) {
                     visitors::pose_treader,
                     bodies::pose_falling,
                     rival::pose_prisoners,
+                    rival::turn_wheels,
                     lying_fire::look_familiar,
                     (spots::cut_the_hill_open, spots::open_the_glass),
                     body::dress,
@@ -549,7 +598,12 @@ fn lay_out_steps(app: &mut App) {
                 )
                     .chain(),
                 (journey::set_mood, frost::creep, brink::drain_the_picture).chain(),
-                (scenery::pass_by, scenery::pass_tunnel).chain(),
+                (
+                    scenery::pass_by,
+                    scenery::wayside::show,
+                    scenery::pass_tunnel,
+                )
+                    .chain(),
                 scenery::repeat_ground,
                 scenery::smoke,
                 stops::see_through,
@@ -705,6 +759,7 @@ const FIRST_RIDE: f32 = 19.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut others: ResMut<Others>,
     mut party: ResMut<Party>,
     mut menu: ResMut<Menu>,
@@ -728,7 +783,11 @@ fn start_run(
         .chain(theirs)
         .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
     let digit = digit.filter(|_| tryout::IS_IN);
+    let tour = (tryout::IS_IN && party.is_alone() && menu.kind == Some(MenuKind::Title))
+        .then(|| tryout::from_title(&keys))
+        .flatten();
     let begin = match (is_new, digit) {
+        (false, _) if tour.is_some() => Run::new_later,
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
@@ -744,7 +803,11 @@ fn start_run(
     if let Some(land) = land {
         run.begin_in(land);
     }
-    run.depart(land.map_or(Stop::Post, Land::first_stop));
+    if let Some(stop) = tour {
+        tryout::visit(&mut run, stop);
+    } else {
+        run.depart(land.map_or(Stop::Post, Land::first_stop));
+    }
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }

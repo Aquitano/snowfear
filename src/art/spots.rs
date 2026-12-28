@@ -365,52 +365,46 @@ pub fn seat() -> Model {
         .shadow([0.0, 0.0], [9.0, 8.0])
 }
 
-/// Four posts and a roof over a bell, higher than any house around it.
-pub fn bell_tower() -> Model {
-    let beam = textured(DARK_WOOD, Texture::Planks(2, 9.0))
-        .grimy(1.0)
-        .snowed(0.3);
-    let shingles = textured(WOOD, Texture::Planks(2, 4.0))
-        .grimy(1.0)
-        .snowed(0.75);
-    let bronze = plain(BRASS).grimy(0.8);
-    let mut model = Model::new();
-    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-        model = model.capsule(
-            [x * 9.0, y * 9.0, 0.0],
-            [x * 6.5, y * 6.5, 112.0],
-            1.9,
-            beam,
+/// A timber hauler with a great horizontal cable drum, toothed cheeks, red
+/// couplings and a headlamp on its angled jib. The motor fits one foundation.
+pub fn log_winch() -> Model {
+    let iron = textured(IRON, Texture::Plates(6., 6.)).grimy(0.7);
+    let wood = textured(DARK_WOOD, Texture::Planks(2, 8.)).snowed(0.55);
+    let paint = textured(RED, Texture::Flaking(IRON)).rusty(0.45);
+    let lamp = textured(LAMPLIGHT, Texture::Glowing);
+    let spool = textured(PALE, Texture::Wound(2.)).grimy(0.5);
+    let mut m = Model::new()
+        .shadow([0., 0.], [14., 13.])
+        .cuboid([-10., -9., 0.], [10., 9., 8.], wood)
+        .cuboid([-9., -10., 8.], [9., 10., 15.], iron)
+        .cylinder([-10., 0., 20.], 0, 7., 21., spool)
+        .cylinder([10., 0., 20.], 0, 4., 4., iron)
+        .cuboid([-8., 6., 11.], [7., 12., 16.], paint)
+        .cuboid([-6., 11., 12.], [5., 13., 15.], lamp);
+    for s in [-1., 1.] {
+        let x = s * 8.;
+        m = m
+            .cylinder([x - 1., 0., 20.], 0, 9.5, 2.5, paint)
+            .capsule([x, -7., 5.], [x, -19., 55.], 2., wood)
+            .capsule([x, 7., 6.], [x, -16., 44.], 1.45, iron)
+            .capsule([x, -19., 55.], [x, 3., 26.], 0.5, plain(RUBBER));
+    }
+    for i in 0..10 {
+        let a = std::f32::consts::TAU * i as f32 / 10.;
+        m = m.cylinder(
+            [9., a.cos() * 7., 20. + a.sin() * 7.],
+            0,
+            1.25,
+            2.,
+            plain(BRASS),
         );
     }
-    for (z, wide) in [(34.0, 8.4), (70.0, 7.6), (98.0, 7.0)] {
-        model = model
-            .cuboid([-wide, wide - 1.0, z], [wide, wide + 1.0, z + 3.0], beam)
-            .cuboid([wide - 1.0, -wide, z], [wide + 1.0, wide, z + 3.0], beam);
-    }
-    model
-        .capsule([-8.6, 8.6, 6.0], [7.8, 7.8, 68.0], 0.9, beam)
-        .capsule([8.6, 8.6, 6.0], [7.8, -7.8, 68.0], 0.9, beam)
-        .cylinder([0.0, 0.0, 80.0], 2, 6.6, 3.0, bronze)
-        .cylinder([0.0, 0.0, 83.0], 2, 5.4, 6.0, bronze)
-        .ellipsoid([0.0, 0.0, 89.0], [4.8, 4.8, 5.0], bronze)
-        .capsule([0.0, 0.0, 80.0], [1.0, 1.0, 74.0], 1.4, plain(IRON))
-        // The rope hangs down to a hand.
-        .capsule([1.0, 1.0, 76.0], [4.0, 4.0, 18.0], 0.7, plain(LINEN))
-        .ellipsoid([4.0, 4.0, 17.0], [1.5, 1.5, 2.4], plain(RED))
-        .carved(
-            [-14.0, -14.0, 110.0],
-            [14.0, 14.0, 146.0],
-            &[
-                cut([1.5, 0.0, 1.0], [0.0, 0.0, 138.0]),
-                cut([-1.5, 0.0, 1.0], [0.0, 0.0, 138.0]),
-                cut([0.0, 1.5, 1.0], [0.0, 0.0, 138.0]),
-                cut([0.0, -1.5, 1.0], [0.0, 0.0, 138.0]),
-            ],
-            shingles,
-        )
-        .ellipsoid([0.0, 0.0, -1.0], [15.0, 15.0, 7.0], DRIFTED)
-        .shadow([0.0, 0.0], [13.0, 13.0])
+    m.cuboid([-11., -22., 53.], [11., -16., 60.], paint)
+        .cuboid([-10., -23., 59.], [12., -15., 62.], plain(SNOW))
+        .cylinder([-6., -19., 48.], 0, 5., 12., spool)
+        .capsule([0., -23., 48.], [0., -8., 3.], 0.8, iron)
+        .cuboid([-6., -16., 55.], [6., -15., 58.], lamp)
+        .outlined()
 }
 
 /// How many beds of plants differ from each other.
@@ -544,22 +538,28 @@ pub fn lemon_tree() -> Model {
     model.shadow([0.0, 0.0], [9.0, 9.0]).outlined()
 }
 
-/// The last thing they looked after, under a glass of its own.
-pub fn glass_bell() -> Model {
+/// Their last tree lives in a rectangular growing cabinet. A heat pipe
+/// runs along the sill and an electric strip hangs under the snow cap.
+pub fn seed_cabinet() -> Model {
     let frame = plain(BRASS).grimy(0.2);
     let glass = textured(COLD_LIGHT, Texture::Pane(5));
     let mut model = lemon_tree()
-        .cylinder([0.0, 0.0, 0.0], 2, 9.6, 2.0, plain(STONE).grimy(0.5))
-        .cylinder([0.0, 0.0, 2.0], 2, 9.4, 38.0, glass)
-        .ellipsoid([0.0, 0.0, 40.0], [9.4, 9.4, 8.0], glass)
-        .ellipsoid([0.0, 0.0, 49.0], [1.8, 1.8, 1.8], frame);
-    for turn in 0..6 {
-        let out = Vec2::from_angle(turn as f32 * std::f32::consts::FRAC_PI_3) * 9.4;
-        let shoulder = [out.x * 0.75, out.y * 0.75, 45.5];
+        .cuboid([-10., -10., 0.], [10., 10., 4.], plain(STONE))
+        .cuboid([-9., -9., 4.], [9., 9., 44.], glass)
+        .cuboid([-10., -10., 44.], [10., 10., 47.], frame)
+        .cuboid([-11., -11., 47.], [11., 11., 49.], plain(SNOW))
+        .cuboid(
+            [-7., -7., 42.],
+            [7., 7., 44.],
+            textured(LAMPLIGHT, Texture::Glowing),
+        );
+    for x in [-9., 9.] {
+        for y in [-9., 9.] {
+            model = model.cuboid([x - 0.7, y - 0.7, 3.], [x + 0.7, y + 0.7, 45.], frame);
+        }
         model = model
-            .capsule([out.x, out.y, 2.0], [out.x, out.y, 40.0], 0.5, frame)
-            .capsule([out.x, out.y, 40.0], shoulder, 0.5, frame)
-            .capsule(shoulder, [0.0, 0.0, 48.0], 0.5, frame);
+            .capsule([x, -9., 6.], [x, 9., 6.], 1., plain(RED))
+            .capsule([-9., x, 6.], [9., x, 6.], 1., plain(RED));
     }
     model
 }

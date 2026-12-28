@@ -51,18 +51,22 @@ use crate::{
 };
 
 mod city;
+mod districts;
 mod ice;
 mod institute;
 mod legacy;
 #[cfg(feature = "measure")]
 mod measure;
+mod patrol;
 mod properties;
+mod reactor;
 mod spots;
 mod together;
 mod updates;
 mod upgrades;
 mod woods;
 mod works;
+mod workshop;
 
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -418,13 +422,17 @@ impl Game {
     /// Standing at a stop where the country has become hard, with the other train far away.
     fn at_a_hard_stop(stop: Stop) -> Self {
         let mut game = Self::later_on();
-        let mut run = game.run();
+        game.arrive_late(stop);
+        game
+    }
+
+    fn arrive_late(&mut self, stop: Stop) {
+        let mut run = self.run();
         run.trips = 8;
         run.rival = Rival::new(run.legacy).resting();
         run.fire = Fire::burning(90.0);
         run.journey = Journey::leg(stop, 12.0);
-        game.wait_until(30.0, |game| game.run().is_docked());
-        game
+        self.wait_until(30.0, |game| game.run().is_docked());
     }
 
     fn strangers_aboard(&mut self) -> Vec<Breed> {
@@ -454,6 +462,103 @@ impl Game {
         self.run().me.lessons = 0;
         *self.0.world_mut().resource_mut::<Menu>() = Menu::default();
     }
+}
+
+#[test]
+fn walk_straight_across_every_platform_step_without_spending_a_dash() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    for car in 0..CARS {
+        let y = car_start(car) + 7.5;
+        game.put(Vec2::new(3.35, y), FLOOR, true);
+        for (aboard, keys) in [
+            (false, [KeyCode::KeyD, KeyCode::KeyS]),
+            (true, [KeyCode::KeyA, KeyCode::KeyW]),
+        ] {
+            game.hold_only(&keys);
+            game.wait_until(0.7, |game| game.player().aboard == aboard);
+            game.hold_only(&[]);
+            game.frame();
+            assert_eq!(game.run().me.is_out, !aboard);
+            assert_eq!(game.player().rests, 0.0);
+            assert!((game.place().y - y).abs() < 0.05);
+            let tile = game.place();
+            let ground = game.0.world().resource::<Ground>();
+            for cell in Ground::body_cells(tile) {
+                assert!(ground.is_open(cell, aboard), "car {car} at {cell}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_floor_stays_lit_under_a_reversing_carriage_cutaway() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    let roofs = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut roofs = [0.; CARS];
+        let mut lit = [false; CARS];
+        let mut parts = world.query::<(
+            &Shown,
+            &Visibility,
+            Option<&Sprite>,
+            Has<crate::room::Hangs>,
+        )>();
+        for (part, visible, sprite, lamp) in parts.iter(world) {
+            if *visible != Visibility::Hidden {
+                if matches!(part.when, When::Hull { .. }) {
+                    roofs[part.car] = sprite.unwrap().color.alpha();
+                }
+                if lamp {
+                    lit[part.car] = true;
+                }
+            }
+        }
+        for (i, alpha) in roofs.iter().enumerate() {
+            assert_eq!(lit[i], *alpha < 1.);
+        }
+        roofs
+    };
+    game.put(Vec2::new(5.5, 7.5), 0., false);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [1.; CARS]);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.wait_until(0.6, |g| g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.05);
+    let half = roofs(&mut game);
+    assert!(0. < half[0] && half[0] < half[1] && half[1] < 1.);
+    game.hold_only(&[KeyCode::KeyS, KeyCode::KeyD]);
+    game.wait_until(0.6, |g| !g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [1.; CARS]);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.wait_until(0.6, |g| g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [0.; CARS]);
+}
+
+#[test]
+fn a_running_start_can_dash_onto_a_train_but_walking_along_it_does_not_board() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.put(Vec2::new(4.35, 6.0), 0.0, false);
+    game.hold_only(&[KeyCode::KeyA, KeyCode::KeyS]);
+    game.wait(0.6);
+    assert!(!game.player().aboard);
+    game.put(Vec2::new(5.85, 7.4), 0.0, false);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.keys().press(KeyCode::Space);
+    game.frame();
+    game.keys().release(KeyCode::Space);
+    assert!(game.player().is_dashing());
+    game.hold_only(&[]);
+    game.wait(0.3);
+    assert!(game.player().aboard);
+    assert!(game.place().x < TRAIN_WIDTH);
 }
 
 #[test]
@@ -1139,6 +1244,45 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
     assert_eq!(game.run().warmth_share().round(), 100.0);
     let world = game.0.world_mut();
     assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
+}
+
+#[test]
+fn the_stamp_book_remembers_which_page_was_opened() {
+    let mut game = Game::at_the_title();
+    for (from, button, page) in [
+        (MenuKind::Title, Choice::Trophies, MenuKind::Trophies),
+        (
+            MenuKind::Trophies,
+            Choice::StampBook,
+            MenuKind::Album(Land::Works),
+        ),
+    ] {
+        let cursor = from
+            .choices()
+            .iter()
+            .position(|choice| *choice == button)
+            .unwrap();
+        game.0.world_mut().resource_mut::<Menu>().cursor = cursor;
+        game.tap(KeyCode::Enter);
+        assert_eq!(game.open_page(), Some(page));
+    }
+    for land in [
+        Land::Woods,
+        Land::Waste,
+        Land::City,
+        Land::Ice,
+        Land::Institute,
+    ] {
+        game.tap(KeyCode::KeyS);
+        game.tap(KeyCode::Enter);
+        assert_eq!(game.open_page(), Some(MenuKind::Album(land)));
+    }
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Trophies));
+    let cursor = game.0.world().resource::<Menu>().cursor;
+    assert_eq!(MenuKind::Trophies.choices()[cursor], Choice::StampBook);
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Title));
 }
 
 #[test]
@@ -2778,6 +2922,38 @@ fn visitors_climb_in_at_every_stop() {
     }
 }
 
+#[test]
+fn the_call_goes_past_the_locked_laboratory_to_someone_who_can_board() {
+    let mut game = Game::at_a_hard_stop(Stop::Laboratory);
+    game.clear_the_deck();
+    game.put(Vec2::new(2., 2.4), FLOOR, true);
+    // Closest to the platform, but behind the jammed door in the west room.
+    let room = Vec2::new(10.5, 4.5);
+    let at = OUTSIDE_THE_DOOR + Vec2::Y * 9.;
+    let ground = game.0.world().resource::<Ground>();
+    assert!(ground.way(room, OUTSIDE_THE_DOOR, false).is_none());
+    assert!(ground.way(at, OUTSIDE_THE_DOOR, false).is_some());
+    game.send(new_stranger(Breed::Walker, false), room, 0.);
+    game.send(new_stranger(Breed::Walker, false), at, 0.);
+    game.run().visitors.noise = 150;
+    game.wait_until(2., |game| game.run().visitors.near == Near::Inside);
+    let world = game.0.world_mut();
+    let mut actors = world.query::<(&Stranger, &Pos)>();
+    let ground = world.resource::<Ground>();
+    let arrivals: Vec<_> = actors
+        .iter(world)
+        .filter(|(other, _)| other.is_a_visitor() && !other.watches() && !other.aboard)
+        .map(|(_, pos)| pos.tile)
+        .collect();
+    assert!(!arrivals.is_empty());
+    for place in arrivals {
+        assert!(
+            ground.way(place, OUTSIDE_THE_DOOR, false).is_some(),
+            "{place}"
+        );
+    }
+}
+
 /// From the door a shooter sees nobody through the side of the train, and comes in all the same.
 #[test]
 fn a_shooter_who_is_called_climbs_in() {
@@ -4077,7 +4253,7 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     assert_eq!(
         strangers
             .iter(world)
-            .filter(|it| it.breed == Breed::Driver)
+            .filter(|it| it.breed == Breed::Custodian && it.is_facility_guardian())
             .count(),
         1,
         "the reactor wakes its guardian",

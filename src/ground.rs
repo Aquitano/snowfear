@@ -13,8 +13,8 @@ use crate::{
     rival::DECK_X,
     stops::{PLATFORM, Stop, bounds},
     train::{
-        CAR_LENGTH, CAR_PITCH, CARS, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at, car_start,
-        doorstep,
+        CAR_LENGTH, CAR_PITCH, CARS, DOOR_HALF, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at,
+        car_start, doorstep, nearest_door,
     },
 };
 
@@ -50,6 +50,14 @@ pub struct Deck {
     pub blocked: HashSet<IVec2>,
 }
 
+/// A stranger can force a door the crew shut behind them. A door that
+/// hasn't been opened yet is a wall until its seal has been released.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Latch {
+    Sealed,
+    Shut,
+}
+
 #[derive(Resource, Default)]
 pub struct Ground {
     pub aboard_blocked: HashSet<IVec2>,
@@ -62,8 +70,8 @@ pub struct Ground {
     pub ice: HashSet<IVec2>,
     /// The walls and trucks of the stop.
     pub cover: HashSet<IVec2>,
-    /// Doors of the stop that are shut. Whoever hunts goes there and beats on them.
-    pub doors: HashSet<IVec2>,
+    /// All three tiles of a closed door share one state on the survey and in pathfinding.
+    pub doors: HashMap<IVec2, Latch>,
     pub stop: Option<Stop>,
     /// Outside is the deck of the other train while there is one.
     pub deck: Option<Deck>,
@@ -74,7 +82,7 @@ pub struct Ground {
 const BODY: f32 = 0.27;
 /// The doors between the cars, across the train, and the side door along it.
 const GANGWAY: [f32; 2] = [1.0, 3.0];
-const SIDE_DOOR: [f32; 2] = [DOOR_Y - 0.75, DOOR_Y + 0.75];
+const SIDE_DOOR: [f32; 2] = [DOOR_Y - DOOR_HALF, DOOR_Y + DOOR_HALF];
 /// Half of what the long side of a car is thick.
 const SIDE: f32 = 0.05;
 
@@ -149,6 +157,57 @@ impl Ground {
         self.cover.remove(&cell);
     }
 
+    /// Two separate floors meet at the side of the train. Cross when the leading foot touches
+    /// the sill, keeping the line of travel wherever there is room on both sides. A crate or
+    /// something the crew built can narrow the opening. The last half tile is kept free.
+    pub fn through_door(&self, at: Vec2, aboard: bool, step: Vec2) -> Option<Vec2> {
+        let out = if aboard { 1.0 } else { -1.0 };
+        let door = nearest_door(at.y);
+        let across = (door.x - at.x) * out;
+        if self.stop.is_none()
+            || self.deck.is_some()
+            || !self.is_door_open
+            || across < 0.0
+            || across > BODY + step.x * out
+            || step.x * out <= 0.0
+        {
+            return None;
+        }
+        let along = at.y + step.y - door.y;
+        let clear = DOOR_HALF - BODY - 0.01;
+        // A shoulder can brush a post. Sliding along the outside is still just walking.
+        if along.abs() > clear + 0.24 || (along.abs() > clear && along * step.y > 0.0) {
+            return None;
+        }
+        let side = Vec2::X * (BODY + 0.01) * out;
+        let y = along.clamp(-clear, clear);
+        for line in [y, y.max(BODY + 0.01)] {
+            let sill = door + Vec2::Y * line;
+            let to = sill + side;
+            if (line - along).abs() <= 0.42
+                && self.fits(to, !aboard)
+                && self.can_walk_to(at, sill - side, aboard)
+            {
+                return Some(to);
+            }
+        }
+        None
+    }
+
+    /// A deliberate press lands further clear of the sill. Check that nobody can board
+    /// through furniture, including when pointing at the door from the side.
+    pub fn door_landing(&self, at: Vec2, aboard: bool) -> Option<Vec2> {
+        let door = nearest_door(at.y);
+        let out = if aboard { 1.0 } else { -1.0 };
+        let entry = door + Vec2::new(-out * 0.35, 0.5);
+        let to = door + Vec2::new(if aboard { 0.7 } else { -0.6 }, 0.5);
+        (self.is_door_open
+            && self.deck.is_none()
+            && self.fits(to, !aboard)
+            && self.can_walk_to(at, entry, aboard))
+        .then_some(to)
+    }
+
     pub fn is_open(&self, cell: IVec2, aboard: bool) -> bool {
         if aboard {
             is_floor(cell, CARS, &self.aboard_blocked)
@@ -162,7 +221,7 @@ impl Ground {
     }
 
     /// Everything of both trains that stops a shot. The other one has no walls behind its engine.
-    fn hull(&self) -> impl Iterator<Item = Rect> {
+    pub(crate) fn hull(&self) -> impl Iterator<Item = Rect> {
         let block = |x: [f32; 2], y: [f32; 2]| Rect::new(x[0], y[0], x[1], y[1]);
         let end = car_start(CARS);
         let near = [TRAIN_WIDTH - SIDE, TRAIN_WIDTH + SIDE];
@@ -437,8 +496,64 @@ impl Ground {
         seen.or(path.first()).map(|at| at - from)
     }
 
+    /// An outdoor walk for a guide. Keep the corners a player needs and
+    /// skip intervening tile centres. Nobody has to break down a door.
+    pub fn trail(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
+        if !self.fits(from, false) || !self.fits(to, false) {
+            return None;
+        }
+        // The crew may be carrying everything in the case. A guide
+        // never counts on thin ice holding up under that load.
+        let safe = |tile| self.is_open(tile, false) && !self.ice.contains(&tile);
+        let mut path = self.path_where(from, to, safe)?;
+        if path.last() != Some(&to) {
+            path.push(to);
+        }
+        let mut points = Vec::new();
+        let mut here = from;
+        let mut left = path.as_slice();
+        while !left.is_empty() {
+            // A player advances one axis at a time. Leave room to do
+            // that around corners, even where an object is very thin.
+            let clear = |at: Vec2| {
+                let margin = BODY + 0.15;
+                let low = (here.min(at) - margin).floor().as_ivec2();
+                let high = (here.max(at) + margin).floor().as_ivec2();
+                (low.x..=high.x).all(|x| {
+                    (low.y..=high.y).all(|y| {
+                        let cell = IVec2::new(x, y);
+                        let xy = cell.as_vec2();
+                        safe(cell)
+                            || meets(here, at, Rect::from_corners(xy, xy + 1.).inflate(margin))
+                                .is_none()
+                    })
+                })
+            };
+            let count = left.iter().take_while(|&&at| clear(at)).count();
+            if count == 0 {
+                return None;
+            }
+            here = left[count - 1];
+            points.push(here);
+            left = &left[count..];
+        }
+        Some(points)
+    }
+
     /// The tile centres on the shortest way to `to`. The last tile may be blocked.
     fn path(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec<Vec2>> {
+        self.path_where(from, to, |next| {
+            let can_force = !aboard && self.doors.get(&next) == Some(&Latch::Shut);
+            can_force || self.is_open(next, aboard)
+        })
+    }
+
+    fn path_where(
+        &self,
+        from: Vec2,
+        to: Vec2,
+        passable: impl Fn(IVec2) -> bool,
+    ) -> Option<Vec<Vec2>> {
         let (start, goal) = (from.floor().as_ivec2(), to.floor().as_ivec2());
         if start == goal {
             return Some(vec![to]);
@@ -455,8 +570,7 @@ impl Ground {
                     }
                     return Some(path.iter().map(|cell| cell.as_vec2() + 0.5).collect());
                 }
-                let is_door = !aboard && self.doors.contains(&next);
-                if (is_door || self.is_open(next, aboard)) && !came_from.contains_key(&next) {
+                if !came_from.contains_key(&next) && passable(next) {
                     came_from.insert(next, cell);
                     queue.push_back(next);
                 }
@@ -508,6 +622,35 @@ mod tests {
             deck: Some(Deck { cars, ..default() }),
             ..default()
         }
+    }
+
+    #[test]
+    fn a_step_needs_a_platform_and_a_clear_landing() {
+        let mut ground = Ground {
+            stop: Some(Stop::Halt),
+            ..default()
+        };
+        let at = Vec2::new(TRAIN_WIDTH + 0.31, DOOR_Y + 0.5);
+        let step = Vec2::NEG_X * 0.06;
+        assert_eq!(ground.through_door(at, false, step), None);
+        ground.is_door_open = true;
+        for offset in [-1.0, 0.0] {
+            let at = at + Vec2::Y * offset;
+            let to = ground.through_door(at, false, step).unwrap();
+            assert!(ground.fits(to, true));
+            assert_eq!(to.y, at.y);
+        }
+        assert_eq!(ground.through_door(at + Vec2::Y, false, step), None);
+        assert_eq!(ground.through_door(at, false, -step), None);
+        ground.aboard_blocked.insert(doorstep(0));
+        assert_eq!(ground.through_door(at, false, step), None);
+        assert_eq!(ground.door_landing(at, false), None);
+        ground.aboard_blocked.clear();
+        ground.deck = Some(Deck {
+            cars: 1,
+            ..default()
+        });
+        assert_eq!(ground.through_door(at, false, step), None);
     }
 
     #[test]

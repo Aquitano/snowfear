@@ -91,7 +91,11 @@ impl Game {
     }
 
     fn beside_the_boss(stop: Stop) -> Self {
-        let mut game = Self::at_a_hard_stop(stop);
+        let mut game = Self::later_on();
+        // Compare the same approach, attack pattern and shot spread on every run.
+        // The title normally deals from the clock, even in a headless game.
+        game.run().rng.seed(7);
+        game.arrive_late(stop);
         let boss = game.big_one().unwrap().0;
         game.keep_only_the_boss();
         game.run().tries.is_unhurt = true;
@@ -223,4 +227,61 @@ fn a_drifter_fires_once_and_lets_the_wind_take_it() {
     game.wait(1.0);
     let now = game.strangers_outside()[0].0;
     assert!(now.distance(fired_from) > 1.5, "{fired_from} {now}");
+}
+
+#[test]
+fn the_branch_tour_visits_every_boss_and_waits_for_the_first_move() {
+    use Stop::*;
+    let mut game = Game::begin(KeyCode::Digit5);
+    game.get_to(Halt, 6.);
+    for stop in [
+        Foundry,
+        Sawmill,
+        Observatory,
+        Breakwater,
+        Flooded,
+        Skyline,
+        Crevasse,
+        Vault,
+        Foundry,
+    ] {
+        game.tap(KeyCode::KeyB);
+        game.get_to(stop, 6.);
+        game.wait(0.25);
+        assert!(crate::tryout::watching_boss(&game.run()), "{stop:?}");
+        let at = game.place();
+        let boss = game.big_one().expect("a standing boss").0;
+        assert!(
+            at.distance(boss) > 2.5 && at.distance(boss) < 6.,
+            "{stop:?} {at} {boss}"
+        );
+        let floor = game.0.world().resource::<Ground>();
+        assert!(floor.is_open(at.floor().as_ivec2(), false));
+        assert!(floor.is_clear(at, boss), "{stop:?}");
+        assert!(!game.player().aboard);
+        game.wait(0.6);
+        assert_eq!(game.big_one().unwrap().0, boss);
+        game.tap(KeyCode::KeyN);
+        assert!(crate::tryout::watching_boss(&game.run()));
+        game.tap(KeyCode::KeyW);
+        assert!(!crate::tryout::watching_boss(&game.run()));
+    }
+    game.tap(KeyCode::Digit6);
+    game.get_to(Village, 6.);
+    game.tap(KeyCode::KeyB);
+    game.get_to(Sawmill, 6.);
+    assert!(game.run().tries.is_used);
+}
+
+#[test]
+fn the_boss_button_at_the_title_is_a_solo_preview() {
+    let mut game = Game::begin(KeyCode::KeyB);
+    game.get_to(Stop::Foundry, 6.);
+    game.wait(0.25);
+    assert!(crate::tryout::watching_boss(&game.run()));
+    assert!(game.run().tries.is_used);
+    assert!(!game.player().aboard);
+    game.buttons().press(MouseButton::Left);
+    game.wait(0.25);
+    assert!(!crate::tryout::watching_boss(&game.run()));
 }

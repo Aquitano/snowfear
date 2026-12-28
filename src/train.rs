@@ -9,7 +9,7 @@ use crate::{
     iso::Pos,
     learn::Recipe,
     run::Loot,
-    stops::Stop,
+    stops::{Land, Stop},
 };
 
 pub const CAR_LENGTH: f32 = 9.0;
@@ -21,6 +21,8 @@ pub const CARS: usize = 4;
 pub const ENGINE_LENGTH: f32 = 14.5;
 /// Distance of each side door from the front of its car.
 pub const DOOR_Y: f32 = 7.0;
+/// Half the clear opening, shared by the hull, the painted platform and the driver's feet.
+pub const DOOR_HALF: f32 = 1.0;
 
 pub const fn car_start(car: usize) -> f32 {
     car as f32 * CAR_PITCH
@@ -64,6 +66,16 @@ impl Compartment {
 
     pub fn car(self) -> usize {
         self as usize
+    }
+
+    /// Colour of the lights on the sliding door and the folding steps.
+    pub fn step_light(self) -> Vec3 {
+        match self {
+            Self::Living => Vec3::new(1., 0.65, 0.26),
+            Self::Infirmary => Vec3::new(0.18, 0.97, 0.69),
+            Self::Armoury => Vec3::new(1., 0.54, 0.055),
+            Self::Foundry => Vec3::new(1., 0.25, 0.09),
+        }
     }
 
     pub fn room(self) -> &'static Room {
@@ -218,10 +230,12 @@ pub enum Kind {
     /// Each of these is at one stop only.
     LemonTree,
     Searchlight,
+    /// A pattern from a gold case. It hangs between two windows.
+    Appliance(Land),
 }
 
 /// What somebody can build after the stove.
-pub const BUILT: [Kind; 8] = [
+pub const BUILT: [Kind; 14] = [
     Kind::Workbench,
     Kind::Stool,
     Kind::Table,
@@ -230,6 +244,12 @@ pub const BUILT: [Kind; 8] = [
     Kind::Sickbed,
     Kind::Forge,
     Kind::Watchdog,
+    Kind::Appliance(Land::Works),
+    Kind::Appliance(Land::Woods),
+    Kind::Appliance(Land::Waste),
+    Kind::Appliance(Land::City),
+    Kind::Appliance(Land::Ice),
+    Kind::Appliance(Land::Institute),
 ];
 
 /// What stands in the other cars from the beginning. It is good for its room and for its pieces.
@@ -350,9 +370,80 @@ const fn old(look: Look, icon: Icon, name: &'static str, title: &'static str) ->
     }
 }
 
+/// The brass strips between the windows can carry a machine as tall as
+/// a coat. Each pattern is brought back with a district's first field tool.
+fn appliance(land: Land) -> Make {
+    let (name, title, about, price, marks): (_, _, _, _, &'static [Mark]) = match land {
+        Land::Works => (
+            "clinker press",
+            "Clinker press",
+            "Feed the stove coal at a stop to press one extra scrap.",
+            cost(1, 2),
+            &[("Ash clings to the teeth.", "The teeth have grown longer.")],
+        ),
+        Land::Woods => (
+            "drying rack",
+            "Drying rack",
+            "Recover warmth half again as fast inside this car.",
+            cost(3, 1),
+            &[("A pair of mittens steams.", "There is a third mitten.")],
+        ),
+        Land::Waste => (
+            "flare rack",
+            "Flare rack",
+            "Come here out of flares for a spare, once per stop.",
+            cost(2, 3),
+            &[("Pull the red tab.", "Something is pulling the tab back.")],
+        ),
+        Land::City => (
+            "launch coil",
+            "Launch coil",
+            "Leaving through this door readies your dash at once.",
+            cost(1, 3),
+            &[(
+                "The copper still shines.",
+                "It hums in time with your pulse.",
+            )],
+        ),
+        Land::Ice => (
+            "brine coils",
+            "Brine coils",
+            "Chill intruders who step inside this car.",
+            cost(2, 3),
+            &[(
+                "The salt smells of the sea.",
+                "There are tiny tracks in the frost.",
+            )],
+        ),
+        Land::Institute => (
+            "field charger",
+            "Field charger",
+            "Come back here for a second tool charge at each stop.",
+            cost(2, 4),
+            &[(
+                "A light comes on when you approach.",
+                "The light waits until you turn away.",
+            )],
+        ),
+    };
+    hung(Make {
+        cost: price,
+        about,
+        comfort: 0.,
+        ..found(
+            Look::Appliance(land),
+            Icon::Appliance(land),
+            name,
+            title,
+            marks,
+        )
+    })
+}
+
 impl Kind {
     pub fn make(self) -> Make {
         match self {
+            Kind::Appliance(land) => appliance(land),
             Kind::Stove => Make {
                 size: IVec2::new(2, 1),
                 comfort: 0.0,

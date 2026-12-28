@@ -105,7 +105,7 @@ impl Sound {
                 | Cue::BoilerBursts
                 | Cue::Alarm
                 | Cue::PowerDies
-                | Cue::Bell
+                | Cue::Winch
                 | Cue::HornFar
                 | Cue::HornNear
                 | Cue::Horn

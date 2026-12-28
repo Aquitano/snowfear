@@ -7,6 +7,7 @@ use crate::{
     art::{Art, Look, models::FLOOR},
     controls::{Button, Controls},
     effects::{Banner, Effects, Met, Say, chunks, ring, spray},
+    expedition::breakables,
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     interact::{Action, Target},
@@ -17,8 +18,8 @@ use crate::{
     player::Player,
     rival::OnRival,
     run::{Loot, Person, Run, SEATS},
-    sound::{By, Cue, HIGHEST, Stuff, by, note},
-    stops::AtStop,
+    sound::{By, Cue, HIGHEST, Stuff, by, work_rate},
+    stops::{AtStop, Stop},
     view::Glow,
 };
 
@@ -70,6 +71,7 @@ pub enum RichKind {
     Wood,
     Tree,
     Crate,
+    Salvage(Stop),
     Locker,
     Wreck,
     Door,
@@ -92,6 +94,14 @@ impl RichKind {
             RichKind::Wood => ("Break up the wood", HitsWood, wood, heap),
             RichKind::Tree => ("Chop the tree", HitsWood, wood, Some(Look::Stump)),
             RichKind::Crate => ("Smash the crate", HitsWood, wood, None),
+            RichKind::Salvage(stop) => {
+                let (verb, colour) = breakables::hint(stop);
+                let noise = match stop {
+                    Stop::Glasshouse | Stop::Timber | Stop::Village | Stop::Lake => HitsWood,
+                    _ => HitsIron,
+                };
+                (verb, noise, colour, None)
+            }
             RichKind::Locker => ("Search the locker", HitsIron, steel, None),
             RichKind::Wreck => ("Take the truck apart", HitsIron, rust, None),
             RichKind::Door => ("Break the door down", HitsIron, steel, None),
@@ -360,6 +370,9 @@ pub fn strike(
                 run.crates.retain(|other| *other != cell);
             }
         }
+        if let RichKind::Salvage(stop) = thing.kind {
+            breakables::release(commands, art, stop, hit, way, run.turn());
+        }
         if thing.kind == RichKind::Chest {
             ring(commands, art, *at, layer, Color::srgb(0.6, 0.85, 1.0), 1.6);
         }
@@ -417,7 +430,14 @@ pub fn gather(
         let is_full = run.is_bag_full();
         let was_full = std::mem::replace(&mut was_full[run.turn()], is_full);
         if is_full && !was_full && run.turn() == party.me {
-            say.write(Say::new("Your bag is full and slows you down."));
+            let can_ship = matches!(run.journey, crate::run::Journey::Docked(stop)
+                if crate::stops::districts::name(stop).is_some())
+                && run.expedition.freight.available(run.turn());
+            say.write(Say::new(if can_ship {
+                "Bag full. Hold G to find the blue freight crate."
+            } else {
+                "Your bag is full and slows you down."
+            }));
         }
     });
     for streak in &mut *streaks {
@@ -483,7 +503,7 @@ pub fn gather(
             streak.0 += 1;
             streak.1 = 1.2;
             let pitch = match drop.loot {
-                Loot::Coal | Loot::Wood | Loot::Scrap => note(streak.0.min(HIGHEST), HIGHEST),
+                Loot::Coal | Loot::Wood | Loot::Scrap => work_rate(streak.0.min(HIGHEST), HIGHEST),
                 _ => 0.9 + 0.07 * streak.0.min(14) as f32,
             };
             take(
@@ -697,7 +717,7 @@ pub fn unload(
             lands: Lands::InTheStores {
                 is_last: run.me.bag.is_empty(),
             },
-            pitch: note(next.1, next.1 + run.me.bag.len() as u32),
+            pitch: work_rate(next.1, next.1 + run.me.bag.len() as u32),
             heat: 0.0,
             by: Some(run.turn()),
         },

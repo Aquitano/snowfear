@@ -1,4 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#059669"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">S</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <title>Snowfear</title>
+  <path fill="#101e2d" d="M3 0H29V1H31V3H32V29H31V31H29V32H3V31H1V29H0V3H1V1H3Z"/>
+  <path fill="#7998a8" d="M2 5H4V7H2ZM27 3H28V4H27ZM3 12H4V13H3ZM28 8H30V10H28ZM2 21H3V22H2ZM29 18H30V19H29Z"/>
+  <path fill="#31516a" d="M8 6H24V8H26V25H6V8H8Z"/>
+  <path fill="#86acba" d="M6 8H26V10H6ZM9 4H23V6H25V8H7V6H9Z"/>
+  <path fill="#d2e8eb" d="M9 4H23V5H24V6H25V7H7V6H8V5H9Z"/>
+  <path fill="#101e2d" d="M7 10H25V17H7ZM14 2H18V3H19V7H13V3H14Z"/>
+  <path fill="#f29747" d="M8 11H15V16H8ZM17 11H24V16H17Z"/>
+  <path fill="#ffdb8d" d="M8 11H14V13H12V15H8ZM17 11H23V13H21V15H17Z"/>
+  <path fill="#fff4cc" d="M15 3H17V6H15Z"/>
+  <path fill="#c86530" d="M6 17H12V18H20V17H26V22H6ZM6 24H26V26H6Z"/>
+  <path fill="#141f2b" d="M12 19H20V23H12ZM7 18H12V23H7ZM20 18H25V23H20Z"/>
+  <path fill="#f4bb66" d="M7 18H11V22H7ZM21 18H25V22H21Z"/>
+  <path fill="#fffbe0" d="M8 19H11V22H8ZM21 19H24V22H21Z"/>
+  <path fill="#86acba" d="M13 19H19V20H13ZM13 21H19V22H13ZM5 24H27V25H5ZM7 26H11V28H9V30H5V28H7ZM21 26H25V28H27V30H23V28H21Z"/>
+  <path fill="#101e2d" d="M13 24H19V28H13Z"/>
+  <path fill="#4a697c" d="M14 25H18V27H14Z"/>
 </svg>

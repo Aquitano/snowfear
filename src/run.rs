@@ -541,6 +541,10 @@ pub struct Run {
     pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
+    /// State of the second district at the current stop, shared by the crew.
+    pub expedition: crate::expedition::Expedition,
+    /// Field tools travel with the crew for this run.
+    pub kit: crate::expedition::kit::Kit,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
     /// How many of them do.
@@ -614,6 +618,8 @@ impl Run {
             visitors: Visitors::default(),
             weather: 0.0,
             station: Station::default(),
+            expedition: default(),
+            kit: default(),
             is_resting: false,
             resting: 0,
             tally: Tally::default(),
@@ -1592,7 +1598,20 @@ impl Run {
         ))
     }
 
+    /// A preview has no previous trip to score. Repeated number keys must
+    /// not escalate the crowd, call an intruder or exhaust unseen routes.
+    pub fn preview_stop(&mut self, to: Stop) {
+        self.clear_platform();
+        self.been.clear();
+        self.been.push(to);
+        self.trips = 0;
+        self.intruder = None;
+        self.weather = 0.;
+        self.journey = Journey::leg(to, 1.5);
+    }
+
     pub fn depart(&mut self, to: Stop) {
+        self.clear_platform();
         self.been.push(to);
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
