@@ -79,6 +79,7 @@ fn place(origin: Vec2, [x, y, z]: [f32; 3]) -> Pos {
 }
 
 pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
+    super::flocks::install(commands, art, stop, centre);
     let hub = match stop {
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),

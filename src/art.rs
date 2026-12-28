@@ -7,6 +7,7 @@ pub mod creatures;
 pub mod custodian;
 mod district;
 pub mod figures;
+pub mod fliers;
 pub mod grips;
 mod halts;
 mod hull;
@@ -76,6 +77,7 @@ pub enum Look {
     SupplyCrate,
     Boots,
     Bootprint(u8),
+    Bird(fliers::Bird, fliers::Wing, bool),
     Bucket,
     Lantern,
     HangingLamp,
@@ -934,6 +936,7 @@ fn all_models() -> Vec<(Look, Model)> {
     }
     monuments::include(&mut models);
     watch::include(&mut models);
+    fliers::include(&mut models);
     models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }

@@ -3,6 +3,7 @@
 
 use bevy::{prelude::*, sprite::Anchor};
 
+pub mod flocks;
 pub mod kit;
 pub mod lights;
 pub mod shelters;
