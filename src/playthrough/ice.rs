@@ -88,6 +88,8 @@ impl Game {
         while let Some((maw, is_out)) = self.the(Breed::Maw) {
             assert!(frames < 60 * 240, "it does not end");
             frames += 1;
+            // What it calls only gets whoever stands still, which they do here.
+            self.keep_only_the_boss();
             let mut run = self.run();
             run.me.warmth = 100.0;
             run.fire.fuel = 100.0;
