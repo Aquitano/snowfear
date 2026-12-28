@@ -27,7 +27,7 @@ struct Lighting {
     // Sun or moon (w is set if it casts figure shadows), and the direction to it with a length of 1 along the ground.
     beam: vec4<f32>,
     beam_from: vec4<f32>,
-    // First column of the relief map and its side.
+    // First column of the relief map, its side and the northern light.
     map: vec4<f32>,
     // Canvas centre, and the way on the screen to where a blow came from. Its length is its force.
     camera: vec4<f32>,
@@ -511,6 +511,9 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
     var light = select(lighting.fill.rgb * mix(0.42, 0.74, lighting.above.w), lighting.indoors.rgb, is_indoors);
+    if lighting.map.w > 0.001 && !is_indoors {
+        light += northern_fill(place);
+    }
     let contact = min(1.0 - select(0.0, under.r, on_floor), figure_contact);
     if !is_indoors {
         light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * person_light);
@@ -681,6 +684,39 @@ fn ridge(turn: f32, seed: f32) -> f32 {
     return 0.56 * grain_at(vec2<f32>(at * 2.6 + seed, seed)) + 0.28 * grain_at(vec2<f32>(at * 7.0 + seed, seed + 3.0)) + 0.16 * grain_at(vec2<f32>(at * 21.0, seed + 7.0));
 }
 
+// A sharp lower edge with a translucent fringe and long vertical rays.
+// Integer harmonics about the vertical axis meet behind the viewer. The
+// fine folds sample a circle as well, so turning around never cuts the sky.
+fn northern_sky(ray: vec3<f32>, turn: f32, up: f32) -> vec3<f32> {
+    let time = lighting.count.y;
+    let fold = sin(1.5 * turn + 0.116 * time);
+    let wave = 0.083 * fold + 0.058 * sin(3.0 * turn - 0.084 * time + fold);
+    let ripple = 0.026 * sin(8.0 * turn + 0.23 * time + 2.8 * fold);
+    let base = 0.317 + wave + ripple;
+    let z = up - base;
+    let skyward = 1.0 - smoothstep(0.65, 0.96, up);
+    let arc = ray.xy / max(length(ray.xy), 0.001);
+    let veil = grain_at(arc * 9.0 + vec2<f32>(0.12, -0.07) * time);
+    let rays = grain_at(arc * 64.0 + vec2<f32>(z * 1.7, time * 0.25));
+    let edge = smoothstep(-0.027, 0.015, z);
+    let silk = (0.25 + 0.75 * rays) * (0.09 + 0.91 * veil);
+    let curtain = edge * exp(-max(z, 0.0) * (10.4 - 6.4 * rays)) * silk;
+    let trim = exp(-abs(z) * 34.0) * (0.12 + 0.88 * veil);
+    let high = exp(-abs(up - 0.48 - wave * 1.4) * 13.0) * silk;
+    let green = vec3<f32>(0.028, 0.62, 0.36);
+    let violet = vec3<f32>(0.30, 0.105, 0.48);
+    return skyward * (green * (curtain + trim * 0.34) + violet * (high + curtain * smoothstep(0.12, 0.26, z)));
+}
+
+// A faint moving tint over exposed surfaces in both views. The extra
+// light stays well below the moonlight that gives the trees their shadows.
+fn northern_fill(place: vec3<f32>) -> vec3<f32> {
+    let t = lighting.count.y;
+    let fold = sin(dot(place.xy, vec2<f32>(0.012, -0.007)) + 0.13 * t);
+    let pool = 0.5 + 0.5 * sin(dot(place.xy, vec2<f32>(0.007, 0.014)) + fold + t * 0.16);
+    return lighting.map.w * mix(vec3<f32>(0.012, 0.004, 0.023), vec3<f32>(0.004, 0.057, 0.036), pool);
+}
+
 // Flat layers, one behind the other: two chains of mountains, clouds with torn edges, and stars at night.
 fn sky(ray: vec3<f32>) -> vec3<f32> {
     let air = air_far_away();
@@ -695,6 +731,10 @@ fn sky(ray: vec3<f32>) -> vec3<f32> {
     if day < 0.6 {
         let star = floor(vec2<f32>(turn, up) * 150.0);
         color += vec3<f32>(0.32, 0.4, 0.5) * step(0.9965, hash(star)) * step(cloud, 0.5) * step(0.2, up) * (0.6 - day);
+    }
+    if lighting.map.w > 0.001 && up > 0.06 {
+        let clear = 1.0 - 0.83 * smoothstep(0.46, 0.77, cloud);
+        color += northern_sky(ray, turn, up) * lighting.map.w * clear;
     }
     if up < 0.05 + 0.21 * ridge(turn, 5.0) {
         color = air * mix(0.92, 0.8, smoothstep(0.0, 0.2, up));
@@ -1035,6 +1075,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             shade = vec3<f32>(0.92);
         }
         var light = select(lighting.fill.rgb * shade, lighting.indoors.rgb, is_indoors);
+        if lighting.map.w > 0.001 && !is_indoors {
+            light += northern_fill(place) * (0.51 + 0.49 * normal.z);
+        }
         // The sky is above, so whatever looks down gets less of it.
         light *= select(0.74 + 0.26 * normal.z, 1.0, here.kind == HAZE);
         if here.kind != HAZE && here.kind != HANDS && here.kind != GLOWS && here.far < 420.0 {

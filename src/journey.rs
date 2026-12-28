@@ -22,10 +22,10 @@ use crate::{
     ride::Ride,
     rival::OnRival,
     run::{Journey, LEG_SECONDS, Run, Screen},
-    sky::{Sky, daylight},
+    sky::{Sky, aurora, daylight},
     sound::{By, Cue, by},
     station, steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
+    stops::{AtStop, Land, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
     strangers::Stranger,
     train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
@@ -591,6 +591,17 @@ pub fn set_mood(
         flickers = if is_dark { 0.3 } else { 1.25 };
     }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
+    let latitude = match run.journey {
+        Journey::Leg { to, .. } | Journey::Docked(to) => match to.land() {
+            Land::Ice => 1.,
+            Land::Institute => 0.87,
+            Land::Woods => 0.62,
+            Land::Waste => 0.44,
+            Land::City | Land::Works => 0.,
+        },
+        Journey::Rolling => 0.,
+    };
+    mood.aurora = aurora(hour, motion.storm) * latitude * outside * (1. - tunnel);
     // Long shadows. Somebody on the ground sees them from the side, where they look shorter than from above.
     let (lowest, still_rises) = match *eyes {
         Eyes::Above => (0.24, 0.45),

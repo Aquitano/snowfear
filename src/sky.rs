@@ -12,6 +12,15 @@ pub fn daylight(hour: f32) -> f32 {
     ease(7.0, 9.5, hour) * (1.0 - ease(15.0, 17.5, hour))
 }
 
+/// Visible for a stretch of the long winter night, after the last twilight
+/// and before the first light. Blowing snow hides even the brightest curtain.
+pub fn aurora(hour: f32, storm: f32) -> f32 {
+    let midnight = (hour + 12.).rem_euclid(24.) - 12.;
+    let clear = 1. - storm.clamp(0., 1.);
+    let night = ((6.25 - midnight.abs()) / 2.25).clamp(0., 1.);
+    night * night * (3. - 2. * night) * clear * clear
+}
+
 /// The light that comes from above at one moment.
 #[derive(Clone, Copy, Default)]
 pub struct Sky {
@@ -132,6 +141,20 @@ impl Sky {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn northern_lights_clear_before_dawn_and_disappear_in_storms() {
+        for hour in -24..=72 {
+            let at = hour as f32;
+            assert_eq!(aurora(at, 1.), 0.);
+            assert_eq!(aurora(at, 0.), aurora(at + 24., 0.));
+            if daylight(at) > 0. {
+                assert_eq!(aurora(at, 0.), 0.);
+            }
+        }
+        assert_eq!(aurora(48., 0.), 1.);
+        assert!(aurora(5., 0.) > aurora(5., 0.5));
+    }
 
     #[test]
     fn the_sun_and_the_moon_stand_still_while_they_shine() {

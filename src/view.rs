@@ -145,6 +145,7 @@ pub struct Halo {
 #[derive(Resource, Default)]
 pub struct Mood {
     pub sky: Sky,
+    pub aurora: f32,
     /// Light without a source in roofed places.
     pub indoors: Vec3,
     /// How far into a tunnel the train is.
@@ -206,7 +207,7 @@ struct Lighting {
     beam: Vec4,
     /// Where the beam comes from. The first two parts have a length of 1.
     beam_from: Vec4,
-    /// First column of the relief map and its side.
+    /// First column of the relief map, its side and the northern light.
     map: Vec4,
     /// Position of the canvas centre on the screen plane of the world, and the way to where a blow
     /// came from. Both with y down.
@@ -746,7 +747,11 @@ fn shine(
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     // Weather eases out while the player's tile is under a roof.
     lighting.beam_from.w = *weather_open;
-    lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
+    lighting.map = map
+        .corner
+        .as_vec2()
+        .extend(MAP_SIDE as f32)
+        .extend(mood.aurora);
     // Ahead is the upper edge, whichever way the head is turned.
     let blow = match *eyes {
         Eyes::Above => mood.blow,
