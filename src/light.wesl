@@ -15,7 +15,7 @@ struct Figure {
     // Position in model space, and the light in which it casts a shadow.
     place: vec4<f32>,
     // First column of its picture from above, counted from where it stands. How dark its shadow is, and how
-    // far it goes from its place with 32 times its height.
+    // far it goes from its place with 128 times its height.
     corner: vec4<f32>,
 }
 
@@ -113,7 +113,6 @@ const CEILING: f32 = 64.0;
 const HALF_CAR: f32 = 32.0;
 // Lowest and highest place of its windows.
 const WINDOWS: vec2<f32> = vec2<f32>(32.0, 58.0);
-const FIGURE_SIDE: i32 = 32;
 // The number of the light that stands for the sun or moon.
 const BEAM: i32 = 24;
 const INDOORS: f32 = 1.0;
@@ -175,6 +174,15 @@ fn is_on_board(from_feet: vec3<f32>) -> bool {
     return abs(from_feet.x + from_feet.y) < BOARD.y && abs(from_feet.x) < BOARD.x && from_feet.z > 0.5 && from_feet.z < BOARD.z;
 }
 
+// Each figure occupies a square. Wide machines need more columns than a person.
+fn figure_column(i: i32, cell: vec2<i32>) -> vec4<f32> {
+    let side = i32(textureDimensions(figures, 0).y);
+    if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(side)) {
+        return textureLoad(figures, cell + vec2<i32>(i * side, 0), 0);
+    }
+    return vec4<f32>(0.0);
+}
+
 // How much light gets past the people. Nobody casts a shadow on themselves.
 fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, reach: f32, blur: f32, lamp: i32) -> f32 {
     var past = 1.0;
@@ -190,7 +198,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         if is_among_them
             && lamp != BEAM
             && length(lighting.lights[lamp].place.xy - figure.place.xy) < 12.0
-            && lighting.lights[lamp].place.z < figure.place.z + floor(figure.corner.w / 32.0)
+            && lighting.lights[lamp].place.z < figure.place.z + floor(figure.corner.w / 128.0)
         {
             continue;
         }
@@ -199,28 +207,28 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let aside = length(offset.xy + way * along);
         let is_own = is_on_board(place - figure.place.xyz) || (length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0);
         let extent = i32(figure.corner.w);
-        let wide = f32(extent % 32);
+        let wide = f32(extent % 128);
         if is_own || aside > wide || along < -wide || along > reach + wide {
             continue;
         }
         var open = 1.0;
         // In the same steps for everybody, only later. Otherwise the shadow would shimmer.
-        var at = max(along - 24.0, 0.0);
+        let span = max(24.0, ceil(wide / 1.5) * 1.5);
+        var at = max(along - span, 0.0);
         at += ceil(max(along - wide - at, 0.0) / 1.5) * 1.5;
         let end = min(along + wide, reach);
         // Whatever passes high enough over the head is not in the shadow.
-        if offset.z + rise * select(at, end, rise < 0.0) >= f32(extent / 32) + blur * end + 0.8 {
+        if offset.z + rise * select(at, end, rise < 0.0) >= f32(extent / 128) + blur * end + 0.8 {
             continue;
         }
-        for (var step = 0; step < 32; step++) {
+        // At most a full diameter in steps of 1.5 model pixels.
+        for (var step = 0; step < 170; step++) {
             if at >= end || open <= 0.0 {
                 break;
             }
             let cell = vec2<i32>(floor((offset.xy + way * at) / COLUMN) - figure.corner.xy);
-            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
-                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0) * 255.0;
-                open = min(open, gap_to(solid, offset.z + rise * at) / (blur * at + 0.8));
-            }
+            let solid = figure_column(i, cell) * 255.0;
+            open = min(open, gap_to(solid, offset.z + rise * at) / (blur * at + 0.8));
             at += 1.5;
         }
         past *= 1.0 - (1.0 - toned(open)) * select(figure.corner.z, 1.0, is_among_them);
@@ -591,10 +599,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         }
         if height > figure.place.z + 2.0 {
             let cell = vec2<i32>(floor((from_feet.xy - 1.0) / COLUMN) - figure.corner.xy);
-            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
-                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0);
-                person_light = max(person_light, ceil(solid.y));
-            }
+            person_light = max(person_light, ceil(figure_column(i, cell).y));
         }
     }
 

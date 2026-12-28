@@ -198,7 +198,7 @@ struct Light {
 struct Figure {
     /// Position in model space, and the light in which it throws a shadow.
     place: Vec4,
-    /// First column, how dark the shadow is, and how far it goes from its place with 32 times its height.
+    /// First column, how dark the shadow is, and how far it goes from its place with 128 times its height.
     corner: Vec4,
 }
 
@@ -848,7 +848,7 @@ fn shine(
                 .corner
                 .as_vec2()
                 .extend(figure.strength)
-                .extend(figure.reach + 32.0 * f32::from(figure.top)),
+                .extend(figure.reach + 128.0 * f32::from(figure.top)),
         };
     }
 }

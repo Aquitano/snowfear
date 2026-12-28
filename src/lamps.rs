@@ -269,8 +269,6 @@ pub fn choose_shades(
 }
 
 /// Columns along one side of the picture of a figure seen from above.
-const FIGURE_SIDE: i32 = 32;
-
 pub struct Figure {
     /// Where it stands, in pixels of model space.
     pub place: Vec3,
@@ -312,8 +310,31 @@ fn extent_of(footprint: &Footprint) -> (f32, u8) {
             most = (most.0.max(away), most.1.max(top));
         }
     }
-    // The light pass looks no farther, and counts in whole pixels.
-    (most.0.ceil().min(24.0), most.1)
+    // The light pass packs the reach into the low seven bits of the height.
+    (most.0.ceil().min(127.), most.1)
+}
+
+/// People fit in 32 columns. Reserve wider squares while a large machine
+/// is in view, so raising an arm cannot clip its shadow at either edge.
+fn figure_sheet(prints: &[&Footprint]) -> (i32, i32, Vec<u8>) {
+    let largest = prints
+        .iter()
+        .map(|fp| fp.size.max_element() as u32)
+        .max()
+        .unwrap_or(0);
+    let side = largest.max(32).next_power_of_two() as i32;
+    let width = side * MAX_FIGURES as i32;
+    let mut pixels = vec![0; (width * side * 4) as usize];
+    for (index, fp) in prints.iter().enumerate() {
+        for y in 0..fp.size.y {
+            for x in 0..fp.size.x {
+                let column = &fp.columns[(y * fp.size.x + x) as usize];
+                let texel = (y * width + index as i32 * side + x) as usize * 4;
+                pixels[texel..texel + 4].copy_from_slice(column.solid.as_flattened());
+            }
+        }
+    }
+    (width, side, pixels)
 }
 
 pub fn gather_figures(
@@ -368,29 +389,13 @@ pub fn gather_figures(
     if *drawn == looks {
         return;
     }
-    let width = FIGURE_SIDE * MAX_FIGURES as i32;
-    let mut pixels = vec![0; (width * FIGURE_SIDE * 4) as usize];
-    for (index, id) in looks.iter().enumerate() {
-        let footprint = &footprints[id];
-        let size = footprint.size.min(IVec2::splat(FIGURE_SIDE));
-        for y in 0..size.y {
-            for x in 0..size.x {
-                let column = &footprint.columns[(y * footprint.size.x + x) as usize];
-                let texel = (y * width + index as i32 * FIGURE_SIDE + x) as usize * 4;
-                pixels[texel..texel + 4].copy_from_slice(column.solid.as_flattened());
-            }
-        }
-    }
+    let prints: Vec<_> = looks.iter().map(|id| &footprints[id]).collect();
+    let (width, side, pixels) = figure_sheet(&prints);
     *drawn = looks;
     // The handle is kept alive here, so this cannot fail.
     let _ = images.insert(
         figures.columns.id(),
-        image_of(
-            width as u32,
-            FIGURE_SIDE as u32,
-            pixels,
-            TextureFormat::Rgba8Unorm,
-        ),
+        image_of(width as u32, side as u32, pixels, TextureFormat::Rgba8Unorm),
     );
 }
 
@@ -407,6 +412,34 @@ impl Plugin for LampsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crane_casts_a_shadow_out_to_the_tips_of_both_arms() {
+        let mut widest = 0.;
+        let mut extended = false;
+        for (look, model) in crate::art::custodian::all() {
+            let fp = model.footprint();
+            let (width, side, pixels) = figure_sheet(&[&fp, &fp]);
+            assert!(
+                fp.size.max_element() <= side && side <= 64,
+                "{look:?} {:?}",
+                fp.size
+            );
+            let (reach, _) = extent_of(&fp);
+            widest = f32::max(widest, reach);
+            for (i, column) in fp.columns.iter().enumerate() {
+                let (x, y) = (i as i32 % fp.size.x, i as i32 / fp.size.x);
+                let texel = (y * width + side + x) as usize * 4;
+                assert_eq!(&pixels[texel..texel + 4], column.solid.as_flattened());
+                if column.solid[0][1] > 0 {
+                    let center = (fp.corner + IVec2::new(x, y)).as_vec2() + 0.5;
+                    assert!(center.length() * COLUMN <= reach, "{look:?} {center}");
+                    extended |= x >= 32 || y >= 32;
+                }
+            }
+        }
+        assert!(extended && widest > 24.);
+    }
 
     #[test]
     fn only_a_figure_in_a_searchlight_takes_its_shadow() {
