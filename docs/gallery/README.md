@@ -7,16 +7,30 @@ These frames come from the game at 1280 × 720. The guide to [districts, tools a
 | ![A loaded crane at sunset above glowing furnaces.](lands.png) | ![A traveller with a torch below a huge skeleton on the ice.](route-ice.png) |
 | **Works** · Press **Begin** and choose a starting land. Watch the furnace spill its light across the water. | **Ice desert** · Each land has a different starting load. This one has more fuel, with very little scrap. |
 
+| Before the fire goes out | When the tracks meet |
+| --- | --- |
+| ![A red lamp rakes the carriage windows as a freight train rushes past.](pass.png) | ![Raiders jump from a red-lit freight deck onto the first coach.](raid.png) |
+| Watch the windows in the opening. The red engine passes on the far side. | In a chase the same boiler comes up on the near side. Use **Space** to cross, cut a car loose and jump back while the tracks run level. |
+
 | On the railway | Beyond the platform |
 | --- | --- |
-| ![Two open cars facing a snowy station, with lamps on the steps.](platform.png) | ![An enormous pine rises through the roofs of the sapworks.](sapworks.png) |
-| **Boarding** · The lamps on the running boards come on when you can step out. | **Pitchwood** · Look for a ladder winding up the trunk. |
+| ![Two carriage doors marked with a green cross and a flame in the late sun.](platform.png) | ![An enormous pine rises through the roofs of the sapworks.](sapworks.png) |
+| **Boarding** · Walk onto the folding steps. Each car has its own sign on the door and the same one on the map. | **Pitchwood** · Look for a ladder winding up the trunk. |
 | ![The wheel outside a timber mill turns in the late sun.](watermill.png) | ![An air mail biplane stands on a snowy landing strip.](airmail.png) |
 | **Timber yard** · Thaw the mill to warm up on the green patches. | **Air mail** · Calmer winds give the parachute a chance to land. |
 | ![A skater projected onto the carpet of the Lux cinema.](showtime.png) | ![The artificial sun and its orbiting planets light the old laboratory.](orrery.png) |
 | **City** · Give the cinema its power back. The skater draws more than an audience. | **Institute** · Invert the field, then try the control a second time. |
 | ![An auger over the fractured ice wall at the drill camp.](auger.png) | ![Northern lights over the giant skeleton of the ivory shelf at eye level.](aurora.png) |
 | **Blue dig** · Break the thin blue seams with the drill. | **Ivory shelf** · Press **V** at night and look up when the weather clears. |
+
+## Between the buildings
+
+| A flare at the hive | A flare below the glass |
+| --- | --- |
+| ![The light from three hives turns the snow amber.](hot-apiary.png) | ![Violet grow lamps shining over a thawed nursery.](hot-incubator.png) |
+| Leave a flare at a red burner. Wait in the light and watch the bees. | Look for the frozen cuttings under the tubes. The first pair of leaves unfolds as the windows thaw. |
+| ![A broken induction coil sends arcs across the snow below the dish.](effect-dish.png) | ![A marten glances back beside an open drawer among the trees.](guide-marten.png) |
+| A shorted coil can interrupt an attack. Strike the yellow band or stand close and press **E**. | The marten waits if you drop behind. Follow it to the freight cable and back to the lit step. |
 
 ## What comes home
 
@@ -59,5 +73,10 @@ The longer you hold **E**, the closer the carriage gets. Let go to send it back.
 ![Under red emergency lights the Custodian has unfolded and the rods have dropped.](alarm.png)
 
 Drop the case to free your hands. Wait out the marked attack and fire when the vents turn blue.
+
+| Pressure rising | Vents open |
+| --- | --- |
+| ![Red rings spread around the six legs of the refuelling crane.](pressure.png) | ![Blue-white light floods the deck below the raised vents.](vent.png) |
+| Find a gap in the rings or get behind cover before the steam hits. | The head opens up and the crane drops low. Take the shot. |
 
 ![From ground level the crane has its arms spread wide and its upper vents are spitting blue sparks.](eye-vent.png)
