@@ -31,6 +31,8 @@ const SLAMS: u8 = 8;
 const LIES_OPEN: u8 = 9;
 const PULLS: u8 = 10;
 
+/// The share of its health from which on it is faster.
+pub(super) const HURRIES: f32 = 0.5;
 const DIVE_TAKES: f32 = 0.4;
 const COMES_UP_IN: f32 = 0.95;
 /// Below half of its health it is faster, and the last time a wave runs outwards from it.
@@ -67,7 +69,7 @@ pub(super) fn fight(
         // One dive belongs to one person, so that the circles follow each other.
         let prey = arena.prey(pos.tile, bout.count, is_fighting);
         let is_dry = arena.run.flooded.active && arena.run.flooded.level == 0;
-        if boss.health_share() < 0.5 && bout.phase == 0 {
+        if boss.health_share() < HURRIES && bout.phase == 0 {
             bout.phase = 1;
             arena.sounds(Cue::Roars, pos.tile);
             say.write(Say::new("It is faster now. The third time, step back in."));
