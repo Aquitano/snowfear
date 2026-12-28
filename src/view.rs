@@ -5,7 +5,10 @@ mod warnings;
 
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
-    camera::{CameraUpdateSystems, RenderTarget, visibility::RenderLayers},
+    camera::{
+        CameraUpdateSystems, RenderTarget,
+        visibility::{RenderLayers, VisibilitySystems},
+    },
     image::ImageSampler,
     prelude::*,
     reflect::TypePath,
@@ -62,10 +65,18 @@ impl Plugin for ViewPlugin {
         .add_systems(PreStartup, spawn_cameras)
         .add_systems(
             PostUpdate,
+            (fit_canvas, aim_camera, follow)
+                .chain()
+                .before(CameraUpdateSystems)
+                .before(TransformSystems::Propagate)
+                .before(AssetEventSystems),
+        )
+        .add_systems(
+            PostUpdate,
+            // The hull can be gone this frame and the inside visible.
+            // Read inherited visibility after Bevy propagates that change,
+            // so the light and shadow maps match the sprites on the sill.
             (
-                fit_canvas,
-                aim_camera,
-                follow,
                 gather_lamps,
                 choose_shades,
                 gather_figures,
@@ -74,8 +85,7 @@ impl Plugin for ViewPlugin {
                 shine,
             )
                 .chain()
-                .before(CameraUpdateSystems)
-                .before(TransformSystems::Propagate)
+                .after(VisibilitySystems::VisibilityPropagate)
                 .before(AssetEventSystems),
         );
     }
