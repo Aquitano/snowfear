@@ -8,6 +8,50 @@ pub struct Machine(Unit);
 
 const WEST_RAIL: Vec2 = Vec2::new(38.5, 16.);
 const EAST_RAIL: Vec2 = Vec2::new(51.5, 6.5);
+const TRACK: f32 = 4.5;
+const CLEARANCE: f32 = 52.;
+
+/// The keeper waits at the wall on a telescopic loading arm. It only
+/// becomes a creature once it touches down. Releasing E backs the trolley
+/// out of the way. After the trip the empty coupling pulls straight up.
+struct Loader {
+    point: Vec2,
+    lift: f32,
+    engaged: f32,
+}
+
+impl Loader {
+    fn new(power: Power, held: f32) -> Self {
+        let ease = |q: f32| {
+            let q = q.clamp(0., 1.);
+            q * q * (3. - 2. * q)
+        };
+        let (along, up, engaged) = match power {
+            Power::Gone(t) => (0., ease(t * 1.65), 0.),
+            _ => (
+                1. - ease(held / 0.59),
+                1. - ease((held - 0.34) / 0.66),
+                held,
+            ),
+        };
+        Self {
+            point: tile_of(GUARDIAN_AT) + Vec2::X * (TRACK * along),
+            lift: CLEARANCE * up,
+            engaged,
+        }
+    }
+
+    fn at(&self, unit: Unit) -> Option<Pos> {
+        let height = match unit {
+            Unit::Carriage => 110.,
+            Unit::Ram => 84. + self.lift * 0.5,
+            Unit::Coupling => 58. + self.lift,
+            Unit::Folded => self.lift,
+            _ => return None,
+        };
+        Some(Pos::at(self.point, height))
+    }
+}
 
 /// Lower left corner and size in floor cells. The shallow blue storage bays block
 /// feet but can be fired over. The exchangers double as cover during the fight.
@@ -57,6 +101,25 @@ pub(super) fn install(
                     Glow::new(Vec3::new(1., 0.58, 0.28), 305., 0.).halo(37., 0., 73.),
                 ));
             }
+            Unit::Folded => {
+                machine.insert((
+                    crate::stops::Landmark,
+                    Soft,
+                    Glow::new(ALARM, 108., 0.).lifted(38.).halo(23., 0., 38.),
+                ));
+            }
+            Unit::Bridge => {
+                machine.insert((crate::stops::Landmark, Nudge(TRACK * 0.5 + 0.15)));
+            }
+            Unit::Carriage => {
+                machine.insert(Nudge(0.4));
+            }
+            Unit::Ram => {
+                machine.insert(Nudge(0.2));
+            }
+            Unit::Coupling => {
+                machine.insert(Nudge(0.1));
+            }
             Unit::Hoist => {
                 machine.insert(Nudge(0.7));
             }
@@ -96,6 +159,13 @@ pub(super) fn install(
     place(Unit::Gantry(true), WEST_RAIL, 0.);
     place(Unit::Gantry(false), EAST_RAIL, 0.);
     place(Unit::Hoist, EAST_RAIL, 72.);
+    let landing = GUARDIAN_AT.as_vec2() + 0.5;
+    place(Unit::Bridge, landing + Vec2::X * (TRACK * 0.5), 148.);
+    let parked = Loader::new(Power::Off, 0.);
+    for unit in [Unit::Carriage, Unit::Ram, Unit::Coupling, Unit::Folded] {
+        let pos = parked.at(unit).unwrap();
+        place(unit, pos.tile - MAP_CORNER.as_vec2(), pos.height);
+    }
     for x in -3..=3 {
         for y in -3..=3 {
             if x * x + y * y <= 12 {
@@ -120,12 +190,25 @@ pub fn run_machines(
         Option<&mut Glow>,
         Option<&mut Spotlight>,
     )>,
+    targets: Query<&Target, Allow<Away>>,
+    mut progress: Local<f32>,
     mut until_steam: Local<f32>,
 ) {
     let inside = run.journey == Journey::Docked(Stop::Station)
         && !own.player.aboard
         && HOUSE.contains(cell_at(own.tile));
     let live = run.is_at_the_core();
+    let extracting = targets
+        .iter()
+        .filter(|target| target.action == Some(Action::Works(Works::Core)))
+        .map(|target| target.held)
+        .fold(0., f32::max);
+    *progress = if !live || !inside {
+        0.
+    } else {
+        extracting.max(*progress - time.delta_secs() * 0.89)
+    };
+    let loader = Loader::new(run.station.power, *progress);
     let seconds = time.elapsed_secs();
     let beat = 0.5 + 0.5 * (seconds * 2.7).sin();
     let (colour, power, rods) = match run.station.power {
@@ -141,7 +224,33 @@ pub fn run_machines(
         }
     };
     for (machine, mut at, mut sprite, mut anchor, mut visibility, glow, spot) in &mut machines {
-        visibility.set_if_neq(visible_if(inside));
+        let folded = machine.0 == Unit::Folded;
+        visibility.set_if_neq(visible_if(inside && (!folded || live)));
+        if inside && let Some(place) = loader.at(machine.0) {
+            if at.tile != place.tile {
+                at.tile = place.tile;
+            }
+            if at.height != place.height {
+                at.height = place.height;
+            }
+        }
+        if folded {
+            if let Some(mut light) = glow {
+                light.power = if inside && live {
+                    0.22 + loader.engaged * 1.65
+                } else {
+                    0.
+                };
+                if let Some(halo) = &mut light.halo {
+                    halo.power = if inside && live {
+                        loader.engaged * 0.75
+                    } else {
+                        0.
+                    };
+                }
+            }
+            continue;
+        }
         if let (Unit::Gantry(west), Some(mut spot)) = (machine.0, spot) {
             // The western light inspects the spent fuel bay, the eastern one
             // follows the hoist. The alarm sweeps the two escape lanes.
@@ -259,4 +368,36 @@ pub fn run_machines(
         Layer::NearSide,
         Nudge(5.),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_loader_reaches_the_spawn_tile_before_it_detaches() {
+        let landing = tile_of(GUARDIAN_AT);
+        for i in 0..=120 {
+            let time = i as f32 / 120.;
+            for power in [Power::On(time), Power::Gone(time)] {
+                let loader = Loader::new(power, time);
+                let body = loader.at(Unit::Folded).unwrap();
+                let coupling = loader.at(Unit::Coupling).unwrap();
+                let ram = loader.at(Unit::Ram).unwrap();
+                let carriage = loader.at(Unit::Carriage).unwrap();
+                assert!((0. ..=CLEARANCE).contains(&body.height));
+                assert_eq!(body.tile, carriage.tile);
+                assert!((coupling.height - body.height - 58.).abs() < 0.001);
+                assert!(coupling.height <= ram.height && coupling.height + 37. > ram.height);
+                assert!(ram.height <= carriage.height && ram.height + 37. > carriage.height);
+                assert!(HALL.contains(cell_at(body.tile)));
+                if matches!(power, Power::Gone(_)) || time > 0.6 {
+                    assert_eq!(body.tile, landing);
+                }
+            }
+        }
+        let release = Loader::new(Power::On(10.), 1.).at(Unit::Folded).unwrap();
+        assert_eq!((release.tile, release.height), (landing, 0.));
+        assert_eq!(Loader::new(Power::Gone(1.), 0.).lift, CLEARANCE);
+    }
 }

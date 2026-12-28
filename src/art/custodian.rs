@@ -18,6 +18,8 @@ pub enum Frame {
     Brace,
     Vent,
     Wreck,
+    /// It hangs from a refuelling ram with the claws tucked under its body.
+    Folded,
 }
 
 const PAINT: Material = textured(PALE, Texture::Flaking(HULL)).grimy(0.45);
@@ -53,38 +55,62 @@ pub fn all() -> impl Iterator<Item = (Look, Model)> {
     })
 }
 
+pub(super) fn folded() -> Model {
+    model(Frame::Folded, 3)
+}
+
 fn model(frame: Frame, direction: u8) -> Model {
     let front = Vec2::from_angle(FRAC_PI_4 * f32::from(direction));
     let local = |x: f32, y: f32, z| (front * x + front.perp() * y).extend(z);
+    let folded = frame == Frame::Folded;
     let broken = frame == Frame::Wreck;
     let braced = frame == Frame::Brace;
     let open = frame == Frame::Vent;
     let low = match frame {
         Frame::Wreck => 0.,
+        Frame::Folded => 13.,
         Frame::Brace => 16.,
         Frame::Vent => 10.,
         Frame::Step(true) => 23.,
         Frame::Step(false) => 25.,
     };
-    let signal = if broken {
+    let signal = if broken || folded {
         plain(COAL)
     } else if open {
         COLD
     } else {
         RED_HOT
     };
-    let mut m = Model::body().shadow([0., 0.], [36., 31.]);
+    let mut m = if folded {
+        Model::new()
+    } else {
+        Model::body().shadow([0., 0.], [36., 31.])
+    };
     for i in 0..6 {
         let angle = TAU * (i as f32 + 0.5) / 6.;
         let reach = front.rotate(Vec2::from_angle(angle));
         let lifts = frame == Frame::Step(i % 2 == 0);
-        let joint = reach * if braced { 31. } else { 26. };
+        let joint = reach
+            * if folded {
+                22.
+            } else if braced {
+                31.
+            } else {
+                26.
+            };
         let knee = joint.extend(if broken {
             5.
         } else {
             low + 15. + if lifts { 5. } else { 0. }
         });
-        let sole = reach * if braced || broken { 42. } else { 34. };
+        let sole = reach
+            * if folded {
+                16.
+            } else if braced || broken {
+                42.
+            } else {
+                34.
+            };
         let sole = sole + front * if lifts { 5. } else { -4. };
         let foot = sole.extend(if lifts { 4. } else { 1. });
         let ankle = foot.lerp(knee, 0.28);
@@ -155,16 +181,24 @@ fn model(frame: Frame, direction: u8) -> Model {
                 6.9,
                 plain(RED),
             );
-        let elbow = local(1., side * (30. + out), z + if braced { 10. } else { -2. });
-        let tip = local(
-            if braced { 45. } else { 30. },
-            if braced {
-                side * 15.
-            } else {
-                side * (23. + out)
-            },
-            z - 3.,
-        );
+        let elbow = if folded {
+            local(-1., side * 24., z - 11.)
+        } else {
+            local(1., side * (30. + out), z + if braced { 10. } else { -2. })
+        };
+        let tip = if folded {
+            local(24., side * 12., z - 23.)
+        } else {
+            local(
+                if braced { 45. } else { 30. },
+                if braced {
+                    side * 15.
+                } else {
+                    side * (23. + out)
+                },
+                z - 3.,
+            )
+        };
         let mid = elbow.lerp(tip, 0.45);
         m = m
             .capsule(local(-6., side * 7., z), elbow, 5.1, CAST)

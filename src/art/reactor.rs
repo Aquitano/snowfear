@@ -19,11 +19,16 @@ pub enum Unit {
     Plunger,
     Gantry(bool),
     Hoist,
+    Bridge,
+    Carriage,
+    Ram,
+    Coupling,
+    Folded,
     Footlight(u8),
 }
 
 impl Unit {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 19] = [
         Self::Vessel(true),
         Self::Vessel(false),
         Self::ControlRods,
@@ -35,6 +40,11 @@ impl Unit {
         Self::Gantry(false),
         Self::Gantry(true),
         Self::Hoist,
+        Self::Bridge,
+        Self::Carriage,
+        Self::Ram,
+        Self::Coupling,
+        Self::Folded,
         Self::Footlight(0),
         Self::Footlight(1),
         Self::Footlight(2),
@@ -51,6 +61,11 @@ impl Unit {
             Self::Plunger => plunger(),
             Self::Gantry(west) => gantry(west),
             Self::Hoist => hoist(),
+            Self::Bridge => bridge(),
+            Self::Carriage => carriage(),
+            Self::Ram => ram(),
+            Self::Coupling => coupling(),
+            Self::Folded => super::custodian::folded(),
             Self::Footlight(mode) => footlight(mode),
         }
     }
@@ -480,4 +495,60 @@ fn hoist() -> Model {
             .cuboid([s * 6. - 1., 10., 0.], [s * 6. + 1., 12., 6.], HAZARD);
     }
     m
+}
+
+/// The beam spans the last few tiles of the loading aisle. The trolley
+/// stops over a striped landing to exchange fuel with the walking crane.
+fn bridge() -> Model {
+    let mut m = Model::new()
+        .cuboid([-57., -6., 0.], [57., 6., 3.], METAL)
+        .cuboid([-57., -2., 3.], [57., 2., 12.], STRIPE)
+        .cuboid([-57., -6., 12.], [57., 6., 15.], ARMOUR);
+    for i in -5..=5 {
+        let x = i as f32 * 10.;
+        m = m.cuboid([x - 1., -5., 3.], [x + 1., 5., 12.], METAL);
+    }
+    for x in [-52., 52.] {
+        m = m
+            .cuboid([x - 4., -6., 15.], [x + 4., 6., 24.], METAL)
+            .cuboid([x - 3., -7., -4.], [x + 3., 7., 13.], PIPE)
+            .cuboid([x - 2., 5., 5.], [x + 2., 8., 10.], HAZARD);
+    }
+    m
+}
+
+/// Fixed end of the telescopic ram. The wheels straddle the lower flange.
+fn carriage() -> Model {
+    let mut m = Model::new()
+        .cylinder([0., 0., 0.], 2, 8., 32., PIPE)
+        .cylinder([0., 0., 0.], 2, 9.5, 6., METAL)
+        .cylinder([0., 0., 21.], 2, 10., 11., STRIPE)
+        .cuboid([-17., -10., 29.], [17., 10., 37.], ARMOUR);
+    for y in [-9., 9.] {
+        m = m.cuboid([-15., y - 2., 36.], [15., y + 2., 44.], STRIPE);
+        for x in [-11., 11.] {
+            m = m.cylinder([x, y - 3., 42.], 1, 5., 6., METAL).cylinder(
+                [x, y - 4., 42.],
+                1,
+                2.4,
+                8.,
+                CHALK,
+            );
+        }
+    }
+    m
+}
+
+fn ram() -> Model {
+    Model::new()
+        .cylinder([0., 0., 0.], 2, 5.8, 37., ARMOUR)
+        .cylinder([0., 0., 0.], 2, 6.5, 4., STRIPE)
+        .cylinder([0., 0., 5.], 2, 6.1, 2., METAL)
+}
+
+fn coupling() -> Model {
+    Model::new()
+        .cylinder([0., 0., 0.], 2, 4., 37., plain(PALE))
+        .cylinder([0., 0., 0.], 2, 8., 7., METAL)
+        .cylinder([0., 0., 1.], 2, 8.5, 2., HAZARD)
 }
