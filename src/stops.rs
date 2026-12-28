@@ -1049,14 +1049,13 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
     // windows in the other camera, and has its own reading light at night.
     let board = WAITING_ROOM + Vec2::X * 0.75;
     let land = stop.land();
-    let light = districts::colour(land);
     things.push(Thing {
         glow: Some(Glow::new(Vec3::new(1., 0.68, 0.37), 155., 1.35).halo(50., 0.29, 38.)),
         ..Thing::new(Look::WaitingRoom(land), WAITING_ROOM.x, WAITING_ROOM.y)
     });
     things.push(Thing {
         at: Pos::at(board, 53.),
-        glow: Some(Glow::new(light.lerp(Vec3::ONE, 0.6), 125., 1.54).lifted(12.)),
+        glow: None,
         nudge: 0.1,
         ..Thing::new(Look::PlaceName(stop), board.x, board.y)
     });
@@ -2208,6 +2207,20 @@ pub fn spawn_stop(
             entity.insert(hides);
         }
         match thing.look {
+            Look::PlaceName(stop) => {
+                // A reading light in front of the letters. A bulb buried
+                // inside the board shines through only the central strokes.
+                let at = shifted(thing.at.tile + Vec2::X * 1.15, thing.at.height + 11.);
+                let colour = districts::colour(stop.land()).lerp(Vec3::ONE, 0.8);
+                commands.spawn((
+                    AtStop,
+                    at,
+                    Soft,
+                    Visibility::default(),
+                    Glow::new(colour, 113., 1.08),
+                ));
+                continue;
+            }
             Look::Hill => entity.insert(spots::Hill),
             Look::GlassRoof(_) => {
                 let cell = (thing.at.tile - 0.5).as_ivec2() - MAP_CORNER;

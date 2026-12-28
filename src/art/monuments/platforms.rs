@@ -93,7 +93,11 @@ fn letter(c: u8) -> u16 {
 
 fn board(stop: Stop) -> Model {
     let name = letters(stop);
-    let half = name.len() as f32 * 4. - 1.;
+    // Short names use the full width of a letter. Keep long names
+    // within the roof instead of cutting the outer strokes off.
+    let columns = (name.len() * 4 - 1) as f32;
+    let pitch = (96. / columns).min(3.);
+    let half = columns * pitch * 0.5;
     let rim = half + 7.;
     let trim = textured(ink(stop.land()), Texture::Glowing);
     let mut m = Model::new()
@@ -110,7 +114,7 @@ fn board(stop: Stop) -> Model {
     for (i, c) in name.bytes().enumerate() {
         let bits = letter(c);
         for col in 0..3 {
-            let y = half - 8. * (i as f32) - 2. * col as f32;
+            let y = half - pitch * (4 * i + col) as f32;
             let mut first = None;
             for row in 0..=5 {
                 let set = row < 5 && bits & (1 << (row * 3 + 2 - col)) != 0;
@@ -118,7 +122,7 @@ fn board(stop: Stop) -> Model {
                     first.get_or_insert(row);
                 } else if let Some(from) = first.take() {
                     let z = |r: usize| 4. + r as f32 * 3.;
-                    m = m.cuboid([3., y - 2., z(from)], [4., y, z(row)], LIGHT);
+                    m = m.cuboid([3., y - pitch, z(from)], [3.5, y, z(row)], LIGHT);
                 }
             }
         }
