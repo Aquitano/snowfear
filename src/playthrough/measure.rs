@@ -44,6 +44,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 
+mod film;
+
 use super::*;
 use crate::{art::Look, hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
 

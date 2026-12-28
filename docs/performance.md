@@ -95,3 +95,15 @@ Two things look or behave differently. A crate that is half broken stays half br
 - `src/steady.rs`: its effect on Windows and macOS is not measured. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
 - `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
 - The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.
+
+## Watch a sequence at game speed
+
+The ignored `record_tour` test saves 1280 × 720 pictures through the game renderer on Linux. It needs a Vulkan adapter or software driver. It steps the game at its usual 60 Hz and takes a picture every three steps, even if the host is slow. Capture adds work, so use the frame measurements above to assess speed.
+
+```sh
+mkdir -p target/frames
+CARD=1 PICTURES=target/frames SCENES=core cargo test --locked --profile measure --features measure record_tour -- --ignored --nocapture
+ffmpeg -framerate 20 -i target/frames/core-%03d.ppm -pix_fmt yuv420p -crf 15 target/frames/core.mp4
+```
+
+Choose one or more names separated by commas in `SCENES`. The six railway scenes are `pour`, `herd`, `wind`, `neon`, `sub` and `arc`. Other choices are `mill`, `saw`, `skater`, `drill` and `core`. Use `STRIDE=10` to save just two pictures per second in a separate folder. A full capture of the core takes roughly 420 MiB. The `album` scene uses a temporary collection to show each page with all stamps visible.
