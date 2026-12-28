@@ -542,26 +542,59 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
 }
 
 pub fn show_parts(
+    time: Res<Time>,
     run: Res<Run>,
     outlook: Res<Outlook>,
     own: Res<Own>,
-    mut parts: Query<(&Shown, &mut Visibility)>,
+    eyes: Res<crate::eyes::Eyes>,
+    mut hull: Local<Option<[f32; CARS]>>,
+    mut parts: Query<(&Shown, &mut Visibility, Option<&mut Sprite>)>,
 ) {
     let inside = own.player.aboard && outlook.0.is_none();
     let car = car_at(own.tile.y);
-    for (shown, mut visibility) in &mut parts {
+    // Let the roof over the step dissolve first, then the neighbouring
+    // carriages. The floor is there throughout, even on an immediate
+    // about-turn. Never leave a ghost of the hull in the eye-level view.
+    let at_door = run.is_docked()
+        && *eyes == crate::eyes::Eyes::Above
+        && outlook.0.is_none()
+        && own
+            .tile
+            .distance_squared(crate::train::nearest_door(own.tile.y))
+            < 2.5 * 2.5;
+    let goal: f32 = if inside { 0. } else { 1. };
+    let hull = hull.get_or_insert([goal; CARS]);
+    for (i, share) in hull.iter_mut().enumerate() {
+        let duration = 0.16 + 0.06 * car.abs_diff(i) as f32;
+        let step = if at_door {
+            time.delta_secs() / duration
+        } else {
+            1.
+        };
+        *share += (goal - *share).clamp(-step, step);
+    }
+    for (shown, mut visibility, sprite) in &mut parts {
         let is_won = shown.car < run.cars_open;
+        let share = hull[shown.car];
+        let see_in = share < 1.;
         let visible = match shown.when {
             When::Hull { lit, open } => {
-                !inside && lit == run.is_lit(shown.car) && open == run.is_docked()
+                let active = share > 0. && lit == run.is_lit(shown.car) && open == run.is_docked();
+                if active && let Some(mut sprite) = sprite {
+                    let alpha = share * share * (3. - 2. * share);
+                    if sprite.color.alpha() != alpha {
+                        sprite.color.set_alpha(alpha);
+                    }
+                }
+                active
             }
             When::Boarding => run.is_docked(),
             When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
             When::FromOutside => !inside,
-            When::Inside => inside,
-            When::UnderIce => inside && !is_won,
+            When::Inside => see_in,
+            When::UnderIce => see_in && !is_won,
             When::InUse => is_won,
-            When::InsideThisCarOrBehind => inside && car >= shown.car,
+            When::InsideThisCarOrBehind => see_in && car >= shown.car,
             When::Always => true,
         };
         visibility.set_if_neq(visible_if(visible));

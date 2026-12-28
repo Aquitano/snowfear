@@ -492,6 +492,56 @@ fn walk_straight_across_every_platform_step_without_spending_a_dash() {
 }
 
 #[test]
+fn the_floor_stays_lit_under_a_reversing_carriage_cutaway() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    let roofs = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut roofs = [0.; CARS];
+        let mut lit = [false; CARS];
+        let mut parts = world.query::<(
+            &Shown,
+            &Visibility,
+            Option<&Sprite>,
+            Has<crate::room::Hangs>,
+        )>();
+        for (part, visible, sprite, lamp) in parts.iter(world) {
+            if *visible != Visibility::Hidden {
+                if matches!(part.when, When::Hull { .. }) {
+                    roofs[part.car] = sprite.unwrap().color.alpha();
+                }
+                if lamp {
+                    lit[part.car] = true;
+                }
+            }
+        }
+        for (i, alpha) in roofs.iter().enumerate() {
+            assert_eq!(lit[i], *alpha < 1.);
+        }
+        roofs
+    };
+    game.put(Vec2::new(5.5, 7.5), 0., false);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [1.; CARS]);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.wait_until(0.6, |g| g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.05);
+    let half = roofs(&mut game);
+    assert!(0. < half[0] && half[0] < half[1] && half[1] < 1.);
+    game.hold_only(&[KeyCode::KeyS, KeyCode::KeyD]);
+    game.wait_until(0.6, |g| !g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [1.; CARS]);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.wait_until(0.6, |g| g.player().aboard);
+    game.hold_only(&[]);
+    game.wait(0.5);
+    assert_eq!(roofs(&mut game), [0.; CARS]);
+}
+
+#[test]
 fn a_running_start_can_dash_onto_a_train_but_walking_along_it_does_not_board() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
