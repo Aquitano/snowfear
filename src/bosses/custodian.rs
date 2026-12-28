@@ -245,8 +245,11 @@ impl Turn<'_, '_, '_> {
         } else if is_as_close && at.tile.distance(to) > CLAWS_FROM {
             // Into a corner after somebody who hides there.
             boss.go_to(ground, at, to, speed, self.dt);
-        } else if has_room {
+        } else if has_room && wide.is_open(beside.floor().as_ivec2(), false) {
             boss.go_to(wide, at, beside, speed, self.dt);
+        } else if has_room {
+            // Behind a shut door, which it breaks.
+            boss.go_to(ground, at, to, speed, self.dt);
         } else {
             let room = room_near(wide, at.tile, |_| true);
             boss.go_to(ground, at, room, speed, self.dt);
@@ -711,7 +714,9 @@ pub(super) fn fight(
         HANGS => {
             let follows = bout.clock > DROP.0;
             if follows {
-                bout.aim = turn.landing(prey);
+                // The crane does not reach out of the hall.
+                let to = if is_in_the_hall(prey) { prey } else { at.tile };
+                bout.aim = turn.landing(to);
             }
             let way = bout.aim - at.tile;
             at.tile += way.clamp_length_max(TRAVELS * dt);

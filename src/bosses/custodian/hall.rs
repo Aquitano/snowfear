@@ -3,7 +3,7 @@
 
 use bevy::{math::ops, prelude::*};
 
-use super::{super::Bout, Pressure, Reach, free_way, rams};
+use super::{super::Bout, Pressure, RAM, Reach, free_way, rams};
 use crate::{
     arms::{SWING_SECONDS, swing_reaches},
     art::{Art, Look, reactor::Unit},
@@ -494,7 +494,9 @@ pub(in crate::bosses) fn harm(
                 let step = out * (BODY - away.length()).min(0.3);
                 at.tile = ground.slide(at.tile, step, false);
             }
-            if is_met && away.length() < 1.45 {
+            // No further to the side than the mark on the floor.
+            let is_before = away.dot(boss.facing) > 0.0 && away.dot(aside).abs() <= RAM.1;
+            if is_met && is_before && away.length() < 1.45 {
                 blow = Some((24.0, (side + boss.facing * 0.5) * 11.0));
             }
         }
