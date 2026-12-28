@@ -478,8 +478,7 @@ impl Run {
                 if station.power == Power::Off {
                     station.power = Power::On(0.);
                 }
-                // The last row of pallets leaves a one-tile aisle at the intake.
-                (tile_of(PUMPS[index % PUMPS.len()]), 1.)
+                (tile_of(PUMPS[index % PUMPS.len()]), 1.5)
             }
         };
         Some((target + Vec2::Y * distance, target))

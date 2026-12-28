@@ -106,7 +106,7 @@ pub(super) const FURNITURE: &[(Look, i32, i32, i32, i32)] = &[
     (Look::Drums, 22, 20, 1, 1),
     (Look::Drums, 56, 27, 1, 1),
     (Look::PalletStack, 43, 27, 1, 1),
-    (Look::PalletStack, 54, 32, 1, 1),
+    (Look::PalletStack, 51, 32, 1, 1),
 ];
 pub(super) const LOCKER_AT: IVec2 = IVec2::new(17, 3);
 pub(super) const VENTS: [IVec2; 6] = [
