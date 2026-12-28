@@ -634,7 +634,8 @@ pub fn pick_target(
             // the turbine. Their controls should work from there, too.
             let by_hand = match action {
                 Action::Works(Works::Door(_)) => REACH,
-                Action::Works(Works::Engine | Works::Pump(_) | Works::Wheel) => 1.85,
+                Action::Works(Works::Engine | Works::Pump(_) | Works::Wheel)
+                | Action::Device(crate::expedition::Device::Cache) => 1.85,
                 _ => AT_HAND,
             };
             let is_at_hand = near < by_hand && is_meant_from_beside(action);

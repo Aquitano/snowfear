@@ -687,7 +687,7 @@ pub fn indicators(
                     light.halo = None;
                     0.66
                 } else if state.active {
-                    1.6 * pulse
+                    1.34 * pulse
                 } else {
                     0.3
                 }
@@ -698,7 +698,14 @@ pub fn indicators(
         };
         light.power = power;
         if let Some(halo) = &mut light.halo {
-            halo.power = 0.8 * power;
+            // Light the brass catch, leaving the shelf above it legible.
+            if *device == Device::Cache {
+                halo.radius = 14.;
+                halo.lift = 10.;
+                halo.power = 0.37 * power;
+            } else {
+                halo.power = 0.8 * power;
+            }
         }
     }
     let sharp = !state.active && matches!(land, Land::Works | Land::Ice);

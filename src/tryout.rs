@@ -798,24 +798,37 @@ pub fn try_out(
                         };
                         let site = if case { None } else { streets.get(n) };
                         let there = site.copied().unwrap_or(control);
-                        let step = if case {
-                            1.2
-                        } else if site.is_some() {
-                            3.
-                        } else {
-                            1.
-                        };
-                        // Leave the drawer and its shelf in front of the visitor.
-                        let sides = if case {
-                            [Vec2::NEG_Y, Vec2::NEG_X, Vec2::X, Vec2::Y]
-                        } else {
-                            [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
-                        };
-                        sides
+                        if case {
+                            // Look across the shelf. Standing behind it can make the
+                            // whole thing fade and standing in front obscures the drawer.
+                            let across = Vec2::new(1.24, -1.24);
+                            [
+                                -across,
+                                across,
+                                Vec2::Y * 1.75,
+                                Vec2::X * 1.75,
+                                Vec2::NEG_X * 1.75,
+                                Vec2::NEG_Y * 1.75,
+                                Vec2::X,
+                                Vec2::Y,
+                                Vec2::NEG_Y,
+                                Vec2::NEG_X,
+                            ]
                             .into_iter()
-                            .map(|dir| there + dir * step)
-                            .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                            .map(|by| there + by)
+                            .find(|at| {
+                                ground.is_open(at.floor().as_ivec2(), false)
+                                    && !ground.is_walled_off(*at, there)
+                            })
                             .map(|here| (here, there))
+                        } else {
+                            let step = if site.is_some() { 3. } else { 1. };
+                            [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                                .into_iter()
+                                .map(|dir| there + dir * step)
+                                .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                                .map(|here| (here, there))
+                        }
                     };
                     if let Some((here, there)) = view
                         && ground.is_open(here.floor().as_ivec2(), false)

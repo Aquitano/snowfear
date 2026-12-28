@@ -273,7 +273,9 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
             assert_eq!(lights.iter(world).count(), 1, "{stop:?}");
             game.tap(KeyCode::KeyI);
             let case = crate::stops::districts::point(stop, b'?').unwrap();
-            assert!(game.place().distance(case) < 1.4, "case in {stop:?}");
+            let by = game.place() - case;
+            assert!(by.length() < 1.85, "case in {stop:?}");
+            assert!((by.x - by.y).abs() >= 1.7, "shelf in {stop:?} {by:?}");
             assert!(!game.run().expedition.opened);
             game.tap(KeyCode::KeyE);
             assert!(game.run().expedition.opened, "drawer in {stop:?}");
