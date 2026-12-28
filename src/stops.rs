@@ -1106,8 +1106,8 @@ impl BossKind {
             Self::Breakwater => "The Icebound",
             Self::Flooded => "The Drowned",
             Self::Skyline => "The Last Tenant",
-            Self::Crevasse => "The maw",
-            Self::Vault => "Specimen nine",
+            Self::Crevasse => "The Maw",
+            Self::Vault => "Specimen Nine",
         }
     }
 

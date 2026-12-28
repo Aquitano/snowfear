@@ -126,21 +126,21 @@ impl Legacy {
     }
 
     /// Preserve the host's full history on every peer. Difficulty is capped in Rival.
-    pub fn unpack(bytes: [u8; Self::LENGTH]) -> Self {
+    pub fn unpack(bytes: [u8; Self::LENGTH]) -> Option<Self> {
         let number = |index: usize| {
             let at = 2 + 4 * index;
             let bytes = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
             u32::from_le_bytes(bytes)
         };
-        Self {
+        Some(Self {
             rounds: number(0),
             line: number(1),
             skin: Skin::ALL.get(usize::from(bytes[0])).copied(),
             gun: Gun::ALL.get(usize::from(bytes[1])).copied(),
             best_level: number(2),
             given_up: number(3),
-            progress: Progress::unpack(&bytes[Self::HISTORY..]).unwrap_or_default(),
-        }
+            progress: Progress::unpack(&bytes[Self::HISTORY..])?,
+        })
     }
 
     /// From the browser, if it keeps something for this page.
@@ -232,7 +232,7 @@ mod tests {
         };
         for legacy in [legacy, Legacy::default()] {
             assert_eq!(Legacy::read(&legacy.write()), Some(legacy));
-            assert_eq!(Legacy::unpack(legacy.pack()), legacy);
+            assert_eq!(Legacy::unpack(legacy.pack()), Some(legacy));
         }
         let old = Legacy {
             given_up: 0,
@@ -252,7 +252,7 @@ mod tests {
             ..Legacy::default()
         };
         let host = Legacy::read(&record.write()).unwrap();
-        assert_eq!(Legacy::unpack(host.pack()), host);
+        assert_eq!(Legacy::unpack(host.pack()), Some(host));
         assert_eq!(Run::new(1, host).rival.rank(), 6);
     }
 
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(Progress::earned(&run), 11);
         let saved = Legacy::after(&run);
         assert_eq!(saved.progress.slots(), 2);
-        assert_eq!(Legacy::unpack(saved.pack()), saved);
+        assert_eq!(Legacy::unpack(saved.pack()), Some(saved));
         assert_eq!(Legacy::read(&saved.write()), Some(saved));
         let mut next = Run::new(2, saved);
         next.ending = Some(Ending::Killed);
@@ -311,7 +311,7 @@ mod tests {
         }
         let mut invalid = full.pack();
         invalid[Legacy::HISTORY + 1] = u8::MAX;
-        assert_eq!(Legacy::unpack(invalid).progress, Progress::default());
+        assert_eq!(Legacy::unpack(invalid), None);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

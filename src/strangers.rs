@@ -22,7 +22,7 @@ use crate::{
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
-    natives::{Harm, Hide},
+    natives::{Harm, Hide, stoker},
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
@@ -741,9 +741,11 @@ impl Stranger {
         self
     }
 
-    /// Whether it could join those who go for the train. A line that waits only wakes by itself.
+    /// Whether it could join those who go for the train. A line that waits only wakes by itself, and no
+    /// big one fits in there.
     pub fn can_be_called(&self) -> bool {
-        !self.is_boss() && self.is_awake() && self.visit != Some(Visit::Comes)
+        let is_big = self.is_boss() || self.is_facility_guardian();
+        !is_big && self.is_awake() && self.visit != Some(Visit::Comes)
     }
 
     pub fn come_in(&mut self) {
@@ -1403,6 +1405,9 @@ pub fn hunt(
             }
         }
         if other.health <= 0.0 {
+            if other.breed == Breed::Stoker && !other.aboard && is_docked {
+                stoker::spill(&mut commands, &art, &mut cues_there, &other, *pos);
+            }
             begin_to_fall(
                 &mut commands,
                 &art,
@@ -2295,6 +2300,15 @@ mod tests {
             assert_eq!(guardian(&run).health(), full * 0.5);
             run.bosses_beaten.clear();
         }
+    }
+
+    #[test]
+    fn the_guardian_does_not_come_aboard_with_the_visitors() {
+        let run = Run::new(1, default());
+        let driver = new_stranger(Breed::Driver, false).hunt_at_once();
+        assert!(!driver.facility_guardian(&run).can_be_called());
+        let walker = new_stranger(Breed::Walker, false).hunt_at_once();
+        assert!(walker.can_be_called());
     }
 
     #[test]

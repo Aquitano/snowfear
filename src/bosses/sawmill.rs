@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     art::{Look, creatures::Act},
-    effects::{ring, spray},
+    effects::{Say, ring, spray},
     iso::{Layer, Pos, by_place},
     loot::{Rich, RichKind},
     sound::Cue,
@@ -38,6 +38,7 @@ const STEEL: Color = Color::srgb(1.5, 1.7, 1.9);
 
 pub(super) fn fight(
     mut arena: Arena,
+    mut say: MessageWriter<Say>,
     trees: Query<(Entity, &Rich, &Pos), Without<Stranger>>,
     mut bosses: Query<(&mut Stranger, &mut Pos, &mut Bout)>,
 ) {
@@ -60,6 +61,7 @@ pub(super) fn fight(
         if boss.health_share() < RAGES && bout.phase == 0 {
             bout.phase = 1;
             arena.sounds(Cue::Roars, pos.tile);
+            say.write(Say::new("It is furious. Let it rush into a tree."));
         }
         bout.clock -= dt;
         let is_over = bout.clock <= 0.0;
