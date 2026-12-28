@@ -1,5 +1,7 @@
 # Beyond the platform
 
+[See twelve pictures from the journey](gallery/README.md), from your first steps off the train to the fuel hall.
+
 Follow the striped road by the last car. It connects the old stop to a district on the far side of the snow. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
 
 Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
