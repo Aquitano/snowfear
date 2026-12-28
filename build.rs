@@ -12,6 +12,7 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     include_folder("figures", "figures.json");
     include_folder("figures/strangers", "strangers.json");
+    include_folder("figures/wears", "wears.json");
     include_folder("icons", "icons.json");
     include_folder("sound", "list.json");
     number_the_rules();

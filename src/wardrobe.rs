@@ -15,10 +15,15 @@ pub enum Skin {
     Miner,
     Hiker,
     Drifter,
+    // The place in this list is what is saved, so new ones come last.
+    Fisher,
+    Diver,
+    Nurse,
+    Conductor,
 }
 
 impl Skin {
-    pub const ALL: [Skin; 9] = [
+    pub const ALL: [Skin; 13] = [
         Skin::Lineman,
         Skin::Officer,
         Skin::Trapper,
@@ -28,6 +33,10 @@ impl Skin {
         Skin::Miner,
         Skin::Hiker,
         Skin::Drifter,
+        Skin::Fisher,
+        Skin::Diver,
+        Skin::Nurse,
+        Skin::Conductor,
     ];
 
     /// What the others call them, behind "the".
@@ -42,6 +51,10 @@ impl Skin {
             Skin::Miner => "miner",
             Skin::Hiker => "hiker",
             Skin::Drifter => "drifter",
+            Skin::Fisher => "fisher",
+            Skin::Diver => "diver",
+            Skin::Nurse => "nurse",
+            Skin::Conductor => "conductor",
         }
     }
 }

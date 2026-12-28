@@ -5,7 +5,7 @@ mod footprint;
 mod shell;
 
 pub use footprint::{COLUMN, Column, Footprint, add_stretch};
-pub use shell::Shell;
+pub use shell::{Shell, upright};
 
 use super::palette::{COAL, GLASS, LINEN, RIME, RUST, SNOW, WOOD};
 use bevy::{

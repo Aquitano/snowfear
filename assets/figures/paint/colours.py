@@ -57,6 +57,31 @@ RAMPS = {
     "leaf": "1f2a1e 34452e 4f6440 718553",
     "gold": "4b3c2f 6b573f 8d7552 ae8547 d9b877",
     "blade": "3a444c 5c676e 8c979c b9c4c6",
+    # The four who came later.
+    "oilskin": "3f3012 6b521a 95752a b8943a d3b35a",
+    "ginger": "3a1c10 5e2d17 84411f a65b2e",
+    "diving": "2b2a22 3f3d30 575341 6e6952 878067",
+    "brazen": "38200f 633719 8f5426 b5773a d6a05f",
+    "slate": "1e2630 2b3643 3a4858 4b5c6d 5f7183",
+    "linen": "55565a 77787a 989894 b4b3ab cbc9be",
+    "burgundy": "241015 3b1820 55232b 6d3037 844448",
+    # What one has earned. It has to be told apart at a glance and in the dark, so it is brighter than cloth.
+    "cinder": "17120f 261c18 382824 4a342c 5e4438",
+    "amber": "4a2c12 7a4a18 a86c1e cf8f2c e8b552",
+    "pitch": "1f1510 32221a 463126",
+    "midnight": "14163a 1f2458 2e3678 4350a0 6a7cc8",
+    "starlight": "d9c274 fff2b8",
+    "harbour": "16263f 213a60 2f5286 4a74ad",
+    "sailcloth": "6f7a84 9aa5ac c4ccce eaeee8",
+    "kelp": "0f2f28 1b4a3c 2a6a50 45906a 7cc090",
+    "night": "15131c 201d2b 2d293c 3d3850",
+    "neon": "7a1260 c81f94 ff4cc4",
+    "cyan": "12707f 27b8c8 8af6f2",
+    "hazard": "5f5410 978616 cdb322 eedb48 fbf2a0",
+    "signal": "4f1016 85191f b92c31 dc5a50",
+    "antler": "54412f 80664a a98c67 cfb893",
+    "copper": "3f2012 713a1e a85c30 d98b52",
+    "crown": "5e3f12 a87718 e4b534 ffe58c",
 }
 PALETTE, RAMP = [], {}
 for name, colours in RAMPS.items():

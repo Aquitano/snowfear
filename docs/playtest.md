@@ -293,7 +293,7 @@ guns, and "All weapons" on the page for trying things out gives them as well.
 | Skyline | Arc gun | Harm 7, reach 8, holds 6. Jumps up to 4.5 tiles to the next one, three times, with a fifth less harm each |
 | Observatory, Flooded, Crevasse, Vault | Long barrel, drum, bayonet, hot rounds | As from a bench |
 
-"Trophies" on the title shows what has been earned in all rounds, and lets one wear a coat for each boss.
+"Trophies" on the title shows what has been earned in all rounds, and lets one wear a cape for each boss and something on the head for six of the achievements (three beaten, a quiet stop, bare hands, an aurora, the chain of the arc gun, all beaten), one of each at a time. The page shows it on oneself, also before it is earned, and the others see it.
 Open **Stamp book** there. On a regular run, open a district case and check that all players keep a stamp for that stop after restarting. Returning to the same stop should keep a single copy. Jumping there in the solo tour should leave the book unchanged.
 The file is `Snowfear/trophies.txt` beside `sound.txt`.
 

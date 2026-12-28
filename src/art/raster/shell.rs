@@ -58,6 +58,50 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// Cloth that one sees from both sides: the left half of the picture is its outside, and the right half its
+    /// inside. `at` says where each corner of its weave is, and how far down.
+    pub fn cloth(
+        picture: &Image,
+        columns: usize,
+        rows: usize,
+        at: impl Fn(usize, usize) -> (Vec3, f32),
+    ) -> Self {
+        let size = picture.size();
+        let mut pixels = picture.data.clone().unwrap_or_default();
+        let sizes = add_smaller(&mut pixels, size);
+        let mut shell = Self {
+            size,
+            pixels,
+            sizes,
+            ..default()
+        };
+        for inside in [0.0, 0.5] {
+            let first = shell.places.len() as u32;
+            for (row, column) in (0..=rows).flat_map(|row| (0..=columns).map(move |it| (row, it))) {
+                let (place, down) = at(column, row);
+                // A corner right on the edge would show the first texel of what lies beside it.
+                let across = (column as f32 / columns as f32).clamp(0.002, 0.998);
+                shell.places.push(place.to_array());
+                shell.uvs.push([inside + across / 2.0, down.min(0.998)]);
+                shell.shares.push([1.0 - down, sizes as f32 - 1.0]);
+            }
+            let wide = columns as u32 + 1;
+            for (row, column) in
+                (0..rows as u32).flat_map(|row| (0..columns as u32).map(move |it| (row, it)))
+            {
+                let corner = first + row * wide + column;
+                let [a, b, c, d] = [corner, corner + 1, corner + wide, corner + wide + 1];
+                shell.indices.extend(match inside == 0.0 {
+                    true => [a, c, b, b, c, d],
+                    false => [a, b, c, b, d, c],
+                });
+            }
+        }
+        shell
+    }
+}
+
 /// Adds the smaller pictures behind the first one, and says how many there are then. Snow in the distance
 /// would flicker without them.
 fn add_smaller(pixels: &mut Vec<u8>, size: UVec2) -> u32 {

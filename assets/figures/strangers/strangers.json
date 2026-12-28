@@ -434,7 +434,11 @@
     "hunter": "double/hunter.png",
     "miner": "double/miner.png",
     "hiker": "double/hiker.png",
-    "drifter": "double/drifter.png"
+    "drifter": "double/drifter.png",
+    "fisher": "double/fisher.png",
+    "diver": "double/diver.png",
+    "nurse": "double/nurse.png",
+    "conductor": "double/conductor.png"
    }
   },
   "driver": {
@@ -449,7 +453,11 @@
     "hunter": "driver/hunter.png",
     "miner": "driver/miner.png",
     "hiker": "driver/hiker.png",
-    "drifter": "driver/drifter.png"
+    "drifter": "driver/drifter.png",
+    "fisher": "driver/fisher.png",
+    "diver": "driver/diver.png",
+    "nurse": "driver/nurse.png",
+    "conductor": "driver/conductor.png"
    }
   }
  }

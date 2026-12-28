@@ -145,7 +145,7 @@ impl Pose {
             .chain((0..Legs::STEPS).map(Pose::Swings))
     }
 
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Pose::Idle => "idle",
             Pose::Breathing => "breathing",
@@ -310,6 +310,11 @@ fn notes() -> Option<Notes> {
     super::notes(FILES, "figures.json")
 }
 
+/// The size of a cell in the sheets of people, and where the feet are in it.
+pub(super) fn layout() -> Option<([u32; 2], Vec2)> {
+    notes().map(|notes| (notes.cell, notes.feet.into()))
+}
+
 pub fn read_figures() -> Figures {
     let mut figures = Figures::default();
     let Some(notes) = notes() else {
@@ -375,7 +380,7 @@ pub(super) fn decode(png: &[u8]) -> Option<Image> {
     .ok()
 }
 
-fn name_of(skin: Skin) -> String {
+pub(super) fn name_of(skin: Skin) -> String {
     format!("{skin:?}").to_lowercase()
 }
 

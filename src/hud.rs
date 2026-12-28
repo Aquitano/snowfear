@@ -21,6 +21,7 @@ pub mod pack;
 pub mod pages;
 pub mod plant;
 pub mod pointer;
+pub mod portrait;
 pub mod prize;
 pub mod return_trip;
 pub mod toil;
