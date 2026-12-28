@@ -27,8 +27,11 @@ use super::{
 };
 use crate::{
     arms::Bullet,
-    art::{Art, Look, figures::Half, models::PUSHED, raster::Shell, shells::shell_of},
+    art::{
+        Art, Look, bridge::Part, figures::Half, models::PUSHED, raster::Shell, shells::shell_of,
+    },
     body::{Above, Stance},
+    bridge::OfBridge,
     effects::Cloud,
     feed::Flying,
     furnish::Ghost,
@@ -684,6 +687,9 @@ fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
         Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
+        // Only from above it counts how high it is.
+        Look::Bridge(Part::FallingDeck) => return (Look::Bridge(Part::Deck), Quat::IDENTITY),
+        Look::Bridge(Part::FallingGirder) => return (Look::Bridge(Part::Girder), Quat::IDENTITY),
         _ => return (look, Quat::IDENTITY),
     };
     let yaw = facing
@@ -710,6 +716,7 @@ type Traits = (
     Has<Flying>,
     Option<&'static Trembles>,
     Has<Rich>,
+    Has<OfBridge>,
 );
 
 /// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
@@ -773,7 +780,7 @@ pub(super) fn set_up(
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
-        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich) = traits;
+        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich, is_of_bridge) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
@@ -993,7 +1000,7 @@ pub(super) fn set_up(
                     ..Coat::new(color.with_alpha(alpha), kind)
                 };
                 // What gives way under the blows sinks and leans over.
-                let place = match is_rich {
+                let place = match is_rich || is_of_bridge {
                     true => Transform {
                         translation: at,
                         rotation: transform.rotation,

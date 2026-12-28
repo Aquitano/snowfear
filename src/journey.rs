@@ -468,7 +468,7 @@ fn step_leg(
     run.hour += hours_to(to, run.hour) * passes / LEG_SECONDS;
     let is_the_place = left > TUNNEL && after <= TUNNEL;
     if is_the_place && to == Stop::Station {
-        motion.bridge = Some(Bridge::ahead(TUNNEL_FROM));
+        motion.bridge = Some(Bridge::ahead(TUNNEL_FROM, motion.odometer));
     } else if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
         // Nothing shortens the last ride.

@@ -19,6 +19,7 @@ use bevy::{
 };
 
 use crate::{
+    art::bridge::DEEP,
     eyes::{EyeCamera, Eyes, Gaze, NEAR, follow},
     frost::frost_image,
     ground::Ground,
@@ -236,6 +237,8 @@ struct Lighting {
     above: Vec4,
     /// How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: Vec4,
+    /// The gorge under the bridge: where its far and its near edge are along the line, and how deep it is.
+    gorge: Vec4,
     /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
     shown: [Vec4; MAX_LAMPS],
     /// Three lamp counts and the number of people at the front of the figure sheet.
@@ -777,6 +780,9 @@ fn shine(
     let lighting = &mut material.lighting;
     lighting.warnings.gather(&ground, signals);
     lighting.glaze.bring_along(ground.stop, motion.stop_offset);
+    lighting.gorge = motion.bridge.map_or(Vec4::ZERO, |bridge| {
+        Vec4::new(bridge.far_end() * 16.0, bridge.y * 16.0, DEEP, 0.0)
+    });
     let Sky {
         fill, beam, from, ..
     } = mood.sky;
