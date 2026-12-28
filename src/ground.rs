@@ -50,6 +50,14 @@ pub struct Deck {
     pub blocked: HashSet<IVec2>,
 }
 
+/// A stranger can force a door the crew shut behind them. A door that
+/// hasn't been opened yet is a wall until its seal has been released.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Latch {
+    Sealed,
+    Shut,
+}
+
 #[derive(Resource, Default)]
 pub struct Ground {
     pub aboard_blocked: HashSet<IVec2>,
@@ -62,8 +70,8 @@ pub struct Ground {
     pub ice: HashSet<IVec2>,
     /// The walls and trucks of the stop.
     pub cover: HashSet<IVec2>,
-    /// Doors of the stop that are shut. Whoever hunts goes there and beats on them.
-    pub doors: HashSet<IVec2>,
+    /// All three tiles of a closed door share one state on the survey and in pathfinding.
+    pub doors: HashMap<IVec2, Latch>,
     pub stop: Option<Stop>,
     /// Outside is the deck of the other train while there is one.
     pub deck: Option<Deck>,
@@ -506,8 +514,8 @@ impl Ground {
                     }
                     return Some(path.iter().map(|cell| cell.as_vec2() + 0.5).collect());
                 }
-                let is_door = !aboard && self.doors.contains(&next);
-                if (is_door || self.is_open(next, aboard)) && !came_from.contains_key(&next) {
+                let can_force = !aboard && self.doors.get(&next) == Some(&Latch::Shut);
+                if (can_force || self.is_open(next, aboard)) && !came_from.contains_key(&next) {
                     came_from.insert(next, cell);
                     queue.push_back(next);
                 }

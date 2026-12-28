@@ -39,7 +39,7 @@ fn the_plant_has_two_routes_and_every_piece_of_the_route_is_reachable() {
             if except.is_some_and(|door| at.distance(door.nearest(at)) < 0.1) {
                 return false;
             }
-            ground.is_open(cell, false) || ground.doors.contains(&cell)
+            ground.is_open(cell, false) || ground.doors.contains_key(&cell)
         })
     };
     let loose = reached(&game, None);
@@ -63,7 +63,7 @@ fn the_plant_has_two_routes_and_every_piece_of_the_route_is_reachable() {
         let ground = game.0.world().resource::<Ground>();
         let passage = loose.iter().filter(|cell| {
             let at = cell.as_vec2() + 0.5;
-            at.distance(middle) < 1.1 && ground.doors.contains(*cell)
+            at.distance(middle) < 1.1 && ground.doors.contains_key(*cell)
         });
         assert_eq!(passage.count(), 3, "{door:?}");
     }
@@ -79,6 +79,22 @@ fn the_plant_has_two_routes_and_every_piece_of_the_route_is_reachable() {
     let outside = within_reach(platform, |cell| ground.is_open(cell, false));
     assert!(!outside.contains(&(MAP_CORNER + IVec2::new(18, 30))));
     assert!(game.strangers_outside().iter().all(|(_, open)| *open));
+}
+
+#[test]
+fn a_visitor_south_of_the_plant_walks_around_the_sealed_gate_to_board() {
+    let mut game = plant();
+    game.clear_the_deck();
+    game.put(Vec2::new(2., 2.4), FLOOR, true);
+    // In a late visit the whole wave could gather here, trying to take
+    // a shortcut through the turbine room and a locked emergency exit.
+    let mut visitor = new_stranger(Breed::Walker, false);
+    visitor.come_in();
+    let gate = game.part(Works::Door(Door::Gate));
+    game.send(visitor, gate + Vec2::new(1., 1.), 0.);
+    game.wait_until(25., |game| !game.strangers_aboard().is_empty());
+    assert!(shut(&mut game, Door::Gate));
+    assert!(shut(&mut game, Door::Escape));
 }
 
 #[test]
@@ -102,6 +118,11 @@ fn a_rushing_player_opens_the_three_wide_door_and_can_bar_it_behind_them() {
     game.player().dazed = 0.13;
     game.click(at);
     assert!(shut(&mut game, Door::Corridor));
+    let ground = game.0.world().resource::<Ground>();
+    assert_eq!(
+        ground.doors[&at.floor().as_ivec2()],
+        crate::ground::Latch::Shut
+    );
     game.walk_towards(Vec2::NEG_X);
     game.wait(0.65);
     assert!(shut(&mut game, Door::Corridor));

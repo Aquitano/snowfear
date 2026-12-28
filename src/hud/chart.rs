@@ -341,7 +341,7 @@ impl Plan {
                 if y > max.y && !PLATFORM.contains(at) {
                     continue;
                 }
-                let ink = if ground.doors.contains(&at) {
+                let ink = if ground.doors.contains_key(&at) {
                     SHUT
                 } else if ground.cover.contains(&at) {
                     0x1b2c39
@@ -366,7 +366,7 @@ impl Plan {
         if stop == Stop::Station {
             for (at, ink) in floor::routes() {
                 let at = at + MAP_CORNER;
-                if !ground.doors.contains(&at) {
+                if !ground.doors.contains_key(&at) {
                     self.tile(at, ink);
                 }
             }

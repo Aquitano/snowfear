@@ -14,7 +14,7 @@ use crate::{
     country::hardship,
     effects::{Banner, Cloud, Effects, Particle, Say, chunks, ring, spray},
     furnish::{Placing, What},
-    ground::{Ground, Side},
+    ground::{Ground, Latch, Side},
     interact::{Action, Prompt, Target},
     iso::{Layer, Nudge, Pos, unproject, visible_if},
     journey::Motion,
@@ -648,7 +648,7 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
     put(Works::Case, PIT_AT);
     for door in Door::ALL {
         put(Works::Door(door), middle(door.cell()));
-        shut(ground, door);
+        shut(ground, door, Latch::Sealed);
     }
     for cell in ENGINE.into_iter().chain(PIT).chain(PUMPS) {
         ground.outside_blocked.insert(MAP_CORNER + cell);
@@ -754,11 +754,11 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
     }
 }
 
-fn shut(ground: &mut Ground, door: Door) {
+fn shut(ground: &mut Ground, door: Door, latch: Latch) {
     for cell in door.cells().map(|cell| MAP_CORNER + cell) {
         ground.outside_blocked.insert(cell);
         ground.cover.insert(cell);
-        ground.doors.insert(cell);
+        ground.doors.insert(cell, latch);
     }
 }
 
@@ -911,7 +911,7 @@ pub fn work(
                     return;
                 }
                 leaf.is_open = false;
-                shut(&mut ground, door);
+                shut(&mut ground, door, Latch::Shut);
             } else {
                 let is_new = !std::mem::replace(&mut leaf.is_known, true);
                 leaf.is_open = true;

@@ -2516,7 +2516,7 @@ mod tests {
             ..default()
         };
         let door = IVec2::new(10, 8);
-        ground.doors.insert(door);
+        ground.doors.insert(door, crate::ground::Latch::Shut);
         ground
             .outside_blocked
             .extend((4..=12).map(|y| IVec2::new(10, y)));
