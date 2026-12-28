@@ -237,6 +237,7 @@ struct Lighting {
     wind: Vec4,
     /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
     shown: [Vec4; MAX_LAMPS],
+    /// Three lamp counts and the number of people at the front of the figure sheet.
     shown_count: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
@@ -825,7 +826,7 @@ fn shine(
             }
         }
     }
-    lighting.shown_count = Vec3::from(counts.map(|count| count as f32)).extend(0.0);
+    lighting.shown_count = Vec3::from(counts.map(|count| count as f32)).extend(figures.crew as f32);
     for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
         *light = Light {
             place: lamp.place.extend(lamp.radius),

@@ -286,6 +286,8 @@ pub struct Figure {
 #[derive(Resource)]
 pub struct Figures {
     pub all: Vec<Figure>,
+    /// The first few boards are members of the crew.
+    pub crew: usize,
     pub columns: Handle<Image>,
 }
 
@@ -293,6 +295,7 @@ impl FromWorld for Figures {
     fn from_world(world: &mut World) -> Self {
         Self {
             all: Vec::new(),
+            crew: 0,
             columns: world.resource_mut::<Assets<Image>>().add(Image::default()),
         }
     }
@@ -350,6 +353,7 @@ pub fn gather_figures(
         (&Layer, &Transform),
         &Shade,
         &InheritedVisibility,
+        Has<Player>,
     )>,
     mut drawn: Local<Vec<AssetId<Image>>>,
     mut extents: Local<Vec<(f32, u8)>>,
@@ -358,11 +362,15 @@ pub fn gather_figures(
     let away = |pos: &Pos| project(pos.tile, pos.height).distance_squared(center);
     let mut near: Vec<_> = people
         .iter()
-        .filter(|(.., visible)| visible.get())
+        .filter(|(.., visible, _)| visible.get())
         .filter(|(_, sprite, ..)| footprints.contains_key(&sprite.image.id()))
         .collect();
     near.sort_by(|(a, ..), (b, ..)| away(a).total_cmp(&away(b)));
     near.truncate(MAX_FIGURES);
+    // Keep the same set of nearby shadow casters. Place the crew first
+    // so the light pass can pick out a coat without lighting a hidden foe.
+    near.sort_by_key(|(.., crew)| !*crew);
+    figures.crew = near.iter().take_while(|(.., crew)| *crew).count();
     let looks: Vec<_> = near
         .iter()
         .map(|(_, sprite, ..)| sprite.image.id())
@@ -372,7 +380,7 @@ pub fn gather_figures(
     }
     figures.all = (near.iter().zip(&*extents))
         .map(
-            |((pos, sprite, (layer, transform), shade, _), (reach, top))| Figure {
+            |((pos, sprite, (layer, transform), shade, ..), (reach, top))| Figure {
                 place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
                     .extend(pos.height.round()),
                 corner: footprints[&sprite.image.id()].corner,

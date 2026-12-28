@@ -65,7 +65,7 @@ struct Lighting {
     // How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: vec4<f32>,
     // The numbers of the lamps whose light can show: outside, under a roof, and those with a halo. Behind them how
-    // many of each there are.
+    // many of each there are. The fourth count is the number of crew figures.
     shown: array<vec4<f32>, 24>,
     shown_count: vec4<f32>,
     lights: array<Light, 24>,
@@ -726,6 +726,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
     var is_person = false;
+    var coat = 0.0;
     var figure_contact = 1.0;
     var person_light = 0.0;
     // People get the light of the middle of the body, for they are painted on a board whose ends can
@@ -735,7 +736,11 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         let from_feet = place - figure.place.xyz;
         if is_on_board(from_feet) {
             // Not the wall right beside them.
-            is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
+            let body = abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN;
+            is_person = is_person || body;
+            if body && i < i32(lighting.shown_count.w) && from_feet.z < 48.0 {
+                coat = max(coat, smoothstep(3.0, 27.0, from_feet.z));
+            }
             start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
         }
         // A person's feet darken the floor. The person stays a little lighter than the night.
@@ -792,6 +797,13 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let shine = shine_on(place, start, vec3<f32>(0.0), column, is_indoors, on_floor && !is_person);
     light += shine.light;
     if is_person {
+        // Cold skylight on shoulders and hood, with a warmer bounce from
+        // the nearest lamp. Leave the boot contact and the black ink alone.
+        if coat > 0.0 {
+            let fill = select(vec3<f32>(0.53, 0.64, 0.85), vec3<f32>(0.83, 0.72, 0.61), is_indoors);
+            let bounce = min(shine.brightest, vec3<f32>(1.0)) * 0.28;
+            light = max(light, (fill + bounce) * coat);
+        }
         let dark = 1.0 - min(max(light.r, max(light.g, light.b)), 1.0);
         let faint = PERSON_RIM_IN_THE_DARK * dark;
         var rim = shine.brightest * PERSON_RIM;
@@ -807,6 +819,12 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let grain = hash(pixel + floor(lighting.count.y * 12.0)) - 0.5;
     let day = lighting.above.w;
     var color = (scene.rgb * light * (1.0 + grain * 0.07) + shine.glint) * contact;
+    if coat > 0.0 {
+        // Restore detail in dark cloth between the bright edge and its
+        // folds. Aim the lift at midtones, leaving white snow unchanged.
+        let fabric = smoothstep(vec3<f32>(0.003), vec3<f32>(0.023), scene.rgb);
+        color += 0.075 * coat * fabric * (1.0 - smoothstep(vec3<f32>(0.04), vec3<f32>(0.42), color));
+    }
     if !is_indoors && !is_person {
         if on_floor && place.z < FLOOR {
             color = mix(color, light * vec3<f32>(0.86, 0.93, 1.0), drifting_snow(place.xy) * 0.4);
