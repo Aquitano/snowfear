@@ -13,7 +13,7 @@ use crate::{
     cold::Exposure,
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
-    effects::{Banner, Fades, Say},
+    effects::{Fades, Say},
     eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -1171,6 +1171,12 @@ fn killing_the_rival_driver_does_not_end_the_round() {
     assert_eq!(game.run().legacy.line, 0);
 }
 
+fn says(game: &Game, line: &str) -> bool {
+    let says = game.0.world().resource::<Messages<Say>>();
+    says.iter_current_update_messages()
+        .any(|say| say.line == line)
+}
+
 #[test]
 fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
     let mut game = Game::later_on();
@@ -1178,8 +1184,7 @@ fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
     game.run().fire.notch = Notch::Full;
     let mut told = false;
     game.wait_until(8.0, |game| {
-        let banner = game.0.world().resource::<Banner>();
-        told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
+        told |= says(game, "They fall behind.");
         game.run().rival.phase.is_none()
     });
     assert_eq!(game.run().ending, None);
@@ -1579,8 +1584,7 @@ fn nobody_gets_away_from_what_they_have_not_noticed() {
             run.fire.fuel = 100.0;
             run.fire.pressure = 0.0;
             let is_gone = run.rival.gap.is_none();
-            let banner = game.0.world().resource::<Banner>();
-            told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
+            told |= says(game, "Its horn is gone.");
             is_gone
         });
         assert_eq!(told, is_told, "{gap}");

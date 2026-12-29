@@ -62,7 +62,7 @@ In co-op everyone picks their own starting skills under Legacy in the lobby. The
 | Cold outside | 1.6 of 100 warmth per second, so 62 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
 | Colder country | The first three stops are gentle. From the fourth on, add 0.36 per stop, then apply local wind and terrain up to a total of 2.5 times the base rate. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
 | Boss health | Each extra player adds 35% of base health. The eight land bosses keep their own solo health throughout the route. The facility guardian gains its whole base health per extra player and 15% per level of the strongest player, up to level six. Each distinct land boss defeated cuts the guardian's total health by 10%, up to 50%. The rival driver gains 30% per win, up to six wins. Rival wave rank also caps at six |
-| Boss bar | At the lower edge while somebody stands outside within 20 tiles of a boss that fights, and 2 s longer. Red is the usual, gold means that a hit takes more, steel that nothing gets to it. The pale part is what the last hits took, and the thin lines are where its next phases begin |
+| Boss bar | At the lower edge while somebody stands outside within 20 tiles of a boss that fights, and 2 s longer. The pale part is what the last hits took, and the thin lines are where its next phases begin |
 | Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth. Each extra player adds 2 plus the number of departures, up to 17. Shooters and brutes join these reinforcements after eight departures |
 | Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers keep all of it, and are gone once they are empty |
 | Second gun | The scattergun can be made as soon as the Armoury is won. The drawing of the longarm lies in the furthest locker of the first hard stop |
@@ -242,8 +242,6 @@ After the third stop something always gets in, and later about one time in three
 
 After three stops, the Nuclear facility stays on the page of routes until the crew visits it. The page asks once more before it takes the crew there, because there is no way back: neither the route table nor the lever answers at the plant, and only the fall of the Custodian wins the round. Hold G to see the next objective, the optional coolant loops and the state of all eight pressure doors.
 
-Whoever does not get on is helped in steps. After 35 s the next place flashes every 6 s. After 65 s a line says what to look for. Every step forward starts this again. In a district it only counts while somebody is near the controls or the case. Are these times right?
-
 1. Find the gate wheel in the hut by the rails. Follow the trodden snow to the south gate and hold E to fit the wheel.
 2. Walk or dash toward an unlocked, unused pressure door to open all three panels. E can also open a door. Check that the wing panels respond and that a crew member standing on the threshold prevents closure. A door deliberately shut against a pursuit stays shut until reopened or broken. Visitors must walk around the outside of the plant while the gate is sealed.
 3. Put four pieces of coal from the bag into the turbine. Each piece closes one of the four contacts above the rotor. The plant lights come on in sequence. They lead to the fuel cradle through the hall or the service gallery.
@@ -263,7 +261,7 @@ passed up or fled from is offered again as long as the train is in its land. Wor
 Behind a boss the way always leads to other lands.
 
 Each boss that has fallen takes 10 % of the health of the guardian in the Nuclear facility, at most half.
-The row of the facility says so, and so does a line when the guardian wakes. "One more boss is beaten"
+The row of the facility says so. "One more boss is beaten"
 under "City, ice and institute" on the debug page counts one without a fight.
 
 | Branch | Rule to test | Boss counterplay | Reward |

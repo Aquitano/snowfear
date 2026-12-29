@@ -10,7 +10,7 @@ use crate::{
         moves::Arena,
         signals::{self, Signal},
     },
-    effects::{Say, flash, ring, spray},
+    effects::{flash, ring, spray},
     ground::{Ground, within_reach},
     iso::{Layer, Pos},
     player::Player,
@@ -78,7 +78,6 @@ pub fn wake(
     ground: Res<Ground>,
     mut run: ResMut<Run>,
     people: Query<(&Player, &Pos)>,
-    mut say: MessageWriter<Say>,
 ) {
     if super::district(&run).is_none() || run.expedition.posts.iter().all(|p| p.up) {
         return;
@@ -94,7 +93,6 @@ pub fn wake(
         return;
     }
     let first = run.trips == 0 && !run.tries.touring;
-    let mut introduced = false;
     if first && run.expedition.posts.iter().any(|p| p.up) {
         return;
     }
@@ -127,17 +125,6 @@ pub fn wake(
         let guard = new_stranger(post.breed, false).hunt_at_once();
         spawn_stranger(&mut commands, &art, at, 0., guard)
             .insert((AtStop, Guard::new(number, post.at)));
-        let line = match post.breed {
-            Breed::Ballista => "Ballista. Hit the blue furnace after it fires.",
-            Breed::Skimmer => "A skimmer. Sidestep its dive.",
-            Breed::Mender => "Mender. Hit the welder to cut the repair beam.",
-            _ => unreachable!(),
-        };
-        // Two overlapping posts should never fill the screen with instructions.
-        if !introduced {
-            say.write(Say::new(line));
-            introduced = true;
-        }
         if first {
             break;
         }

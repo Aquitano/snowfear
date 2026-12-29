@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     art::{Art, creatures::Act},
-    effects::{Effects, Particle, Say, flash, speck, spray},
+    effects::{Effects, Particle, flash, speck, spray},
     ground::Ground,
     iso::{Layer, Nudge, Pos},
     player::Player,
@@ -234,7 +234,6 @@ pub(super) fn fight(
     ground: Res<Ground>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
-    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     mut bosses: Query<
         (Entity, &mut Stranger, &mut Pos, &mut Bout, Option<&mut Sky>),
@@ -266,7 +265,6 @@ pub(super) fn fight(
             bout.phase = 1;
             effects.jolt(8.0);
             cues.write(Cue::Roars.at(pos.tile));
-            say.write(Say::new("The sky falls. Find the gap."));
             surround(
                 &mut commands,
                 &art,

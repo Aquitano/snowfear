@@ -147,6 +147,7 @@ pub fn melts(bout: &Bout) -> bool {
     bout.phase == 2
 }
 
+#[cfg(test)]
 pub fn is_open(bout: &Bout) -> bool {
     bout.step == OPEN
 }

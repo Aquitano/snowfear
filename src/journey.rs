@@ -477,7 +477,7 @@ fn step_leg(
         // Nothing shortens the last ride.
         let is_short = to != Stop::Station && motion.tunnel.is_none();
         if is_short && run.drill.ready(run.trips) {
-            run.drill.meet_ice(banner);
+            run.drill.meet_ice();
         } else if is_the_first || run.rng.f32() < TUNNELS {
             motion.meet_a_tunnel();
         }
@@ -497,9 +497,7 @@ fn step_leg(
         say.write(Say::new(format!("{}. {finds} {gun}", land.name())));
     }
     if run.trips == SHOWS_FLARES_AT {
-        say.write(Say::new(
-            "A flare burns out there. They stay out of its light.",
-        ));
+        say.write(Say::new("A flare burns out there."));
     }
     match eaten {
         Stolen { coal: 0, wood: 0 } => {}
@@ -515,7 +513,6 @@ fn step_leg(
 /// The night has a sign ahead, and so has its end.
 pub fn watch_the_sun(
     run: Res<Run>,
-    mut banner: ResMut<Banner>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut before: Local<f32>,
@@ -527,16 +524,13 @@ pub fn watch_the_sun(
     };
     if has_passed(DUSK_AT) {
         cues.write(by(Cue::Whistle));
-        banner.warn(
-            "The sun goes down",
-            "Soon it is dark, and a third colder outside.",
-        );
+        say.write(Say::new("The sun goes down."));
     }
     if has_passed(NIGHT_AT) {
-        say.write(Say::new("It is night. Do not stay out long."));
+        say.write(Say::new("It is night."));
     }
     if has_passed(DAWN_AT) && run.trips > 0 {
-        say.write(Say::new("The sun comes up. It gets warmer outside."));
+        say.write(Say::new("The sun comes up."));
     }
 }
 

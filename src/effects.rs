@@ -143,7 +143,7 @@ enum Rank {
 #[derive(Resource, Default)]
 pub struct Banner {
     notices: [VecDeque<Notice>; SEATS],
-    /// For how long everything but a warning waits, because the words over a fallen boss are there.
+    /// For how long everything but a warning waits, so that one sees a boss fall first.
     held: f32,
 }
 

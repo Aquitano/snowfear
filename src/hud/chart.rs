@@ -36,8 +36,6 @@ pub struct Title;
 #[derive(Component)]
 pub struct Badge;
 #[derive(Component)]
-pub struct Note;
-#[derive(Component)]
 pub struct Key;
 #[derive(Component)]
 pub struct Legend(Mark);
@@ -151,7 +149,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                             });
                     }
                 });
-                page.spawn((Note, lettering(font, "", 1., ACCENT)));
                 page.spawn((ToolLabel::Guide, lettering(font, "", 1., TEXT)));
             });
         if crate::tryout::IS_IN {
@@ -401,53 +398,6 @@ impl Plan {
     }
 }
 
-fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
-    if stop == Stop::Station {
-        if let Some(carrier) = run.station.carrier() {
-            return if run.turn() == carrier {
-                "Right-click to drop the core and fight."
-            } else {
-                "Your crewmate has the core. Cover them."
-            };
-        }
-        return match run.station.objective() {
-            Some(Works::Wheel) => "The south gate has lost its wheel.",
-            Some(Works::Door(_)) => "The wheel fits the south gate.",
-            Some(Works::Engine) => "The turbine wants coal.",
-            Some(Works::Core) => "The core is in the big hall.",
-            Some(Works::Case) => "Recover the case or finish the fight.",
-            _ => "Kill the Custodian.",
-        };
-    }
-    if let Some(boss) = stops::boss_kind(stop) {
-        use stops::BossKind::*;
-        return match boss {
-            Foundry => "Lure the Smelter into a truck.",
-            Sawmill => "Lead the Sawyer into a tree.",
-            Observatory => "Get under a roof when the stars fall.",
-            Breakwater => "Draw the Icebound onto thin ice.",
-            Flooded if run.flooded.powered => "Protect the switch from the Drowned.",
-            Flooded => "Throw the switch to drain the water.",
-            Skyline => "Hide from the beam or dash through.",
-            Crevasse => "Stand on rock. A flare draws the Maw.",
-            Vault => "Break the green tanks. Avoid the gas.",
-        };
-    }
-    if run.expedition.opened {
-        if !run.me.bag.is_empty()
-            && run.expedition.freight.available(run.turn())
-            && districts::point(stop, b'}').is_some_and(|desk| desk.distance(tile) < 7.)
-        {
-            return "Hold E at the blue crate to ship your load.";
-        }
-        return "Case opened. Bring your haul aboard.";
-    }
-    if run.expedition.active {
-        return "Follow the gold square to the case.";
-    }
-    crate::expedition::discovery(stop)
-}
-
 fn symbol(action: Action, run: &Run) -> Option<Mark> {
     match action {
         Action::Works(work) if Some(work) == run.station.objective() => Some(Mark::Target),
@@ -560,7 +510,6 @@ pub fn update(
         Single<&mut Text, With<Title>>,
         Single<&mut ImageNode, (With<Badge>, Without<Map>)>,
     ),
-    mut note: Single<&mut Text, (With<Note>, Without<Title>)>,
     paper: Single<&ImageNode, With<Map>>,
     mut images: ResMut<Assets<Image>>,
     mut last: Local<f32>,
@@ -607,15 +556,6 @@ pub fn update(
         badge.image = picture;
     }
     title.set_if_neq(Text::new(name.to_uppercase()));
-    let tip = if stops::boss_kind(stop).is_some()
-        && !foes.iter().any(|(it, _)| it.is_boss() && it.health() > 0.)
-    {
-        "Line clear. Take your haul to the train."
-    } else {
-        caption(stop, &run, own.tile)
-    };
-    note.set_if_neq(Text::new(tip));
-
     for (symbol, mut node) in &mut symbols {
         show(
             &mut node,

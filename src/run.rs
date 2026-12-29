@@ -121,18 +121,6 @@ pub struct FloodedState {
     pub timer: f32,
 }
 
-impl RouteRule {
-    pub fn objective(self) -> &'static str {
-        match self {
-            Self::Quiet => "Shots, blows and dashes draw visitors.",
-            Self::Covered => "Look for shelter in the ruins.",
-            Self::Exposed => "Keep to the huts to stay warm.",
-            Self::Frozen => "Travel light. Step ashore to rest the ice.",
-            Self::Flooded => "Reroute the pumps. Water rises when the power falls.",
-        }
-    }
-}
-
 impl Stop {
     pub fn rule(self) -> Option<RouteRule> {
         match self {
@@ -545,7 +533,6 @@ pub struct Run {
     pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
-    pub hints: crate::hints::Hints,
     /// State of the second district at the current stop, shared by the crew.
     pub expedition: crate::expedition::Expedition,
     /// Field tools travel with the crew for this run.
@@ -625,7 +612,6 @@ impl Run {
             visitors: Visitors::default(),
             weather: 0.0,
             station: Station::default(),
-            hints: default(),
             expedition: default(),
             kit: default(),
             is_resting: false,

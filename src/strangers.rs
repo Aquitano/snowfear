@@ -1037,6 +1037,7 @@ impl Stranger {
         self.boss_resistance = resistance.clamp(0.35, 2.0);
     }
 
+    #[cfg(test)]
     pub fn boss_resistance(&self) -> f32 {
         self.boss_resistance
     }

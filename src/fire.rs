@@ -585,14 +585,11 @@ pub fn burn(
             }
             FireNews::TooHot => {
                 cues.write(by(Cue::BoilerWarns));
-                say.write(Say::new("The boiler gets too hot. Turn it down."));
+                say.write(Say::new("The boiler gets too hot."));
             }
             FireNews::AboutToBurst => {
                 cues.write(by(Cue::BoilerWarns));
-                banner.warn(
-                    "The boiler will burst",
-                    "Open the red valve or turn it down.",
-                );
+                banner.warn("The boiler will burst", "");
             }
             FireNews::Bursts => {
                 cues.write(by(Cue::Boom));

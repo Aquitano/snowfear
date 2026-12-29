@@ -1,5 +1,5 @@
-//! The large words at the end of a boss and of a round. They come slowly over the picture and go by
-//! themselves, and no key waits for them.
+//! The large words at the end of a round. They come slowly over the picture and go by themselves, and
+//! no key waits for them.
 
 use bevy::prelude::*;
 
@@ -8,10 +8,8 @@ use super::{
     padded, put, show,
 };
 use crate::{
-    effects::Banner,
     journey::SEES_THE_END,
-    own::Own,
-    run::{Ending, Run, Screen},
+    run::{Ending, Run},
     sound::{By, Cue},
 };
 
@@ -20,15 +18,11 @@ const WAITS: f32 = 0.3;
 const COMES_IN: f32 = 0.9;
 const GOES_IN: f32 = 0.5;
 /// Seconds of all that together.
-pub const SLAIN_LASTS: f32 = 3.8;
-const END_LASTS: f32 = 3.5;
+const LASTS: f32 = 3.5;
 /// How much larger the letters are at first.
 const LARGER: f32 = 0.16;
-/// Times the usual height of a letter. The longest name still fits a narrow window.
-const SLAIN_HIGH: f32 = 3.0;
-const END_HIGH: f32 = 6.0;
-/// Hundredths of the height of the picture over it, so that whoever fights on sees what is around them.
-const SLAIN_AT: f32 = 12.0;
+/// Times the usual height of a letter.
+const HIGH: f32 = 6.0;
 
 const DEAD: Color = Color::srgb(0.88, 0.20, 0.16);
 const BRASS: Color = Color::srgb(0.72, 0.55, 0.28);
@@ -46,16 +40,10 @@ struct Words {
     /// On the plate beneath it.
     under: String,
     color: Color,
-    /// Of the whole round and not only of a boss.
-    is_end: bool,
     age: f32,
 }
 
 impl Words {
-    fn lasts(&self) -> f32 {
-        if self.is_end { END_LASTS } else { SLAIN_LASTS }
-    }
-
     /// How much of them is there, 0 to 1, fast at first.
     fn has_come(&self) -> f32 {
         let share = ((self.age - WAITS) / COMES_IN).clamp(0.0, 1.0);
@@ -63,33 +51,13 @@ impl Words {
     }
 
     fn is_left(&self) -> f32 {
-        ((self.lasts() - self.age) / GOES_IN).clamp(0.0, 1.0)
+        ((LASTS - self.age) / GOES_IN).clamp(0.0, 1.0)
     }
 }
 
 impl Moment {
     pub fn is_on(&self) -> bool {
         self.words.is_some()
-    }
-
-    /// The words are about a boss, and the round goes on.
-    pub fn is_slain(&self) -> bool {
-        self.words.as_ref().is_some_and(|words| !words.is_end)
-    }
-
-    #[cfg(test)]
-    pub fn title(&self) -> Option<&str> {
-        self.words.as_ref().map(|it| it.title.as_str())
-    }
-
-    pub fn slain(&mut self, name: &str, worth: String) {
-        self.words = Some(Words {
-            title: format!("{name} IS SLAIN"),
-            under: worth,
-            color: ACCENT,
-            is_end: false,
-            age: 0.0,
-        });
     }
 }
 
@@ -108,15 +76,12 @@ fn last_word(ending: Ending, is_crew: bool) -> Option<(&'static str, Color)> {
 /// Seconds of the last screen until its page comes. This is the same on every computer.
 pub fn page_waits(run: &Run) -> f32 {
     let word = run.ending.and_then(|ending| last_word(ending, false));
-    word.map_or(0.0, |_| END_LASTS - SEES_THE_END)
+    word.map_or(0.0, |_| LASTS - SEES_THE_END)
 }
 
 pub fn play_moment(
     time: Res<Time<Real>>,
     run: Res<Run>,
-    own: Res<Own>,
-    banner: Res<Banner>,
-    screen: Res<State<Screen>>,
     mut moment: ResMut<Moment>,
     mut cues: MessageWriter<By>,
 ) {
@@ -129,38 +94,28 @@ pub fn play_moment(
                 title: title.into(),
                 under: ending_title(ending, &run).into(),
                 color,
-                is_end: true,
                 age: 0.0,
             });
         }
         Some(_) => {}
         None => {
             moment.has_ended = false;
-            moment.words.take_if(|words| words.is_end);
+            moment.words = None;
         }
     }
-    let is_playing = *screen.get() == Screen::Playing;
-    moment.words.take_if(|it| !it.is_end && !is_playing);
     let Some(words) = &mut moment.words else {
         return;
     };
     if words.age == 0.0 {
-        let sounds: &[(Cue, f32)] = match run.ending {
-            None => &[(Cue::Boom, 0.6), (Cue::Built, 0.75)],
-            Some(Ending::TookTheCore) => {
-                &[(Cue::Boom, 0.6), (Cue::Built, 0.75), (Cue::Whistle, 1.0)]
-            }
-            Some(_) => &[(Cue::PowerDies, 0.6)],
+        let sounds: &[(Cue, f32)] = if run.ending == Some(Ending::TookTheCore) {
+            &[(Cue::Boom, 0.6), (Cue::Built, 0.75), (Cue::Whistle, 1.0)]
+        } else {
+            &[(Cue::PowerDies, 0.6)]
         };
         cues.write_batch(sounds.iter().map(|(cue, pitch)| By(*cue, *pitch)));
     }
     words.age += time.delta_secs();
-    // A warning needs the place.
-    let is_warned = banner.of(own.player.who).is_some_and(|it| it.is_bad);
-    if is_warned && !words.is_end {
-        words.age = words.age.max(SLAIN_LASTS - GOES_IN);
-    }
-    moment.words.take_if(|words| words.age >= words.lasts());
+    moment.words.take_if(|words| words.age >= LASTS);
 }
 
 #[derive(Component)]
@@ -170,10 +125,7 @@ pub enum MomentPart {
     Band,
     /// Runs out to both sides over and under them.
     Rule,
-    /// One of each height, because letters are only sized once.
-    Title {
-        is_end: bool,
-    },
+    Title,
     Plate,
     Line,
 }
@@ -182,6 +134,7 @@ pub fn spawn_moment(commands: &mut Commands, font: &Font) {
     let whole = Node {
         display: Display::None,
         flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::Center,
         ..full_screen()
     };
     let band = Node {
@@ -204,10 +157,7 @@ pub fn spawn_moment(commands: &mut Commands, font: &Font) {
                 .spawn((MomentPart::Band, BackgroundColor(Color::NONE), band))
                 .with_children(|band| {
                     band.spawn(rule());
-                    for (is_end, high) in [(false, SLAIN_HIGH), (true, END_HIGH)] {
-                        let title = lettering(font, "", high, ACCENT);
-                        band.spawn((MomentPart::Title { is_end }, title));
-                    }
+                    band.spawn((MomentPart::Title, lettering(font, "", HIGH, ACCENT)));
                     band.spawn((MomentPart::Plate, Plate::Note.node(), padded(6.0, 1.0)))
                         .with_child((MomentPart::Line, lettering(font, "", 1.0, TEXT)));
                     band.spawn(rule());
@@ -248,26 +198,15 @@ pub fn show_moment(
         };
         match part {
             MomentPart::Whole => {
-                let (place, above) = match words.is_end {
-                    true => (JustifyContent::Center, px(0)),
-                    false => (JustifyContent::FlexStart, vh(SLAIN_AT)),
-                };
-                if (node.justify_content, node.padding.top) != (place, above) {
-                    (node.justify_content, node.padding.top) = (place, above);
-                }
                 // It stays dark until the page is there.
-                let dark = if words.is_end { 0.6 * has_come } else { 0.0 };
-                paint(NIGHT.with_alpha(dark));
+                paint(NIGHT.with_alpha(0.6 * has_come));
             }
             MomentPart::Band => paint(NIGHT.with_alpha(0.5 * solid)),
             MomentPart::Rule => {
-                // The instruments are still there after a boss.
-                let far = if words.is_end { 88.0 } else { 64.0 };
-                node.width = percent(far * has_come);
+                node.width = percent(88.0 * has_come);
                 paint(BRASS.with_alpha(solid));
             }
-            MomentPart::Title { is_end } => {
-                show(&mut node, *is_end == words.is_end);
+            MomentPart::Title => {
                 transform.scale = Vec2::splat(1.0 + LARGER * (1.0 - has_come));
                 if let Some((mut text, mut color)) = text {
                     put(&mut text, words.title.clone());
