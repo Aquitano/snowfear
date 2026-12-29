@@ -56,10 +56,8 @@ pub(super) fn trim(mut m: Model, ruin: Ruin, arms: u8, kind: WallKind, worn: u8,
                 let z = 5. + course as f32 * 7.;
                 let axis = course % 2;
                 let mut start = [0., 0., z];
-                start[axis] = -6.6;
-                m = m.cylinder(start, axis, 3.33, 13.2, plain(DARK_WOOD));
-                start[axis] -= 0.22;
-                m = m.cylinder(start, axis, 2.75, 13.64, OAK);
+                start[axis] = -6.82;
+                m = m.cylinder(start, axis, 3.33, 13.64, textured(DARK_WOOD, Texture::Log));
             }
         }
         return m;

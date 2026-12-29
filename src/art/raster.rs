@@ -21,6 +21,8 @@ pub type Ramp = [u32; 5];
 #[derive(Clone, Copy)]
 pub enum Texture {
     Plain,
+    /// Round timber. At eye level the cut ends show the growth rings.
+    Log,
     /// Boards every `n` pixels along the given axis (0 = x, 1 = y, 2 = z), with grain.
     Planks(usize, f32),
     /// Riveted sheets of the given width and height.
@@ -958,7 +960,7 @@ fn paint(material: &Material, spot: &Spot, on_rim: bool, occlusion: f32) -> u32 
         )
     };
     level += match &material.texture {
-        Texture::Plain | Texture::Glowing | Texture::Pane(_) => 0.0,
+        Texture::Plain | Texture::Log | Texture::Glowing | Texture::Pane(_) => 0.0,
         Texture::Planks(along, every) => {
             let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
             let board = (point[*along] / every).floor();

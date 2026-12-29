@@ -26,11 +26,14 @@ pub(in crate::art) enum Finish {
     Varnish,
     Lens,
     Glacier,
+    Bark,
+    EndGrain,
 }
 
 impl Material {
     pub(super) fn finish(self) -> Finish {
         match self.texture {
+            Texture::Log => Finish::Bark,
             Texture::Planks(..) => Finish::Timber,
             Texture::Bricks => Finish::Brick,
             Texture::Panels(..) => Finish::Stone,
@@ -51,8 +54,8 @@ impl Material {
 
 impl Finish {
     /// Coordinates belong to the object, independent of how the faces fit on its picture.
-    pub(in crate::art) fn at(self, point: Vec2, wear: f32) -> [f32; 4] {
-        [point.x, point.y, self as u8 as f32, wear]
+    pub(in crate::art) fn at(self, point: Vec2, detail: f32) -> [f32; 4] {
+        [point.x, point.y, self as u8 as f32, detail]
     }
 }
 

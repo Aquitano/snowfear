@@ -151,6 +151,8 @@ const BLUED: i32 = 10;
 const VARNISH: i32 = 11;
 const LENS: i32 = 12;
 const GLACIER: i32 = 13;
+const BARK: i32 = 14;
+const END_GRAIN: i32 = 15;
 
 struct Coat {
     color: vec3<f32>,
@@ -171,7 +173,7 @@ fn coat_of(paint: vec3<f32>, surface: vec4<f32>, scale: f32, hand: bool) -> Coat
     let finish = i32(surface.z + 0.5);
     let snowy = finish == SNOW || (finish == GROUND && paint.b > paint.r && paint.b > 0.11);
     let metal = finish == IRON || finish == BRASS || finish == BLUED;
-    let wood = finish == TIMBER || finish == VARNISH;
+    let wood = finish == TIMBER || finish == VARNISH || finish == BARK || finish == END_GRAIN;
     let cloth = finish == CLOTH;
     let square = select(select(select(STONE, IRON, metal), TIMBER, wood), SNOW, snowy);
     let width = select(5.5, 3.5, snowy) * select(1.0, 1.65, hand);
@@ -224,6 +226,22 @@ fn coat_of(paint: vec3<f32>, surface: vec4<f32>, scale: f32, hand: bool) -> Coat
         gloss = clamp(0.40 + 0.48 * value + edge - rust + select(0.0, 0.14, hand), 0.05, 1.0);
         depth = select(0.21, 0.07, hand) + rust * 0.54;
         contrast = select(1.13, 0.64, hand);
+    } else if finish == BARK {
+        let fibre = pattern(floor(surface.xy * vec2<f32>(2.5, 14.0)), TIMBER, min(level + 1, 5));
+        color *= vec3<f32>(1.23, 1.08, 0.94) * (0.28 + 0.67 * mask + 1.12 * fibre.a);
+        slope = mix(slope, fibre.gb - 0.5, 0.6);
+        depth = 0.37;
+        contrast = 1.56;
+    } else if finish == END_GRAIN {
+        // The last coordinate on a cross section is the radius of the log.
+        let p = surface.xy;
+        let d = length(p * vec2<f32>(0.97, 1.04) + vec2<f32>(0.16, -0.12)) + value * 0.37;
+        let edge = smoothstep(0.78, 0.9, d / surface.w);
+        let ring = abs(fract(1.95 * d + 0.19 * mask) - 0.5);
+        let split = smoothstep(0.25, 0.73, p.x / surface.w) * (1.0 - smoothstep(0.02, 0.08, abs(p.y + 0.21 * value)));
+        let line = (0.32 * (1.0 - smoothstep(0.04, 0.2, ring)) + 0.64 * split) * (1.0 - smoothstep(0.06, 0.26, scale));
+        color *= mix(vec3<f32>(2.85, 2.27, 1.72) * (1.0 - line), vec3<f32>(0.8), edge);
+        depth = 0.17;
     } else if wood {
         color *= mix(vec3<f32>(0.87, 0.79, 0.68), vec3<f32>(1.14, 1.18, 1.24), mask);
         gloss = select(0.065, 0.24, finish == VARNISH) + 0.09 * mask;

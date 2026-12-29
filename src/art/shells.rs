@@ -151,6 +151,25 @@ mod tests {
     };
 
     #[test]
+    fn logs_pipes_and_wheels_have_distinct_finishes() {
+        use crate::art::{MainPart, Part, raster::grain::Finish};
+        use stops::{Land, districts::Shelter};
+
+        // Pipe insulation uses the plank pattern. The wheels share the colour of the bark.
+        let shows_rings = |look| {
+            shell_of(look)
+                .expect("a full model")
+                .grain
+                .iter()
+                .any(|face| face[2] == Finish::EndGrain as u8 as f32)
+        };
+        assert!(shows_rings(Look::Bollard(Land::Woods, true)));
+        assert!(!shows_rings(Look::HeatingMain(MainPart::Torn)));
+        assert!(!shows_rings(Look::Portal(Part::Span)));
+        assert!(!shows_rings(Look::Shelter(Shelter::Shunter, false)));
+    }
+
+    #[test]
     fn both_the_gate_and_its_surround_fit_the_wall_at_eye_level() {
         for (stop, front) in [(Stop::Foundry, FURNACE_FACE), (Stop::Flooded, SLUICE_FACE)] {
             for (look, y) in [(Look::Monument(stop), 0.), (Look::Rigging(stop), front)] {

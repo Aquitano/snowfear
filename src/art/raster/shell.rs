@@ -18,7 +18,7 @@ pub struct Shell {
     /// How far up each corner is, from the lowest one to the highest, 0 to 1, and how many smaller pictures
     /// follow the first one.
     pub shares: Vec<[f32; 2]>,
-    /// Position along and across the grain, which finish to use and how weathered it is.
+    /// Position along and across the grain, finish and wear (radius on a cut log).
     pub grain: Vec<[f32; 4]>,
     /// Smooth normals for the turned surfaces. An empty list leaves the
     /// normals to the shader, as on walls, boards and other flat faces.
@@ -335,17 +335,30 @@ fn paint_sides(model: &Model, sides: &[Side], mut texel: f32) -> Shell {
     for (side, patch) in sides.iter().zip(&patches) {
         paint_side(model, side, patch, texel, &mut shell);
         let first = shell.places.len() as u32;
-        let [a, b, _] = across(side.normal);
+        let [a, b, c] = across(side.normal);
         // All sides that meet in a corner have to move it alike, or there would be cracks between them.
         let (shape, material) = &model.solids[side.solid];
         let middle = shape.middle();
-        let finish = match material.finish() {
-            Finish::Brick if b != 2 => Finish::Stone,
-            finish => finish,
-        };
         // Board joints run across the grain coordinate. The relief follows them around the box.
-        let along_b = matches!(material.texture, Texture::Planks(axis, _) if axis == a);
-        let wear = material.grime * 0.28 + material.rust * 0.72;
+        let mut along_b = matches!(material.texture, Texture::Planks(axis, _) if axis == a);
+        let mut rings = None;
+        let mut detail = material.grime * 0.28 + material.rust * 0.72;
+        let finish = match (shape, material.finish()) {
+            // Fibres run lengthwise on a log. The saw exposes growth rings on both ends.
+            (Shape::Cylinder { axis, radius, .. }, Finish::Bark) => {
+                along_b = *axis == b;
+                if *axis == c {
+                    // The split runs in a different direction on each log.
+                    rings = Some(Vec2::from_angle(middle.dot(Vec3::new(0.39, 0.67, 1.77))));
+                    detail = *radius;
+                    Finish::EndGrain
+                } else {
+                    Finish::Bark
+                }
+            }
+            (_, Finish::Brick) if b != 2 => Finish::Stone,
+            (_, finish) => finish,
+        };
         let lifted = APART * (side.solid as f32 + 1.0).sqrt();
         for corner in &side.corners {
             let way = (*corner - middle).map(|part| {
@@ -370,10 +383,13 @@ fn paint_sides(model: &Model, sides: &[Side], mut texel: f32) -> Shell {
             shell.uvs.push(uv.into());
             let share = (corner.z - low) / (high - low).max(0.01);
             shell.shares.push([share, 0.0]);
-            let p = Vec2::new(corner[a], corner[b]);
+            let mut p = Vec2::new(corner[a], corner[b]);
+            if let Some(turn) = rings {
+                p = turn.rotate(p - Vec2::new(middle[a], middle[b]));
+            }
             shell
                 .grain
-                .push(finish.at(if along_b { p.yx() } else { p }, wear));
+                .push(finish.at(if along_b { p.yx() } else { p }, detail));
         }
         // Seen from outside, its corners go round against the clock.
         let turns = |index: usize| upright(side.corners[index]);

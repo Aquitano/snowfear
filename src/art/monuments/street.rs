@@ -491,10 +491,22 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
     let mut m = Model::new().shadow([0., 0.], [10., 10.]);
     match land {
         Land::Woods => {
-            let bark = plain(DARK_WOOD).snowed(0.35);
+            let bark = if close {
+                textured(DARK_WOOD, Texture::Log).grimy(0.68)
+            } else {
+                plain(DARK_WOOD)
+            }
+            .snowed(0.35);
             for (i, z) in [3., 8., 13., 18., 23.].into_iter().enumerate() {
                 let inset = (i % 2) as f32 * 0.7;
                 for y in [-3.6, 3.6] {
+                    if close {
+                        // One continuous log. The end grain is drawn on the cut faces.
+                        let log = bark.stained_from(z + y);
+                        let start = point(-7.86 + inset, y, z);
+                        m = m.cylinder(start, along, 3.28, 15.62 - inset * 1.5, log);
+                        continue;
+                    }
                     m = m
                         .cylinder(point(-7.8 + inset, y, z), along, 3.35, 15. - inset, bark)
                         .cylinder(point(7.2, y, z), along, 2.7, 0.6 - inset * 0.5, plain(WOOD))
@@ -507,10 +519,31 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
                         );
                 }
             }
-            for x in [-5., 4.] {
-                m = block(m, [x, -7.3, 0.], [x + 1.7, 7.3, 26.], COPPER);
-            }
-            if !close {
+            if close {
+                // Iron straps fold over the top logs. Brass heads pick out the fastenings.
+                for x in [-4.25, 4.65] {
+                    let shoulders =
+                        [-1., 1.].map(|s| cut(point(0., s, 1.), point(x, s * 5., 26.6)));
+                    m = m.carved(
+                        point(x - 0.79, -7., 0.),
+                        point(x + 0.79, 7., 26.6),
+                        &shoulders,
+                        plain(IRON).frosted(0.2),
+                    );
+                    for side in [-1., 1.] {
+                        for z in [4., 21.5] {
+                            m = m.ellipsoid(
+                                point(x, side * 7., z),
+                                point(0.44, 0.25, 0.44),
+                                COPPER,
+                            );
+                        }
+                    }
+                }
+            } else {
+                for x in [-5., 4.] {
+                    m = block(m, [x, -7.3, 0.], [x + 1.7, 7.3, 26.], COPPER);
+                }
                 m = block(m, [-5., -6., 25.], [6., 4., 27.], plain(SNOW));
             }
         }
@@ -585,7 +618,7 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
     if close {
         let snow = textured(SNOW, Texture::Snow);
         let top = match land {
-            Land::Woods => 25.,
+            Land::Woods => 25.7,
             Land::Waste => 23.,
             Land::City => 24.,
             _ => 25.5,
