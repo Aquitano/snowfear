@@ -134,7 +134,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     }
     for frame in 0..8 {
         models.push((Look::Rotor(Stop::DrillCamp, frame), ice::screw(frame)));
-        for stop in [Stop::ColdStore, Stop::Yard, Stop::Express] {
+        for stop in [Stop::ColdStore, Stop::Yard, Stop::Express, Stop::Parking] {
             let rotating = if stop == Stop::Express {
                 air_mail::propeller(frame)
             } else {
@@ -578,35 +578,48 @@ fn vane() -> Model {
 /// ticket hall and a winged diamond, readable from both approaches.
 fn terminus() -> Model {
     let facade = textured(STONE, Texture::Panels(12., 17.)).grimy(0.7);
-    let neon = textured(FLARE, Texture::Glowing);
-    let dusk = textured(HULL, Texture::Pane(7));
+    let glass = textured(HULL, Texture::Pane(6));
     let mut m = Model::new()
         .shadow([0., 0.], [56., 55.])
-        .cuboid([-41., -41., 0.], [41., 41., 9.], SANDSTONE)
-        .cuboid([-36., -36., 9.], [36., 36., 43.], IRONWORK)
-        .cuboid([-32., -32., 42.], [32., 32., 110.], facade)
-        .cuboid([-34., -34., 101.], [34., 34., 144.], SLATE)
-        .cuboid([-36., -36., 144.], [36., 36., 150.], SANDSTONE);
-    for (r, z) in [(43., 38.), (38., 96.), (37., 142.)] {
-        m = m.cuboid([-r, -r, z], [r, r, z + 5.], EDGE).cuboid(
-            [-r - 1., -r - 1., z + 2.],
-            [r + 1., r + 1., z + 3.5],
-            neon,
-        );
-    }
-    // A flat, staggered crown and two bare radio antennae.
-    for (r, z) in [(28., 150.), (22., 159.), (16., 168.)] {
+        .cuboid([-41., -41., 0.], [41., 41., 5.], SANDSTONE)
+        .cuboid([-39., -38., 5.], [34., 36., 64.], facade)
+        .cuboid([-37., -35., 64.], [35., 35., 130.], IRONWORK)
+        .cuboid([-34., -34., 130.], [34., 34., 144.], SLATE);
+    // The cable drops from the sheave into two ducts below the track.
+    m = service_door(m, -13., 37., PAINT)
+        .cylinder([29., 0., 33.], 0, 6., 17., IRONWORK)
+        .cuboid([32., -27., 3.], [35., 27., 60.], plain(SOOT));
+    for y in [-21., 21.] {
         m = m
-            .cuboid([-r, -r, z], [r, r, z + 7.], IRONWORK)
-            .cuboid([-r - 1., -r - 1., z + 7.], [r + 1., r + 1., z + 9.], EDGE)
-            .cuboid([-r, r, z + 3.], [r, r + 1., z + 5.], neon)
-            .cuboid([r, -r, z + 3.], [r + 1., r, z + 5.], neon);
+            .cylinder([40., y, 0.], 2, 1.7, 33., plain(COAL))
+            .cylinder([40., y, 0.], 2, 4., 8., IRONWORK)
+            .cylinder([40., y, 7.], 2, 4.6, 2., FRAME);
+    }
+    // A shuttered fuse box to the right of the door.
+    m = m.cuboid([9., 35., 10.], [30., 39., 50.], SLATE);
+    for z in [17., 22., 27., 32., 37.] {
+        m = m.cuboid([12., 39., z], [27., 41., z + 2.], EDGE);
+    }
+    for (r, z) in [
+        (42., 61.),
+        (39., 124.),
+        (38., 144.),
+        (29., 153.),
+        (19., 162.),
+    ] {
+        m = m.cuboid([-r, -r, z], [r, r, z + 5.], EDGE).cuboid(
+            [-r + 2., -r + 2., z + 5.],
+            [r - 2., r - 2., z + 9.],
+            SLATE,
+        );
     }
     for (x, y, z) in [(-10., -9., 203.), (9., -11., 193.)] {
         m = m
-            .cylinder([x, y, 176.], 2, 1.3, z - 176., IRONWORK)
-            .cylinder([x, y, z], 2, 1.8, 4., neon);
+            .cylinder([x, y, 171.], 2, 1.3, z - 171., IRONWORK)
+            .cylinder([x, y, z], 2, 1.8, 4., HOT);
     }
+    // One signal room above the machinery hall. The operator can see
+    // both the platform and the line from the corner windows.
     for axis in [0, 1] {
         let at = |depth, u, z| {
             if axis == 0 {
@@ -615,64 +628,25 @@ fn terminus() -> Model {
                 [u, depth, z]
             }
         };
-        m = m
-            .cuboid(at(-37., -19., 9.), at(37., 19., 34.), dusk)
-            .cuboid(at(-38., -1., 9.), at(38., 1., 34.), COPPER)
-            .cuboid(at(-38., -19., 29.), at(38., 19., 31.), LIGHT)
-            .cuboid(at(36., -24., 32.), at(49., 24., 35.), SLATE)
-            .cuboid(at(48., -24., 31.), at(49., 24., 33.), neon);
-        for u in [-28., -19., 19., 28.] {
+        for u in [-30., -9., 12.] {
             m = m
-                .cuboid(at(-36., u - 2., 6.), at(36., u + 2., 96.), SANDSTONE)
-                .cuboid(at(36., u - 1., 48.), at(37., u + 1., 86.), COPPER)
-                .cuboid(at(36., u - 1., 8.), at(37., u + 1., 27.), LIGHT);
+                .cuboid(at(35., u, 81.), at(36., u + 18., 108.), glass)
+                .cuboid(at(36., u, 97.), at(37., u + 18., 99.), COPPER)
+                .cuboid(at(36., u, 100.), at(37., u + 18., 106.), LIGHT)
+                .cuboid(at(36., u - 1., 78.), at(39., u + 19., 81.), EDGE);
         }
-        for i in 0..4 {
-            let z = 47. + 12. * i as f32;
-            for k in 0..5 {
-                let u = 6. * k as f32 - 14.;
-                let glass = if (i * 3 + k * 5 + axis) % 7 < 3 {
-                    LIGHT
-                } else {
-                    dusk
-                };
-                m = m
-                    .cuboid(at(32., u, z), at(33., u + 4., z + 9.), glass)
-                    .cuboid(at(33., u - 1., z + 3.), at(34., u + 5., z + 4.), IRONWORK);
-            }
+        for u in [-34., 32.] {
+            m = m.cuboid(at(35., u, 68.), at(38., u + 3., 124.), SANDSTONE);
         }
-        // Three wings of decreasing length on either side of the old line's insignia.
+        // The diamond is the railway's old enamel insignia.
         for sign in [-1., 1.] {
             m = m
-                .capsule(at(35., 0., 105.), at(35., 14. * sign, 122.), 1.8, LIGHT)
-                .capsule(at(35., 0., 139.), at(35., 14. * sign, 122.), 1.8, LIGHT);
-            for k in 0..3 {
-                let z = 129. - k as f32 * 6.;
-                m = m.capsule(
-                    at(35., 19. * sign, z),
-                    at(35., (31. - 3. * k as f32) * sign, z),
-                    1.6,
-                    neon,
-                );
+                .capsule(at(36., 0., 128.), at(36., 10. * sign, 136.), 1.6, COPPER)
+                .capsule(at(36., 0., 144.), at(36., 10. * sign, 136.), 1.6, COPPER);
+            for z in [134., 138.] {
+                m = m.capsule(at(36., 14. * sign, z), at(36., 28. * sign, z), 1.2, COPPER);
             }
-            m = m
-                .capsule(at(37., 0., 133.), at(37., 7. * sign, 122.), 2.3, neon)
-                .capsule(at(37., 0., 122.), at(37., 7. * sign, 113.), 2.3, neon);
         }
-    }
-    // An enamel corner sign, its lamps still on under a ridge of snow.
-    m = m.cuboid([29., 29., 44.], [42., 42., 138.], PAINT).cuboid(
-        [27., 27., 138.],
-        [44., 44., 142.],
-        EDGE,
-    );
-    for i in 0..7 {
-        let z = 52. + 12. * i as f32;
-        m = m.cuboid(
-            [32., 32., z],
-            [43., 43., z + 5.],
-            if i % 3 == 0 { LIGHT } else { neon },
-        );
     }
     m
 }

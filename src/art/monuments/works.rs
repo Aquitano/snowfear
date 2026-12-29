@@ -339,6 +339,7 @@ pub(super) fn flywheel(stop: Stop, frame: u8) -> Model {
         Stop::ColdStore => (25., 1, SLATE),
         Stop::Yard => (33., 1, PAINT),
         Stop::Timber => (36., 0, FRAME),
+        Stop::Parking => (21., 0, PAINT),
         _ => unreachable!(),
     };
     let mut m = turn(Model::new(), [0.; 3], radius, face, rim, angle);
