@@ -1281,7 +1281,9 @@ pub fn show_panels(
             Panel::Instruments => is_awake && !is_reading,
             Panel::Warmth => {
                 // The cars behind bite before the first fire does burn.
-                (is_awake || run.warmth_share() < 99.0) && !menu.stops_the_world()
+                (is_awake || run.warmth_share() < 99.0)
+                    && !menu.stops_the_world()
+                    && !run.tries.flying
             }
             Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
             Panel::Strip => {
@@ -1320,7 +1322,13 @@ pub fn show_panels(
             Panel::Pieces(index) => run
                 .ticket()
                 .is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
-            Panel::Weapon => is_awake && !is_reading && run.me.slots.iter().any(Option::is_some),
+            // Its keys do something else for somebody who flies.
+            Panel::Weapon => {
+                is_awake
+                    && !is_reading
+                    && !run.tries.flying
+                    && run.me.slots.iter().any(Option::is_some)
+            }
             Panel::Slot(slot) => run.me.slots[*slot].is_some(),
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
@@ -1723,8 +1731,9 @@ pub fn offer_prompts(
     let target = &own.target;
     // Whoever has been left behind stands where somebody else is, and cannot do anything there.
     let is_gone = run.is_gone(own.player.who);
-    let looking =
-        (run.is_docked() && keys.pressed(KeyCode::KeyG)) || crate::tryout::watching_boss(&run);
+    let looking = (run.is_docked() && keys.pressed(KeyCode::KeyG))
+        || crate::tryout::watching_boss(&run)
+        || run.tries.flying;
     let prompts = if looking || menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {

@@ -608,6 +608,35 @@ fn roads(game: &mut Game) {
     }
 }
 
+/// The title, and then every map from above with its number.
+fn maps(game: &mut Game) {
+    use KeyCode::*;
+    advance(game, 20);
+    take_picture(&mut game.0, "title".into());
+    game.frame();
+    tap(game, KeyF);
+    for (i, stop) in crate::tryout::every_map().into_iter().enumerate() {
+        if i > 0 {
+            tap(game, KeyE);
+        }
+        game.get_to(stop, 6.);
+        advance(game, 12);
+        if i == 0 {
+            take_picture(&mut game.0, "close".into());
+            game.frame();
+        }
+        let map = crate::stops::bounds(stop);
+        game.put(map.as_rect().center(), 0., false);
+        advance(game, 24);
+        // So much of the map takes long to draw, so it is only wide for the picture.
+        tap(game, KeyR);
+        advance(game, 2);
+        take_picture(&mut game.0, format!("map-{:02}-{stop:?}", i + 1));
+        game.frame();
+        tap(game, KeyR);
+    }
+}
+
 fn cool_the_plant(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit4);
@@ -753,6 +782,7 @@ fn shoot(name: &str, stride: usize) {
             | "plant"
             | "departure"
             | "roads"
+            | "maps"
     ) {
         match name {
             "album" => book(&mut game),
@@ -767,6 +797,7 @@ fn shoot(name: &str, stride: usize) {
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),
             "roads" => roads(&mut game),
+            "maps" => maps(&mut game),
             "workshop" => workshop(&mut game),
             _ => streets(&mut game, name),
         }

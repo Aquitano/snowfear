@@ -22,7 +22,7 @@ use crate::{
     mouse::Aim,
     natives::Harm,
     rival::leap_from,
-    run::{Ending, Run, Toll},
+    run::{Ending, Journey, Run, Toll},
     sound::{By, Cue, by},
     station,
     strangers::{EMBERS, Leap, Stranger},
@@ -195,9 +195,15 @@ pub fn dim_own_light(mood: Res<Mood>, run: Res<Run>, player: Single<(&Player, &P
 pub fn free_hands(
     mut controls: ResMut<Controls>,
     mut run: ResMut<Run>,
+    menu: Res<Menu>,
     mut player: Single<&mut Player>,
 ) {
     run.me.is_out = !player.aboard;
+    if run.tries.flying && !menu.is_open() {
+        let is_paused = controls.pause;
+        controls.only_walk();
+        controls.pause = is_paused;
+    }
     if run.me.fallen.is_some() {
         controls.lie_still();
         // Takes everything out of the hands, and closes what is open.
@@ -229,6 +235,16 @@ pub fn walk(
     player.rests = (player.rests - dt).max(0.0);
     player.reach = (player.reach - dt).max(0.0);
     player.recoil = (player.recoil - dt).max(0.0);
+    if run.tries.flying
+        && let Journey::Docked(stop) = run.journey
+    {
+        let way = match menu.is_open() {
+            true => Vec2::ZERO,
+            false => screen_to_tile_direction(controls.walk),
+        };
+        crate::tryout::fly(&mut player, &mut pos, stop, way, dt);
+        return;
+    }
     if let Some(ride) = player.tram.take()
         && ride.advance(&mut player, &mut pos, &run, dt, &mut cues)
     {

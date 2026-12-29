@@ -177,6 +177,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         ("N", "Time of day", None),
                         ("O", "Hide display", None),
                         ("V", "View", None),
+                        ("P", "Fly over it", None),
                     ] {
                         let mut line = guide.spawn(row(4.));
                         if let Some(hint) = hint {
