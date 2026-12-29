@@ -427,6 +427,7 @@ pub fn show(
         (&StreetLamp, &mut Glow, &mut Sprite, &mut Anchor),
         (Without<Landmark>, Without<Accent>, Without<Drive>),
     >,
+    surfaces: Query<&Pos, (With<super::Indicator>, Without<Drive>, Without<Accent>)>,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
 ) {
@@ -510,6 +511,25 @@ pub fn show(
     *next -= dt;
     if *next <= 0. {
         *next = air(&mut commands, &art, origin, stop, t, on, hub);
+        if land == Land::Woods && on {
+            // Stagger the wisps so the boots and the grates stay visible.
+            for at in &surfaces {
+                let patch = (at.tile.x + at.tile.y * 3.) as usize;
+                if patch % 7 == (t * 5.) as usize % 7 {
+                    puff(
+                        &mut commands,
+                        &art,
+                        *at,
+                        t,
+                        Vec2::new(0.24, -0.12),
+                        13.,
+                        17.,
+                        0.55,
+                        Color::WHITE,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -666,6 +686,32 @@ fn air(
         ),
         _ => return 0.21,
     };
+    puff(
+        commands,
+        art,
+        place(origin, tip),
+        t,
+        drift,
+        rise,
+        size,
+        alpha,
+        colour,
+    );
+    wait
+}
+
+fn puff(
+    commands: &mut Commands,
+    art: &Art,
+    at: Pos,
+    t: f32,
+    drift: Vec2,
+    rise: f32,
+    size: f32,
+    alpha: f32,
+    colour: Color,
+) {
+    let count = (t * 13.) as usize;
     let (mut sprite, anchor) = art.sprite(Look::Puff((count % 3) as u8));
     sprite.color = colour;
     commands.spawn((
@@ -685,11 +731,10 @@ fn air(
             to: Vec2::new(size, size * 0.72),
             alpha,
         },
-        place(origin, tip),
+        at,
         Layer::NearSide,
         Nudge(6.),
     ));
-    wait
 }
 
 #[cfg(test)]
