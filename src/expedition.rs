@@ -6,7 +6,6 @@ use bevy::{prelude::*, sprite::Anchor};
 pub mod album;
 pub mod breakables;
 pub mod flocks;
-pub mod freight;
 pub mod kit;
 pub mod lights;
 pub mod searchlight;
@@ -47,7 +46,6 @@ pub struct Expedition {
     posts: Vec<watch::Post>,
     pub field: kit::Field,
     pub workshop: workshop::Stock,
-    pub freight: freight::Freight,
 }
 
 #[derive(Component)]
@@ -66,7 +64,6 @@ pub struct Handcar(usize);
 pub enum Device {
     Control,
     Cache,
-    Freight,
     Tram { outbound: bool },
 }
 
@@ -75,7 +72,6 @@ impl Device {
         match symbol {
             b'!' => Self::Control,
             b'?' => Self::Cache,
-            b'}' => Self::Freight,
             b'>' | b'<' => Self::Tram {
                 outbound: symbol == b'>',
             },
@@ -90,7 +86,6 @@ impl Device {
         match self {
             Self::Control => !run.expedition.active,
             Self::Cache => !run.expedition.opened,
-            Self::Freight => run.expedition.freight.available(run.turn()),
             Self::Tram { .. } => true,
         }
     }
@@ -106,14 +101,6 @@ impl Device {
                 return Prompt::refused(key, format!("{} first", operation(stop)));
             }
             Self::Cache => "Take the expedition supplies",
-            Self::Freight if run.me.bag.is_empty() => {
-                return Prompt::refused(key, "One shipment per stop. Bring a load.");
-            }
-            Self::Freight => {
-                let count = run.me.bag.len();
-                let unit = if count == 1 { "piece" } else { "pieces" };
-                return Prompt::hold(key, format!("Send {count} {unit} to the train"));
-            }
             Self::Tram { outbound: true } if run.expedition.active => {
                 "Fast handcar to the terminus"
             }
@@ -213,7 +200,6 @@ fn signal(commands: &mut Commands, art: &Art, at: Vec2, land: Land) {
 
 pub fn use_device(
     mut commands: Commands,
-    time: Res<Time>,
     art: Res<Art>,
     controls: Res<Controls>,
     menu: Res<Menu>,
@@ -222,11 +208,11 @@ pub fn use_device(
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
     mut say: MessageWriter<Say>,
-    player: Single<(&mut Player, &Pos, &mut Target)>,
+    player: Single<(&mut Player, &Pos, &Target)>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
     brittle: Query<(Entity, &Pos), (With<Brittle>, Without<Player>)>,
 ) {
-    let (mut player, pos, mut target) = player.into_inner();
+    let (mut player, pos, target) = player.into_inner();
     if player.tram.is_some() {
         player.busy = true;
         return;
@@ -234,24 +220,13 @@ pub fn use_device(
     let Some(Action::Device(device)) = target.action else {
         return;
     };
-    let key = controls.of(Button::Use);
-    let allowed = !menu.is_open()
-        && run.me.fallen.is_none()
-        && device.offered(&run)
-        && !player.aboard
-        && !player.is_dashing();
-    if device == Device::Freight && !run.me.bag.is_empty() {
-        // A knock can interrupt a load. An instant switch, such as the
-        // emergency valve beside the kiln, still responds on the first press.
-        let loading = allowed && player.dazed == 0. && key.held && (key.just || target.held > 0.);
-        if loading {
-            player.busy = true;
-            player.reach = 0.2;
-        }
-        if !target.work(loading, time.delta_secs(), 0.55) {
-            return;
-        }
-    } else if !allowed || !key.just {
+    if !controls.of(Button::Use).just
+        || menu.is_open()
+        || run.me.fallen.is_some()
+        || !device.offered(&run)
+        || player.aboard
+        || player.is_dashing()
+    {
         return;
     }
     let Some(stop) = district(&run) else {
@@ -268,11 +243,6 @@ pub fn use_device(
     player.reach = 0.2;
     player.busy = true;
     match device {
-        Device::Freight => {
-            freight::dispatch(&mut run);
-            cues.write(by(Cue::WheelTurns));
-            signal(&mut commands, &art, at, land);
-        }
         Device::Tram { outbound } => {
             let other = if outbound { b'<' } else { b'>' };
             let Some(end) = districts::point(stop, other) else {
@@ -452,13 +422,6 @@ pub fn live(
     let land = stop.land();
     let dt = time.delta_secs().min(0.05);
     let active = run.expedition.active;
-    if let Some(count) = freight::arrive(&mut run, dt) {
-        let unit = if count == 1 { "piece" } else { "pieces" };
-        say.write(Say::new(format!(
-            "Freight arrived. {count} {unit} in the stores."
-        )));
-        cues.write(by(Cue::Emptied));
-    }
     run.expedition.sweep.advance(dt);
     let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).filter(|_| active);
     let before = run.expedition.clock;
@@ -641,7 +604,6 @@ pub fn indicators(
                 light.lift = 44.;
                 1.25
             }
-            Device::Freight if !state.freight.available(run.turn()) => 0.05,
             Device::Control if !device.offered(&run) => 0.22,
             _ => pulse,
         };

@@ -235,7 +235,7 @@ pub enum Kind {
 }
 
 /// What somebody can build after the stove.
-pub const BUILT: [Kind; 14] = [
+pub const BUILT: [Kind; 12] = [
     Kind::Workbench,
     Kind::Stool,
     Kind::Table,
@@ -247,9 +247,7 @@ pub const BUILT: [Kind; 14] = [
     Kind::Appliance(Land::Works),
     Kind::Appliance(Land::Woods),
     Kind::Appliance(Land::Waste),
-    Kind::Appliance(Land::City),
     Kind::Appliance(Land::Ice),
-    Kind::Appliance(Land::Institute),
 ];
 
 /// What stands in the other cars from the beginning. It is good for its room and for its pieces.
@@ -371,7 +369,7 @@ const fn old(look: Look, icon: Icon, name: &'static str, title: &'static str) ->
 }
 
 /// The brass strips between the windows can carry a machine as tall as
-/// a coat. Each pattern is brought back with a district's first field tool.
+/// a coat. Each pattern comes out of a gold case together with a field tool.
 fn appliance(land: Land) -> Make {
     let (name, title, about, price, marks): (_, _, _, _, &'static [Mark]) = match land {
         Land::Works => (
@@ -395,16 +393,6 @@ fn appliance(land: Land) -> Make {
             cost(2, 3),
             &[("Pull the red tab.", "Something is pulling the tab back.")],
         ),
-        Land::City => (
-            "launch coil",
-            "Launch coil",
-            "Leave through this door to ready your dash.",
-            cost(1, 3),
-            &[(
-                "The copper still shines.",
-                "It hums in time with your pulse.",
-            )],
-        ),
         Land::Ice => (
             "brine coils",
             "Brine coils",
@@ -415,16 +403,7 @@ fn appliance(land: Land) -> Make {
                 "There are tiny tracks in the frost.",
             )],
         ),
-        Land::Institute => (
-            "field charger",
-            "Field charger",
-            "Return here for one extra tool charge per stop.",
-            cost(2, 4),
-            &[(
-                "A light comes on when you approach.",
-                "The light waits until you turn away.",
-            )],
-        ),
+        Land::City | Land::Institute => unreachable!("{land:?} has no machine"),
     };
     hung(Make {
         cost: price,

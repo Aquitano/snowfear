@@ -1,6 +1,6 @@
 //! The plans from the field cases fit between train windows. The crew
-//! shares the machinery. Supplies and second charges are counted per seat,
-//! so moving a rack or rebuilding it cannot fill it a second time.
+//! shares the machinery. Spare flares are counted per seat, so moving a rack
+//! or rebuilding it cannot fill it a second time.
 
 use crate::{
     effects::Say,
@@ -19,15 +19,9 @@ use bevy::prelude::*;
 pub struct Stock {
     pressed: bool,
     flare: [bool; SEATS],
-    charged: [bool; SEATS],
 }
 
 impl Run {
-    pub fn charging_car(&self, who: usize) -> Option<usize> {
-        self.working_car(Land::Institute)
-            .filter(|_| !self.expedition.workshop.charged[who])
-    }
-
     /// A frozen or lifted machine does no work. Find the car by its
     /// actual pillar so moving one carries the effect along with it.
     pub fn working_car(&self, land: Land) -> Option<usize> {
@@ -70,13 +64,10 @@ pub fn service(
     if !run.is_docked() || run.ending.is_some() {
         return;
     }
-    let flares = run.working_car(Land::Waste);
-    let charger = run.working_car(Land::Institute);
-    if flares.is_none() && charger.is_none() {
+    let Some(rack) = run.working_car(Land::Waste) else {
         return;
-    }
+    };
     let mut supplied = false;
-    let mut charged = false;
     for seat in run.taken() {
         let Some((player, pos)) = players.iter().find(|(p, _)| p.who == seat) else {
             continue;
@@ -87,8 +78,7 @@ pub fn service(
         {
             continue;
         }
-        let here = Some(car_at(pos.tile.y));
-        if here == flares
+        if car_at(pos.tile.y) == rack
             && !run.expedition.workshop.flare[seat]
             && run.person(seat).is_some_and(|p| p.flares == 0)
         {
@@ -96,21 +86,10 @@ pub fn service(
             run.expedition.workshop.flare[seat] = true;
             supplied = true;
         }
-        if here == charger
-            && !run.expedition.workshop.charged[seat]
-            && run.expedition.field.recharge(seat)
-        {
-            run.expedition.workshop.charged[seat] = true;
-            charged = true;
-        }
     }
-    if supplied || charged {
+    if supplied {
         cues.write(by(Cue::Loaded));
-        say.write(Say::new(match (supplied, charged) {
-            (true, true) => "Spare flare taken. Tool recharged.",
-            (true, _) => "Spare flare taken.",
-            _ => "Field tool recharged.",
-        }));
+        say.write(Say::new("Spare flare taken."));
     }
 }
 

@@ -30,6 +30,7 @@ use super::{
     palette::*,
     raster::{Material, Model, Ramp, Texture, plain, textured},
 };
+use crate::expedition::kit::LANDS;
 
 const IRONWORK: Material = textured(IRON, Texture::Plates(12., 9.)).rusty(0.35);
 const EDGE: Material = plain(IRON).rusty(0.25).snowed(0.52);
@@ -117,8 +118,8 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         };
         models.push((Look::Outpost(land), small));
         models.push((Look::Activator(land), controls(land)));
-        models.push((Look::FieldTool(land), field_tool(land)));
     }
+    models.extend(LANDS.map(|land| (Look::FieldTool(land), field_tool(land))));
     // The cage and the bit move in the gap between the two trusses.
     models.push((Look::Rigging(Stop::Pit), works::headframe(true)));
     models.push((Look::Rigging(Stop::DrillCamp), ice::auger(true)));
@@ -979,12 +980,6 @@ fn field_tool(land: Land) -> Model {
             }
             stove
         }
-        Land::Institute => base
-            .cuboid([-3., -3., 5.], [3., 3., 17.], SLATE)
-            .cuboid([-2., -2., 17.], [2., 2., 24.], light)
-            .cuboid([-4., -4., 24.], [4., 4., 26.], EDGE)
-            .capsule([-7., 0., 8.], [-7., 0., 22.], 1.2, COPPER)
-            .capsule([7., 0., 8.], [7., 0., 22.], 1.2, COPPER),
         Land::Ice => {
             let mut trap = base.cylinder([0., 0., 4.], 2, 5., 5., CRYSTAL);
             for i in 0..6 {
@@ -998,13 +993,10 @@ fn field_tool(land: Land) -> Model {
             .cylinder([0., 0., 6.], 2, 3., 4., light)
             .capsule([0., 0., 3.], [6., 0., 7.], 1.5, EDGE)
             .capsule([0., 0., 3.], [-6., 0., 7.], 1.5, EDGE),
-        Land::City => Model::new()
-            .cuboid([-3., -3., 0.], [3., 3., 10.], COPPER)
-            .cuboid([-4., -4., 2.], [4., 4., 8.], light)
-            .cuboid([-2., -2., 10.], [2., 2., 12.], EDGE),
         Land::Works => base
             .cuboid([-4., -4., 5.], [4., 4., 10.], FRAME)
             .cylinder([-7., 0., 11.], 0, 3., 14., COPPER)
             .cylinder([6., 0., 11.], 0, 4., 2., light),
+        Land::City | Land::Institute => unreachable!("{land:?} has no tool"),
     }
 }

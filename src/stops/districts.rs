@@ -29,7 +29,7 @@ pub fn colour(land: Land) -> Vec3 {
 // + cover, : working surface, < > tram stops, ^ ~ $ sentry positions.
 // I lit sign or column, [ broken foot, ] a service cabinet.
 // | local signal mast, _ local cargo large enough to duck behind.
-// { and } support the freight office. ( cable pole, ; receiving post.
+// { and } hold up the sign over the road. ( cable pole, ; post by the platform.
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,

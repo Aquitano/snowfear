@@ -25,7 +25,7 @@ use crate::{
         Art, BANKS, BUS_HALF, Frozen, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT,
         TRAM_HALF, TREES, WallKind,
         institute::{Piece, Vat, floor as clean_floor, painted_pad},
-        monuments::Street,
+        monuments::{Street, freight},
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -2421,32 +2421,21 @@ pub fn spawn_stop(
                 ));
                 rich = Some((stand, RichKind::Salvage(stop)));
             }
-            b'(' => stand(Look::Freight(crate::art::monuments::freight::Part::Pole)),
-            b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
-            b';' => {
-                let post = put(Look::Freight(
-                    crate::art::monuments::freight::Part::Landing(false),
-                ));
-                commands.entity(post).insert((
-                    Soft,
-                    crate::expedition::freight::Landing,
-                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 0.)
-                        .lifted(47.)
-                        .halo(24., 0., 47.),
-                ));
+            b'(' => stand(Look::Freight(freight::Part::Pole)),
+            b'{' => stand(Look::Freight(freight::Part::Pier)),
+            b'}' => {
+                stand(Look::Freight(freight::Part::Pier));
+                hang_the_sign(commands, art, stop, run.hour, tile, offset);
             }
-            b'!' | b'?' | b'<' | b'>' | b'}' => {
+            b';' => stand(Look::Freight(freight::Part::Post)),
+            b'!' | b'?' | b'<' | b'>' => {
                 let land = stop.land();
                 let look = match symbol {
                     b'!' => Look::Activator(land),
                     b'?' => Look::Strongbox(stop, false),
-                    b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
                     _ => Look::TramStop(0),
                 };
                 let entity = put(look);
-                if symbol == b'}' {
-                    crate::expedition::freight::install(commands, art, stop, tile, offset);
-                }
                 let colour = if symbol == b'?' {
                     Vec3::new(1., 0.76, 0.25)
                 } else {
@@ -2790,6 +2779,57 @@ pub fn spawn_stop(
     }
     blocked.extend(fire);
     (blocked, cover)
+}
+
+/// The office with the name of the district, between two piers over the road, and the cable from
+/// there to the post by the platform. It only shows the way.
+fn hang_the_sign(
+    commands: &mut Commands,
+    art: &Art,
+    stop: Stop,
+    hour: f32,
+    pier: Vec2,
+    offset: f32,
+) {
+    let post = districts::point(stop, b';').expect("the cable needs a post by the platform");
+    let shifted = |tile: Vec2, height: f32| Pos::at(tile + Vec2::Y * offset, height);
+    let centre = pier - 2.0 * Vec2::X;
+    let office = Look::Freight(freight::Part::Office(stop));
+    commands.spawn((
+        AtStop,
+        Landmark,
+        Hides(art.bounds(office)),
+        shifted(centre, 0.0),
+        Layer::NearSide,
+        Nudge(3.2),
+        art.sprite(office),
+    ));
+    commands.spawn((
+        AtStop,
+        Soft,
+        Visibility::default(),
+        shifted(centre + Vec2::Y, 62.0),
+        Glow::new(
+            districts::colour(stop.land()),
+            150.0,
+            1.25 + 0.42 * (1.0 - daylight(hour)),
+        )
+        .halo(29.0, 0.22, 0.0),
+    ));
+    for x in 0..(pier.x - post.x) as i32 {
+        let cable = Look::Freight(freight::Part::Track(x % 4 == 2));
+        // The cable is thin but spans the traveller's entire silhouette
+        // near the second step. Fade only the spans across the crew.
+        commands.spawn((
+            AtStop,
+            Landmark,
+            Hides(art.bounds(cable).inflate(5.0)),
+            shifted(post + Vec2::new(x as f32 + 0.5, -1.0), 91.0),
+            Layer::NearSide,
+            Nudge(6.0),
+            art.sprite(cable),
+        ));
+    }
 }
 
 /// They stand in rows and look at the tower, the row in front of the far hut first. Returns their tiles.
@@ -3158,7 +3198,7 @@ mod tests {
                     "{stop:?}"
                 );
             }
-            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$}".contains(s)) {
+            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$".contains(s)) {
                 let beside = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
                 assert!(
                     beside.iter().any(|&side| reached.contains(&(at + side))),

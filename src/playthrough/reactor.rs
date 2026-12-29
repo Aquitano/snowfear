@@ -131,27 +131,6 @@ fn a_rushing_player_opens_the_three_wide_door_and_can_bar_it_behind_them() {
 }
 
 #[test]
-fn the_beacon_waits_until_the_gate_is_open_again() {
-    let mut game = plant();
-    game.clear_the_deck();
-    game.run().kit.unlock(Land::Institute, 0);
-    game.work_in_there(Works::Wheel, Vec2::X * 1.2, 0.12);
-    game.work_in_there(Works::Door(Door::Gate), Vec2::Y * 2., 1.8);
-    let gate = game.part(Works::Door(Door::Gate));
-    let outside = game.place();
-    game.tap(KeyCode::KeyC);
-    let inside = gate - Vec2::Y * 1.5;
-    game.put(inside, 0., false);
-    game.click(gate);
-    assert!(shut(&mut game, Door::Gate));
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.place(), inside);
-    game.click(gate);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.place(), outside);
-}
-
-#[test]
 fn coolant_is_optional_and_controls_the_west_exit_and_radiation() {
     let mut game = plant();
     game.work_in_there(Works::Pump(0), Vec2::X, 1.);
@@ -336,9 +315,7 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
         );
     }
     assert!(game.place().distance(game.part(Works::Core)) < 2.);
-    game.run().kit.unlock(Land::Institute, 0);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+    game.run().kit.unlock(Land::Woods, 0);
     // The test jump skips the patrol but retains the extraction and the fight.
     game.wait(5.);
     assert_eq!(game.awake(), 0);
@@ -352,7 +329,7 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     game.tap(KeyCode::KeyJ);
     assert!(game.place().distance(cradle) < 0.3);
     game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+    assert!(game.run().expedition.field.ready(0));
 }
 
 #[test]
