@@ -64,17 +64,20 @@ impl Moment {
 /// What a round ends with. Whoever has stopped it themselves reads only the page.
 fn last_word(ending: Ending, is_crew: bool) -> Option<(&'static str, Color)> {
     Some(match ending {
-        Ending::TookTheCore => ("VICTORY", ACCENT),
         Ending::Frozen | Ending::Killed if is_crew => ("ALL DEAD", DEAD),
         Ending::Frozen | Ending::Killed => ("YOU DIED", DEAD),
         Ending::CarriedOff | Ending::LeftBehind if is_crew => ("ALL LOST", DEAD),
         Ending::CarriedOff | Ending::LeftBehind => ("YOU ARE LOST", DEAD),
-        Ending::Retired | Ending::GaveUp => return None,
+        // The town says it, see `return_trip`.
+        Ending::TookTheCore | Ending::Retired | Ending::GaveUp => return None,
     })
 }
 
 /// Seconds of the last screen until its page comes. This is the same on every computer.
 pub fn page_waits(run: &Run) -> f32 {
+    if run.ending == Some(Ending::TookTheCore) {
+        return super::return_trip::FILM;
+    }
     let word = run.ending.and_then(|ending| last_word(ending, false));
     word.map_or(0.0, |_| LASTS - SEES_THE_END)
 }
@@ -89,6 +92,9 @@ pub fn play_moment(
     match run.ending {
         Some(ending) if !moment.has_ended => {
             moment.has_ended = true;
+            if ending == Ending::TookTheCore {
+                cues.write(By(Cue::Built, 0.75));
+            }
             let word = last_word(ending, run.players() > 1);
             moment.words = word.map(|(title, color)| Words {
                 title: title.into(),
@@ -107,12 +113,7 @@ pub fn play_moment(
         return;
     };
     if words.age == 0.0 {
-        let sounds: &[(Cue, f32)] = if run.ending == Some(Ending::TookTheCore) {
-            &[(Cue::Boom, 0.6), (Cue::Built, 0.75), (Cue::Whistle, 1.0)]
-        } else {
-            &[(Cue::PowerDies, 0.6)]
-        };
-        cues.write_batch(sounds.iter().map(|(cue, pitch)| By(*cue, *pitch)));
+        cues.write(By(Cue::PowerDies, 0.6));
     }
     words.age += time.delta_secs();
     moment.words.take_if(|words| words.age >= LASTS);

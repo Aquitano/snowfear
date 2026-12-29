@@ -488,7 +488,11 @@ fn homecoming(game: &mut Game, name: &str, stride: usize) {
     game.wait_until(5., |game| game.screen() == Screen::Over);
     let reward = game.0.world().resource::<crate::Party>().reward;
     assert_eq!(reward.is_some(), name == "marks");
-    let frames = if name == "marks" { 32 } else { 195 };
+    if name == "marks" {
+        advance(game, 30);
+        tap(game, KeyCode::Escape);
+    }
+    let frames = if name == "marks" { 32 } else { 240 };
     for i in 0..frames {
         if i % stride == 0 {
             take_picture(&mut game.0, format!("{name}-{i:03}"));
