@@ -5,7 +5,7 @@ use super::*;
 
 const COAL: Material = plain(DARK_WOOD).grimy(0.7);
 const PALE_RAIL: Material = plain(PALE).snowed(0.8);
-const NEON: Material = textured(FLARE, Texture::Glowing);
+const SIGNAL: Material = textured(FLARE, Texture::Glowing);
 const FROST: Material = textured(AZURE, Texture::Glowing);
 const ARC: Material = textured(VIOLET, Texture::Glowing);
 const RUSTED: Material = textured(RUST, Texture::Plates(17., 11.)).rusty(0.67);
@@ -22,14 +22,17 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         (Institute, conductor()),
     ] {
         models.push((Look::Wayside(land), landmark));
-        for n in 0..if land == Ice { 1 } else { 8 } {
+        let frames = match land {
+            City | Institute => 0,
+            Ice => 1,
+            _ => 8,
+        };
+        for n in 0..frames {
             let picture = match land {
                 Works => pour(n),
                 Woods => caribou(n),
                 Waste => blades(n),
-                City => neon_fox(n),
-                Ice => scope(),
-                Institute => discharge(n),
+                _ => scope(),
             };
             models.push((Look::Alongside(land, n), picture));
         }
@@ -244,7 +247,7 @@ fn windmill() -> Model {
         .cuboid([-13., -15., 90.], [14., 15., 95.], PAINT)
         .cylinder([-12., 0., 105.], 0, 10., 35., slats)
         .cylinder([16., 0., 105.], 0, 11., 7., FRAME)
-        .cylinder([-8., 0., 114.], 2, 2., 5., NEON)
+        .cylinder([-8., 0., 114.], 2, 2., 5., SIGNAL)
         .capsule([-7., 0., 105.], [-45., 0., 105.], 1.7, IRONWORK)
         .cuboid([-47., -1., 93.], [-30., 1., 116.], PAINT)
         .cuboid([-42., -1.6, 94.], [-39., 1.6, 115.], PALE_RAIL);
@@ -300,8 +303,8 @@ fn blades(n: u8) -> Model {
     m
 }
 
-// The night diner. A fox runs on a frame of incandescent bulbs over a row
-// of counter seats. Its tail, ears and four feet are on separate circuits.
+// The night diner. Every third bulb around the sign over the counter seats
+// still burns.
 fn diner() -> Model {
     let teal = textured(TEAL, Texture::Plates(12., 8.)).rusty(0.1);
     let dark = textured(HULL, Texture::Folds(2.)).grimy(0.7);
@@ -310,12 +313,10 @@ fn diner() -> Model {
         .cuboid([-29., -55., 8.], [20., 56., 42.], teal)
         .cuboid([20., -50., 22.], [21., 24., 38.], LIGHT)
         .cuboid([20., 30., 8.], [22., 48., 40.], RUSTED)
-        .cuboid([22., 32., 21.], [23., 46., 37.], FROST)
+        .cuboid([22., 32., 21.], [23., 46., 37.], LIGHT)
         .cuboid([20., -55., 17.], [27., 53., 20.], PAINT)
         .cuboid([-24., 56., 20.], [17., 57., 38.], LIGHT)
         .cuboid([-35., -61., 41.], [32., 61., 47.], PAINT)
-        .cuboid([32., -59., 43.], [33., 60., 45.], NEON)
-        .cuboid([-33., 60., 43.], [33., 61., 45.], NEON)
         .cuboid([-33., -60., 47.], [32., 61., 50.], PALE_RAIL)
         .cuboid([-8., -52., 61.], [5., 53., 115.], IRONWORK)
         .cuboid([5., -49., 64.], [6., 50., 112.], dark)
@@ -338,9 +339,9 @@ fn diner() -> Model {
                 1.4,
                 1.6,
                 if (i + (side > 0.) as usize).is_multiple_of(3) {
-                    NEON
+                    LIGHT
                 } else {
-                    FROST
+                    COAL
                 },
             );
         }
@@ -353,36 +354,6 @@ fn diner() -> Model {
             .cylinder([30., y + 5., 12.], 2, 4., 2., PAINT);
     }
     m
-}
-
-fn neon_fox(n: u8) -> Model {
-    let frame = TAU * n as f32 / 8.;
-    let bounce = 3. * frame.sin();
-    let mut m = Model::new();
-    let mut line = |from: [f32; 2], to: [f32; 2], r: f32, paint| {
-        let p = |[y, z]: [f32; 2]| [0., y, z + bounce];
-        m = std::mem::take(&mut m).capsule(p(from), p(to), r, paint);
-    };
-    line([-14., 1.], [9., 3.], 5., NEON);
-    line([-11., 3.], [-20., 8.], 5., NEON);
-    line([-18., 7.], [-23., 14.], 2., NEON);
-    line([-21., 7.], [-26., 5.], 3.7, LIGHT);
-    line([-26., 5.], [-30., 6.], 1.7, FROST);
-    line([8., 3.], [20., 5.], 4., NEON);
-    let wave = (frame - 0.8).cos() * 6.;
-    line([20., 5.], [29., 7. + wave], 4., NEON);
-    line([29., 7. + wave], [38., 10. + wave], 2.7, LIGHT);
-    for i in 0..4 {
-        let end = if i < 2 { -1. } else { 1. };
-        let t = frame + (i % 2) as f32 * 2.6 + end;
-        let hip = [end * 10., 2.];
-        let foot = [end * 12. + 12. * t.sin(), -12. + t.cos() * 3.];
-        let knee = [hip[0] + end * 3. + t.sin() * 6., -5.];
-        let colour = if i % 2 == 0 { LIGHT } else { NEON };
-        line(hip, knee, 2.4, NEON);
-        line(knee, foot, 1.8, colour);
-    }
-    m.cylinder([2., -20., 8. + bounce], 0, 1.5, 4., COAL)
 }
 
 // Submarine stuck in the pack. The conning tower has sheared ice against
@@ -400,7 +371,7 @@ fn submarine() -> Model {
         .cylinder([0., -19., 66.], 2, 16., 4., PALE_RAIL)
         .cuboid([-12., -16., 70.], [12., 22., 73.], IRONWORK)
         .cylinder([-5., 13., 73.], 2, 2., 35., IRONWORK)
-        .cylinder([-5., 13., 107.], 2, 2.4, 5., NEON)
+        .cylinder([-5., 13., 107.], 2, 2.4, 5., SIGNAL)
         .cylinder([0., -10., 72.], 2, 6., 11., IRONWORK)
         .cuboid([-13., -23., 52.], [15., 24., 56.], PAINT)
         .cuboid([-37., -88., 2.], [37., -75., 7.], paint)
@@ -489,25 +460,6 @@ fn conductor() -> Model {
                 if i == 0 { FROST } else { ARC },
             );
         }
-    }
-    m
-}
-
-fn discharge(n: u8) -> Model {
-    let mut m = Model::new();
-    let mut last = [0., -28., 0.];
-    for i in 1..=9 {
-        let mut p = [0., -28. + i as f32 * 56. / 9., 0.];
-        if i < 9 {
-            let [x, z] = circle((i * 5 + n as usize * 3) % 11, 11);
-            p[0] = x * 3.;
-            p[2] = z * 6.;
-        }
-        m = m.capsule(last, p, 1.4, if i % 3 == 0 { FROST } else { ARC });
-        if i == 3 || i == 6 {
-            m = m.capsule(p, [p[0] + 4., p[1] + 6., p[2] + 9.], 0.7, FROST);
-        }
-        last = p;
     }
     m
 }

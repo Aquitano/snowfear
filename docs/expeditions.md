@@ -20,7 +20,7 @@ Press **V** to look through your character’s eyes. If the browser asks for a c
 
 ### Along the line
 
-Watch the far side of the track as the country changes. When the steel runs, you are in the Works. In the woods, caribou run beside the train past a warden’s lookout. A striped wind pump turns over a shed in the Waste. A fox runs in neon over the city’s last diner. Look for an old periscope in the ice, and for a ladder of sparks between the Institute’s high voltage towers.
+Watch the far side of the track as the country changes. When the steel runs, you are in the Works. In the woods, caribou run beside the train past a warden’s lookout. A striped wind pump turns over a shed in the Waste. The city’s last diner still has a few bulbs burning around its sign. Look for an old periscope in the ice, and for the Institute’s high voltage towers.
 
 ## What to look for
 
