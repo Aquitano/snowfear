@@ -847,7 +847,7 @@ fn a_gust_opens_the_guard_of_the_stargazer() {
     boss(&mut game, &|_| {});
     game.wait(0.1);
     assert_eq!(hit(&mut game), 1.5, "the gust opens its guard");
-    game.wait_until(7.0, |game| says(game, "The observatory wind falls"));
+    game.wait_until(7.0, |game| says(game, "The wind falls"));
     // Until it has recovered.
     game.wait_until(3.0, |game| hit(game) == 1.0);
 

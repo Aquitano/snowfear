@@ -19,10 +19,12 @@ mod skyline;
 mod vault;
 
 #[cfg(test)]
+pub use custodian::is_open;
+#[cfg(test)]
 pub use custodian::rams;
 pub use custodian::{
     hall::{HotRod, show_beam},
-    hangs, is_open, melts, rig,
+    hangs, melts, rig,
 };
 pub(crate) use foundry::free_way;
 pub use vault::{Tank, crack_tank, tank};

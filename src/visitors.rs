@@ -284,12 +284,7 @@ pub fn come(
         Near::AtTheWindows | Near::Inside => {
             let is_first = next == Near::AtTheWindows;
             if is_first {
-                let way_out = match is_dead_on_the_line {
-                    true => "They keep coming until the train rolls.",
-                    false if run.is_shut_in() => "They do not stop, and there is no way back.",
-                    false => "They do not stop. The lever drives off at once.",
-                };
-                banner.warn("Hands at the windows", way_out);
+                banner.warn("Hands at the windows", "");
             }
             // Those who stood and watched, and whoever is still around, go for the door. Whoever still
             // watches or lives at the stop takes no place from the others.

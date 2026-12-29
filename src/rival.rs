@@ -487,7 +487,7 @@ pub fn follow(
                 spawn_rival(&mut commands, &art, &mut run);
                 cues.write(by(Cue::Horn));
                 radio.write(Radio::Comes);
-                banner.warn("It is beside you", "They will jump over. You can too.");
+                banner.warn("It is beside you", "");
                 effects.jolt(5.0);
             }
         }
@@ -546,12 +546,7 @@ pub fn follow(
                         0.0
                     };
                     if left > WARNS_AT && now <= WARNS_AT {
-                        let hurry = if are_all_aboard {
-                            "15 seconds. The last chance to jump over."
-                        } else {
-                            "15 seconds. Get back aboard."
-                        };
-                        banner.warn("The tracks split", hurry);
+                        banner.warn("The tracks split", "15 seconds.");
                         cues.write(by(Cue::Horn));
                     }
                     if now > 0.0 {

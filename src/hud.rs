@@ -1508,15 +1508,15 @@ pub fn write_readouts(
     motion: Res<Motion>,
     message: Res<Message>,
     banner: Res<Banner>,
-    mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
+    mut readouts: Query<(&Readout, &mut Text, &mut TextColor, &mut Node)>,
 ) {
-    for (readout, mut text, mut color) in &mut readouts {
+    for (readout, mut text, mut color, mut node) in &mut readouts {
         let line = match *readout {
             Readout::Now => now(&run, &motion, own.tile),
             Readout::Fire if run.is_burning() => format!("{:.0} s", run.fire_lasts().ceil()),
             Readout::Fire => "out".into(),
             Readout::Boiler => match run.fire.pressure {
-                ABOUT_TO_BURST.. => "Open the valve!",
+                ABOUT_TO_BURST.. => "It will burst",
                 _ => "Too hot",
             }
             .into(),
@@ -1586,6 +1586,7 @@ pub fn write_readouts(
                 let shown = banner.of(own.player.who).filter(|it| it.gun.is_none());
                 let Some(notice) = shown else { continue };
                 if *readout == Readout::BannerLine {
+                    show(&mut node, !notice.line.is_empty());
                     notice.line.clone()
                 } else {
                     let wanted = if notice.is_bad { REFUSED } else { ACCENT };

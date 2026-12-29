@@ -227,42 +227,24 @@ impl Stop {
             Stop::Yard => ("Breaker's yard", "Dead trucks. They come apart in pieces."),
             Stop::Timber => ("Timber camp", "Trees, a hut, and not much else."),
             Stop::Signals => ("Signal box", "In a cutting without sun. The lamps are out."),
-            Stop::Lake => ("Frozen lake", "A ship in the ice. Go light."),
-            Stop::Express => ("Dead express", "All seats are taken. Be quiet."),
+            Stop::Lake => ("Frozen lake", "A ship in the ice."),
+            Stop::Express => ("Dead express", "All seats are taken."),
             Stop::Village => (
                 "Pitchwood",
-                "Start the log winch. Get clear before they come.",
+                "A log winch by the rails, and trees on every side.",
             ),
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
-            Stop::Pit => (
-                "Pit 4",
-                "Set the points for coal or an ice drill. Steam wakes the miners.",
-            ),
+            Stop::Pit => ("Pit 4", "A coal mine. The miners still stand at the face."),
             Stop::Station => (
                 "Nuclear facility",
                 "A buried reactor. The snow on its roof has melted.",
             ),
-            Stop::Foundry => (
-                "Foundry line",
-                "A line through the casting yard. Keep quiet to open the armoury.",
-            ),
-            Stop::Sawmill => (
-                "Sawmill line",
-                "Trees close around a cutting floor. Cover makes the attacker hesitate.",
-            ),
-            Stop::Observatory => (
-                "Observatory line",
-                "Instruments watch the open waste. Huts shelter you from each gust.",
-            ),
-            Stop::Breakwater => (
-                "Breakwater line",
-                "Barges lie frozen beyond the shore. Lead the brute onto thin ice.",
-            ),
-            Stop::Flooded => (
-                "Flooded station",
-                "A station under black water. Reroute the pumps before it rises.",
-            ),
+            Stop::Foundry => ("Foundry line", "A line through the casting yard."),
+            Stop::Sawmill => ("Sawmill line", "Trees close around a cutting floor."),
+            Stop::Observatory => ("Observatory line", "Instruments watch the open waste."),
+            Stop::Breakwater => ("Breakwater line", "Barges lie frozen beyond the shore."),
+            Stop::Flooded => ("Flooded station", "A station under black water."),
             Stop::Boulevard => (
                 "Boulevard",
                 "Shops without lights. The doors in front are loud.",

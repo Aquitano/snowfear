@@ -586,7 +586,9 @@ pub fn cut(
     };
     let Some((to, left)) = approach else { return };
     if !breaks_through {
-        say.write(Say::new("The train goes around the ice."));
+        say.write(Say::new(
+            "Too slow for the drill. The train goes around the ice.",
+        ));
         return;
     }
     run.journey = Journey::Leg {
