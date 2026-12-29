@@ -104,7 +104,7 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
         Stop::DrillCamp => Some([0., 0., 21.]),
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),
-        Stop::Glasshouse => Some([-18., 39., 51.]),
+        Stop::Glasshouse => Some([-18., 39., 63.]),
         Stop::ColdStore => Some([9., 46., 37.]),
         Stop::Yard => Some([0., 43., 58.]),
         _ => None,
@@ -216,7 +216,7 @@ fn sockets(stop: Stop, index: usize) -> Option<([f32; 3], Vec3)> {
             ([-25., 6., 168.], RED),
         ],
         Stop::Glasshouse => [
-            ([20., 38., 32.], HONEY),
+            ([20., 42., 16.], HONEY),
             ([-10., 26., 136.], JADE),
             ([38., 0., 23.], JADE),
         ],
@@ -628,7 +628,7 @@ fn air(
             );
             (
                 match stop {
-                    Stop::Glasshouse => [-13., 16., 113.],
+                    Stop::Glasshouse => [38., 17., 104.],
                     Stop::Timber => [-30., -20., 147.],
                     Stop::Lake => return 0.24,
                     _ => [26., 0., 128.],
