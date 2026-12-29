@@ -297,6 +297,7 @@ pub enum Look {
     Bollard(Land, bool),
     TramStop(u8),
     Handcar,
+    SeedWindow(bool),
     Airdrop,
     Strongbox(Stop, bool),
     Plant(reactor::Unit),

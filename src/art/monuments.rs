@@ -125,9 +125,16 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for wet in [false, true] {
         models.push((Look::MineCage(wet), works::cage(wet)));
     }
+    // The repaired spoke is unique, so the mill needs a full turn.
+    for frame in 0..32 {
+        models.push((
+            Look::Rotor(Stop::Timber, frame),
+            works::flywheel(Stop::Timber, frame),
+        ));
+    }
     for frame in 0..8 {
         models.push((Look::Rotor(Stop::DrillCamp, frame), ice::screw(frame)));
-        for stop in [Stop::ColdStore, Stop::Yard, Stop::Timber, Stop::Express] {
+        for stop in [Stop::ColdStore, Stop::Yard, Stop::Express] {
             let rotating = if stop == Stop::Express {
                 air_mail::propeller(frame)
             } else {
@@ -152,7 +159,12 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for frame in 0..8 {
         models.push((Look::TramStop(frame), tram_stop(frame)));
     }
-    models.extend([(Look::Handcar, handcar()), (Look::Airdrop, airdrop())]);
+    models.extend([
+        (Look::Handcar, handcar()),
+        (Look::SeedWindow(false), grove::seed_window(false)),
+        (Look::SeedWindow(true), grove::seed_window(true)),
+        (Look::Airdrop, airdrop()),
+    ]);
 }
 
 fn circle(n: usize, of: usize) -> [f32; 2] {

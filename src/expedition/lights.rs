@@ -67,12 +67,15 @@ impl Drive {
             }
             return Look::MineCage(on);
         }
+        if self.stop == Stop::Glasshouse {
+            return Look::SeedWindow(on);
+        }
         let speed = match self.stop {
             Stop::DrillCamp if on => {
                 *height = (*height - dt * 17.).max(7.);
                 if *height > 7. { 18. } else { 6. }
             }
-            Stop::Timber if on => 11.,
+            Stop::Timber if on => 5.5,
             Stop::Yard if !on => 19.,
             Stop::ColdStore if !on => 13.,
             Stop::Express => {
@@ -84,7 +87,8 @@ impl Drive {
             }
             _ => 0.,
         };
-        self.phase = (self.phase + speed * dt) % 8.;
+        let frames = if self.stop == Stop::Timber { 32. } else { 8. };
+        self.phase = (self.phase + speed * dt) % frames;
         Look::Rotor(self.stop, self.phase as u8)
     }
 }
@@ -100,6 +104,7 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
         Stop::DrillCamp => Some([0., 0., 21.]),
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),
+        Stop::Glasshouse => Some([-18., 39., 51.]),
         Stop::ColdStore => Some([9., 46., 37.]),
         Stop::Yard => Some([0., 43., 58.]),
         _ => None,
@@ -117,10 +122,10 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
                 art.sprite(frame),
             ));
         }
-        let look = if stop == Stop::Pit {
-            Look::MineCage(false)
-        } else {
-            Look::Rotor(stop, 0)
+        let look = match stop {
+            Stop::Pit => Look::MineCage(false),
+            Stop::Glasshouse => Look::SeedWindow(false),
+            _ => Look::Rotor(stop, 0),
         };
         commands.spawn((
             AtStop,
