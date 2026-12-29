@@ -3131,8 +3131,6 @@ fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
 /// back before the cold bites, and on before anybody climbs in.
 struct Bot {
     game: Game,
-    /// For measuring retries, wait for a lesson and choose from the actual hand.
-    takes_cards: bool,
     /// Never leaves the first stop, and fights for it.
     stays: bool,
     /// Has been outside so many times at this stop.
@@ -3184,7 +3182,6 @@ impl Bot {
     fn sitting_at(game: Game, stays: bool) -> Self {
         Self {
             game,
-            takes_cards: false,
             stays,
             trips_out: 0,
             was_aboard: true,
@@ -3334,16 +3331,6 @@ impl Bot {
             run.scrap -= 1;
             run.me.rounds += 6;
         }
-    }
-
-    /// The page with the cards stops the world, wherever the bot is.
-    fn learn(&mut self) {
-        let mut run = self.game.run();
-        if run.me.lessons > 0 {
-            run.me.lessons -= 1;
-            run.me.perks.push(crate::learn::Perk::Skin);
-        }
-        *self.game.0.world_mut().resource_mut::<Menu>() = Menu::default();
     }
 
     /// Goes to something in the train and holds the left button on it.
@@ -3556,12 +3543,9 @@ impl Bot {
     fn think(&mut self) {
         self.let_go();
         self.since += THINKS;
-        if self.takes_cards && self.game.open_page() == Some(MenuKind::Learn) {
+        if self.game.open_page() == Some(MenuKind::Learn) {
             self.pick_skill();
             return;
-        }
-        if !self.takes_cards {
-            self.learn();
         }
         self.heap = None;
         let is_down = self.game.run().me.fallen.is_some();
