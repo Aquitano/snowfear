@@ -172,6 +172,26 @@ fn circle(n: usize, of: usize) -> [f32; 2] {
     [c, s]
 }
 
+/// A coat and a pack have to clear the jambs. The player stands just over
+/// 40 units tall, so leave 50 between the sill and the lintel.
+fn service_door(mut m: Model, x: f32, y: f32, finish: Material) -> Model {
+    let pane = textured(HULL, Texture::Pane(4));
+    m = m
+        .cuboid([x - 17., y - 4., 0.], [x + 17., y + 2., 57.], IRONWORK)
+        .cuboid([x - 14., y + 2., 3.], [x + 14., y + 3., 53.], finish)
+        .cuboid([x - 16., y + 3., 0.], [x + 16., y + 6., 3.], EDGE)
+        .cuboid([x - 11., y + 3., 29.], [x + 11., y + 4., 49.], pane)
+        .cuboid([x - 1., y + 4., 29.], [x + 1., y + 5., 49.], EDGE)
+        .cuboid([x - 11., y + 4., 38.], [x + 11., y + 5., 40.], EDGE)
+        .cuboid([x + 8., y + 3., 21.], [x + 11., y + 5., 27.], COPPER)
+        .capsule([x + 4., y + 6., 24.], [x + 10., y + 6., 24.], 1.3, COPPER);
+    for z in [8., 45.] {
+        m = m.cuboid([x - 16., y + 3., z], [x - 10., y + 4., z + 3.], IRONWORK);
+    }
+    m.cuboid([x - 18., y - 3., 56.], [x + 18., y + 8., 59.], SLATE)
+        .cuboid([x - 18., y - 3., 59.], [x + 18., y + 8., 61.], plain(SNOW))
+}
+
 fn kiln() -> Model {
     let refractory = textured(BRICK, Texture::Bricks).grimy(0.7);
     let mut m = Model::new()

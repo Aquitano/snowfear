@@ -206,15 +206,16 @@ pub(super) fn forecourt(stop: Stop, p: Vec2, grit: f32, snow: f32) -> Option<u32
                 ground(STONE, 2.3 + 0.22 * snow)
             }
         }
-        Timber if (x + 38.).abs() < 28. || edge < 75. => {
-            let river = (x + 38.).abs();
-            if river < 22. && (v > 48. || y < 0.) {
+        // The millrace continues under the paddles on the east side.
+        Timber if (x - 36.).abs() < 16. || edge < 75. => {
+            let river = (x - 36.).abs();
+            if river < 10. {
                 ice(if seam(x * 0.4 + y, 12.) && !faded {
                     0.65
                 } else {
                     -0.5
                 })
-            } else if stripe(river, 24.) {
+            } else if stripe(river, 12.) {
                 rim(BRASS)
             } else if u < 61. || v < 41. {
                 wood(x)

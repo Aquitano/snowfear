@@ -222,7 +222,7 @@ fn sockets(stop: Stop, index: usize) -> Option<([f32; 3], Vec3)> {
         ],
         Stop::Timber => [
             ([20., 14., 55.], HONEY),
-            ([-6., 38., 54.], JADE),
+            ([7., 43., 20.], HONEY),
             ([-8., 1., 90.], HONEY),
         ],
         Stop::Lake => [
