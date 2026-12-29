@@ -624,13 +624,16 @@ fn maps(game: &mut Game) {
         if i == 0 {
             take_picture(&mut game.0, "close".into());
             game.frame();
-            tap(game, KeyF);
         }
         let map = crate::stops::bounds(stop);
         game.put(map.as_rect().center(), 0., false);
         advance(game, 24);
+        // So much of the map takes long to draw, so it is only wide for the picture.
+        tap(game, KeyF);
+        advance(game, 2);
         take_picture(&mut game.0, format!("map-{:02}-{stop:?}", i + 1));
         game.frame();
+        tap(game, KeyF);
     }
 }
 
