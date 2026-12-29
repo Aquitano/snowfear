@@ -279,7 +279,7 @@ fn leads(fork: &Fork, leaves: bool) -> String {
     }
 }
 
-/// What people say about a stop, and what to look out for there.
+/// What people say about a stop.
 fn about(run: &Run, fork: &Fork) -> String {
     if fork.pencil {
         // Its land has shown the crew its rule already.
@@ -288,10 +288,9 @@ fn about(run: &Run, fork: &Fork) -> String {
         return format!("{} {clue}", fork.stop.about());
     }
     let fears = run.guardian_fears().filter(|_| fork.stop == Stop::Station);
-    match (fork.stop.rule(), fears) {
-        (Some(rule), _) => format!("{} {}", fork.hint(), rule.objective()),
-        (_, Some(fears)) => format!("{} {fears}", fork.hint()),
-        _ => fork.hint().to_owned(),
+    match fears {
+        Some(fears) => format!("{} {fears}", fork.hint()),
+        None => fork.hint().to_owned(),
     }
 }
 

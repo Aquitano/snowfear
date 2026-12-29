@@ -250,11 +250,7 @@ pub fn come(
     match next {
         Near::Nowhere => {}
         Near::Calling => {
-            say.write(Say::new(if run.is_burning() {
-                "Something calls, far out. The fire holds it off."
-            } else {
-                "Something calls, far out. There is no fire to hold it off."
-            }));
+            say.write(Say::new("Something calls, far out."));
             for aside in [-9.0, 7.0] {
                 cues.write(Cue::Roars.at(door + Vec2::new(13.0, aside)));
             }
@@ -288,12 +284,7 @@ pub fn come(
         Near::AtTheWindows | Near::Inside => {
             let is_first = next == Near::AtTheWindows;
             if is_first {
-                let way_out = match is_dead_on_the_line {
-                    true => "They keep coming until the train rolls.",
-                    false if run.is_shut_in() => "They do not stop, and there is no way back.",
-                    false => "They do not stop. The lever drives off at once.",
-                };
-                banner.warn("Hands at the windows", way_out);
+                banner.warn("Hands at the windows", "");
             }
             // Those who stood and watched, and whoever is still around, go for the door. Whoever still
             // watches or lives at the stop takes no place from the others.

@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     art::{Art, Look, creatures::Act},
-    effects::{Effects, Say, flash, ring, spray},
+    effects::{Effects, flash, ring, spray},
     flare::BurningFlare,
     ground::Ground,
     iso::{Layer, Nudge, Pos, by_place},
@@ -135,7 +135,6 @@ pub(super) fn fight(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
-    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     players: Query<(&Player, &Pos), Without<Stranger>>,
     flares: Query<(Entity, &Pos), (With<BurningFlare>, Without<Stranger>)>,
@@ -364,10 +363,6 @@ pub(super) fn fight(
                 };
                 if eaten || is_rammed {
                     hunt.more = 0;
-                    say.write(Say::new(match eaten {
-                        true => "It bit the flare. It is choking.",
-                        false => "It hit the rock. It is dazed.",
-                    }));
                     effects.jolt(6.0);
                     let light = Vec3::new(0.6, 0.85, 1.0);
                     flash(&mut commands, *at, light, 120.0, 2.4, 0.3);

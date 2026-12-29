@@ -1,6 +1,6 @@
-//! A freight road has a rail over its centreline, a receiving post on the
-//! platform side and two piers carrying the office at the far end. Everything
-//! above the opening starts at 54 pixels, clear of the tallest player poses.
+//! The old freight line marks the road to the district. A cable runs from a
+//! post by the platform to two piers that carry the office. Everything above
+//! the opening starts at 54 pixels, clear of the tallest player poses.
 
 use super::*;
 
@@ -8,26 +8,18 @@ use super::*;
 pub enum Part {
     Pole,
     Pier,
-    Desk,
     Office(Stop),
     Track(bool),
-    Cargo(Land),
-    Landing(bool),
+    Post,
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     let mut add = |part, model| models.push((Look::Freight(part), model));
     add(Part::Pole, pole());
-    add(Part::Pier, pier(false));
-    add(Part::Desk, pier(true));
+    add(Part::Pier, pier());
+    add(Part::Post, post());
     for collar in [true, false] {
         add(Part::Track(collar), track(collar));
-    }
-    for lit in [false, true] {
-        add(Part::Landing(lit), landing(lit));
-    }
-    for land in Land::ALL {
-        add(Part::Cargo(land), cargo(land));
     }
     for stop in Stop::ALL {
         if let Some(sign) = legend(stop) {
@@ -70,7 +62,7 @@ fn legend(stop: Stop) -> Option<&'static str> {
     })
 }
 
-fn pier(load: bool) -> Model {
+fn pier() -> Model {
     let mut m = Model::new()
         .cuboid([-8., -8., 0.], [8., 8., 7.], SANDSTONE)
         .cuboid([-6., -6., 6.], [6., 5., 56.], ENAMEL)
@@ -79,29 +71,10 @@ fn pier(load: bool) -> Model {
     for side in [-6., 4.] {
         m = m.cuboid([side, 4., 7.], [side + 2., 6., 48.], EDGE);
     }
-    if load {
-        // The small brass box and red handle are the part you hold.
-        m = m
-            .cuboid([-9., -3., 6.], [9., 8., 24.], FRAME)
-            .cuboid([-8., -3., 21.], [8., 9., 30.], IRONWORK)
-            .cuboid([-6., 9., 23.], [4., 10., 28.], BLACK)
-            .cuboid([-5., 10., 24.], [2., 11., 27.], GLASS_LIGHT)
-            .cuboid([-8., 1., 30.], [8., 10., 32.], CAP)
-            .cuboid([-5., 8., 7.], [5., 10., 17.], ENAMEL)
-            .cylinder([7., 3., 15.], 0, 3.8, 3., BLACK)
-            .capsule([10., 4., 14.], [10., 10., 24.], 1.15, COPPER)
-            .capsule([10., 9., 24.], [10., 13., 26.], 2.2, PAINT)
-            .cuboid([-5., 6., 37.], [5., 8., 42.], LIGHT);
-        for z in [10., 13.] {
-            m = m.cuboid([-4., 10., z], [4., 11., z + 1.], BLACK);
-        }
-    } else {
-        for z in [9., 15., 21., 27., 33., 39.] {
-            m = m.cuboid([-5., 5., z], [5., 7., z + 2.], IRONWORK);
-        }
-        m = m.cuboid([-4., -8., 8.], [4., -5., 44.], PAINT);
+    for z in [9., 15., 21., 27., 33., 39.] {
+        m = m.cuboid([-5., 5., z], [5., 7., z + 2.], IRONWORK);
     }
-    m.outlined()
+    m.cuboid([-4., -8., 8.], [4., -5., 44.], PAINT).outlined()
 }
 
 /// The crossarm reaches one tile over the road. The wheels pass below it.
@@ -122,9 +95,9 @@ fn crossarm(m: Model) -> Model {
         .outlined()
 }
 
-fn landing(lit: bool) -> Model {
-    let lens = if lit { LIGHT } else { plain(GLASS) };
-    let mut m = pier(false)
+/// The line once came down here. The lamp on its front stays dark.
+fn post() -> Model {
+    let mut m = pier()
         .cuboid([-5., -5., 55.], [5., 5., 94.], SLATE)
         .cuboid([-9., -21., 88.], [9., 8., 96.], ENAMEL)
         .cuboid([-10., -22., 96.], [10., 9., 99.], CAP)
@@ -133,7 +106,7 @@ fn landing(lit: bool) -> Model {
         .cylinder([6., -12., 92.], 0, 6., 4., FRAME)
         .cylinder([9., -12., 92.], 0, 3., 2., BLACK)
         .cuboid([-10., -6., 42.], [10., 9., 50.], IRONWORK)
-        .cuboid([-8., 8., 43.], [8., 10., 48.], lens)
+        .cuboid([-8., 8., 43.], [8., 10., 48.], plain(GLASS))
         .cuboid([-10., -6., 49.], [10., 9., 52.], CAP);
     for z in [62., 69., 76.] {
         m = m.cuboid([-6., -6., z], [6., 6., z + 2.], PAINT);
@@ -157,26 +130,6 @@ fn track(collar: bool) -> Model {
     m
 }
 
-/// The bottom of the case is 27 pixels below the track on the journey.
-fn cargo(land: Land) -> Model {
-    let paint = plain(ink(land)).rusty(0.16);
-    let mut m = Model::new()
-        .cuboid([-10., -6., 0.], [10., 6., 14.], OAK)
-        .cuboid([-10., -7., 12.], [10., 7., 15.], paint)
-        .cuboid([-11., -7., 0.], [11., 7., 3.], EDGE)
-        .cuboid([-3., 7., 6.], [3., 8., 10.], LIGHT)
-        .cuboid([-7., -2., 21.], [7., 2., 24.], IRONWORK);
-    for side in [-1., 1.] {
-        let x = 7. * side;
-        m = m
-            .cuboid([x - 1., -7., 2.], [x + 1., 7., 15.5], ENAMEL)
-            .capsule([x, 0., 15.], [side * 2., 0., 23.], 1.1, COPPER)
-            .cylinder([x * 0.65, -2., 27.], 1, 3., 5., BLACK)
-            .cylinder([x * 0.65, 3., 27.], 1, 1.9, 1., FRAME);
-    }
-    m.outlined()
-}
-
 fn office(stop: Stop, legend: &str) -> Model {
     let land = stop.land();
     let border = plain(ink(land));
@@ -189,7 +142,7 @@ fn office(stop: Stop, legend: &str) -> Model {
         .cuboid([-39., 10., 79.], [39., 12., 81.], border)
         .cuboid([-43., -9., 81.], [43., 13., 84.], IRONWORK)
         .cuboid([-44., -10., 84.], [44., 14., 87.], CAP)
-        // The right end carries the cable drive over the loading desk.
+        // The right end carries the cable drive.
         .cuboid([25., -1., 85.], [39., 21., 97.], IRONWORK)
         .cuboid([25., -1., 97.], [39., 21., 100.], CAP)
         .cylinder([32., 20., 91.], 1, 6., 4., FRAME)

@@ -16,7 +16,7 @@ use super::{
 use crate::{
     arms::Gun,
     art::{Art, creatures::Act},
-    effects::{Banner, Effects, Particle, Say, chunks, flash, speck},
+    effects::{Effects, Particle, chunks, flash, speck},
     ground::Ground,
     iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
@@ -178,8 +178,6 @@ pub(super) fn fight(
     ground: Res<Ground>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
-    mut banner: ResMut<Banner>,
-    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     players: Query<(&Player, &Pos), Without<Stranger>>,
     mut bosses: Query<
@@ -364,13 +362,11 @@ pub(super) fn fight(
             bout.count = if is_new { 0 } else { bout.count + 1 };
             if is_new && phase == 2 {
                 cues.write(Cue::Roars.at(at.tile));
-                say.write(Say::new("Glass is falling. Watch the ground."));
                 effects.jolt(5.0);
                 let glass = Vec3::new(0.6, 0.9, 1.0);
                 surround(&mut commands, &art, (entity, *at), glass, (8, 1.0, 24.0));
             } else if is_new && phase == 3 {
                 cues.write(Cue::PowerDies.at(at.tile));
-                banner.warn("The power fails", "It hears you now. Listen.");
                 effects.jolt(8.0);
                 for light in &lights_around {
                     commands.entity(light).despawn();

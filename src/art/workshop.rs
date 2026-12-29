@@ -20,9 +20,8 @@ pub(super) fn appliance(land: Land) -> Model {
         Land::Works => clinker_press(),
         Land::Woods => drying_rack(),
         Land::Waste => flare_rack(),
-        Land::City => launch_coil(),
         Land::Ice => brine_coils(),
-        Land::Institute => charger(),
+        Land::City | Land::Institute => unreachable!("{land:?} has no machine"),
     };
     model.outlined()
 }
@@ -90,27 +89,6 @@ fn flare_rack() -> Model {
         .cuboid([9., -2., 13.], [10., 2., 19.], SIGNAL)
 }
 
-/// Twin copper windings around a red discharge tube. The contacts at
-/// the bottom are insulated with a stack of porcelain washers.
-fn launch_coil() -> Model {
-    let mut m = Model::new()
-        .cuboid([0., -8., 24.], [8., 8., 28.], STEEL)
-        .cuboid([0., -8., 7.], [8., 8., 11.], STEEL)
-        .cuboid([1., -2., 11.], [5., 2., 24.], SIGNAL);
-    for y in [-5., 5.] {
-        m = m
-            .cylinder([5., y, 4.], 2, 2., 28., BLACK)
-            .cylinder([5., y, 28.], 2, 2.6, 4., SIGNAL);
-        for z in [11., 14., 17., 20., 23.] {
-            m = m.cylinder([5., y, z], 2, 3.55, 1.8, COPPER);
-        }
-        for z in [1., 4.] {
-            m = m.cylinder([5., y, z], 2, 2.9, 2., plain(PALE));
-        }
-    }
-    m.capsule([6., -5., 32.], [6., 5., 32.], 0.9, SIGNAL)
-}
-
 /// A loop of frost-covered pipe leading to a blue glass sight tube.
 fn brine_coils() -> Model {
     let mut m = Model::new()
@@ -126,28 +104,4 @@ fn brine_coils() -> Model {
     }
     m.cylinder([5., -3., 0.], 2, 1.25, 6., WHITE)
         .cylinder([5., 0., 2.], 2, 1., 3., plain(ICE))
-}
-
-/// An oscillograph with a detachable lead, an ivory key and a violet
-/// signal. The lead hangs on the left so it clears a nearby door.
-fn charger() -> Model {
-    let violet = textured(
-        [0x423668, 0x6a499c, 0x986bea, 0xd4aaff, 0xffe6ff],
-        Texture::Glowing,
-    );
-    let mut m = Model::new()
-        .cuboid([0., -9., 12.], [8., 9., 29.], plain(LINEN))
-        .cuboid([8., -8., 17.], [9., 8., 28.], plain(GLASS))
-        .cuboid([2., -8., 9.], [9., 8., 12.], STEEL)
-        .cylinder([8., -5., 14.5], 0, 1.8, 2., violet)
-        .cuboid([8., 1., 13.], [10., 7., 16.], plain(PAPER));
-    let mut last = [9., -7., 22.];
-    for (y, z) in [(-3., 22.), (-2., 19.), (1., 26.), (2., 22.), (7., 22.)] {
-        m = m.capsule(last, [9., y, z], 0.9, violet);
-        last = [9., y, z];
-    }
-    m.capsule([6., 5., 10.], [6., 3., 3.], 1., BLACK)
-        .capsule([6., 3., 3.], [7., -4., 2.], 1., BLACK)
-        .capsule([7., -4., 2.], [7., -8., 8.], 1., BLACK)
-        .cylinder([7., -8., 6.], 2, 1.8, 4., COPPER)
 }

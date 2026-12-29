@@ -1,12 +1,10 @@
 # Beyond the platform
 
-The road by the last car leads to a district beyond the platform. Follow the worn planks and bootprints under the freight cable. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
+The road by the last car leads to a district beyond the platform. Follow the worn planks and bootprints under the old freight cable. The sign over the road names the district ahead. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
 
 Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
 
 Look up on the street by the platform. Each of the 21 stops has a different building or piece of scenery above the path. On the way back, check the porch light. It burns brighter once you’ve started the machinery across town.
-
-The blue crate on the map marks the freight office over the road. Its sign names the district ahead. Each person can ship one bag back to the train per stop. Hold **E** at the brass desk under the right pillar. The carrier runs above the street, and its gold marker moves on the map. When the load arrives, the receiving post lights up and the cargo goes into the stores. You keep any shipment already sent if the crew moves on early.
 
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
@@ -20,11 +18,11 @@ Press **V** to look through your character’s eyes. If the browser asks for a c
 
 ### Along the line
 
-Watch the far side of the track as the country changes. When the steel runs, you are in the Works. In the woods, caribou run beside the train past a warden’s lookout. A striped wind pump turns over a shed in the Waste. A fox runs in neon over the city’s last diner. Look for an old periscope in the ice, and for a ladder of sparks between the Institute’s high voltage towers.
+Watch the far side of the track as the country changes. When the steel runs, you are in the Works. In the woods, caribou run beside the train past a warden’s lookout. A striped wind pump turns over a shed in the Waste. The city’s last diner still has a few bulbs burning around its sign. Look for an old periscope in the ice, and for the Institute’s high voltage towers.
 
 ## What to look for
 
-Every district has its own machine. Stand at its controls and press **E**. Each control releases the lock on a supply case. Hold **G** to find its gold marker. You get three embers, ammunition, a flare and coal. The first case you open in each land also gives the crew a tool to carry on the train.
+Every district has its own machine. Stand at its controls and press **E**. Each control releases the lock on a supply case. Hold **G** to find its gold marker. You get three embers, ammunition, a flare and coal. The first case you open in the Works, the woods, the Waste and the ice also gives the crew a tool to carry on the train.
 
 | Land | Landmarks | What to try |
 | --- | --- | --- |
@@ -69,9 +67,7 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 | Steam ram | Works | Face a group and blow them back. Solid cover stops the jet. Heavy bosses take damage but hold their ground. |
 | Sap stove | Woods | Put it down on your side of a wall. It warms everyone nearby for seven seconds. |
 | Grapnel | Waste | Aim down a clear lane and reel yourself forward up to seven tiles. A blocked throw keeps your charge. |
-| Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
 | Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
-| Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
 
 ## Between the windows
 
@@ -82,9 +78,7 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 | Works | Clinker press | 1 / 2 | Feed the shared stove coal at a stop to press one extra piece of scrap. Works once per stop for the whole crew. |
 | Woods | Drying rack | 3 / 1 | Hang it where you rest. You regain warmth 50% faster in this car. It cannot stop bleeding. |
 | Waste | Flare rack | 2 / 3 | Enter this car with no flares to take a spare. Each player gets one per stop. |
-| City | Launch coil | 1 / 3 | Hang it by your usual exit. Crossing that car’s step on the way out readies your dash. |
 | Ice | Brine coils | 2 / 3 | Boarders slow down when they enter this car. The chill follows them for four seconds. |
-| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. A planted beacon must be recalled first. |
 
 ## The watch
 
@@ -144,7 +138,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 
 To try the plant controls yourself, start with **4** and wait for the train to stop. Tap **I** to visit the wheel, then the gate, then the turbine. Press **E** to take the wheel. Hold it to open the gate or feed the turbine. The tour puts coal in your bag if you have room. **J** alternates between the filter bank and the water intake. Hold **E** at each pump. You can jump ahead without resetting machinery you've already started.
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to visit the first building, then **I** again to reach the gold case. To see the drawer open, use **E** at the main controls before heading over. Press **I** a third time to line up a swing at the striped equipment. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to visit the first building, then **I** again to reach the gold case. To see the drawer open, use **E** at the main controls before heading over. Press **I** a third time to line up a swing at the striped equipment. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **U** brings you back to two warm cars with all four plans and enough materials to try them.
 
 ## Design references
 

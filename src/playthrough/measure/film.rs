@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     effects::Banner,
+    expedition::kit::LANDS,
     menu::{Menu, MenuKind},
     route_table::{ShownTable, zoom_out},
     run::Fork,
@@ -189,21 +190,13 @@ fn streets(game: &mut Game, view: &str) {
             tap(game, KeyCode::KeyI);
         }
         let cases = view == "cases";
-        let freight = view == "freight";
         if cases {
             advance(game, 2);
             tap(game, KeyCode::KeyE);
             assert!(game.run().expedition.active, "switch at {stop:?}");
             tap(game, KeyCode::KeyI);
         }
-        tap(
-            game,
-            if freight {
-                KeyCode::KeyY
-            } else {
-                KeyCode::KeyI
-            },
-        );
+        tap(game, KeyCode::KeyI);
         game.run().hour = if salvage {
             21.8
         } else {
@@ -447,7 +440,7 @@ fn workshop(game: &mut Game) {
     let rows = game.run().entries(Page::Build);
     let index = rows
         .iter()
-        .position(|row| *row == Entry::Wish(Wish::Build(Kind::Appliance(Land::City))))
+        .position(|row| *row == Entry::Wish(Wish::Build(Kind::Appliance(Land::Works))))
         .unwrap();
     game.0.world_mut().resource_mut::<Menu>().cursor = index;
     advance(game, 5);
@@ -455,17 +448,7 @@ fn workshop(game: &mut Game) {
     game.frame();
     tap(game, Escape);
     tap(game, KeyO);
-    for (i, land) in [
-        Land::City,
-        Land::Works,
-        Land::Woods,
-        Land::Ice,
-        Land::Waste,
-        Land::Institute,
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (i, land) in LANDS.into_iter().enumerate() {
         let kind = Kind::Appliance(land);
         let place = Place::new(-1, i as i32);
         assert!(crate::furnish::fits(&game.run(), kind, place, None));
@@ -625,33 +608,6 @@ fn roads(game: &mut Game) {
     }
 }
 
-fn shipment(game: &mut Game, stride: usize) {
-    use KeyCode::*;
-    tap(game, Digit6);
-    game.get_to(Stop::Village, 6.);
-    tap(game, KeyY);
-    advance(game, 8);
-    game.run().hour = 22.;
-    take_picture(&mut game.0, "parcel-prompt".into());
-    game.frame();
-    tap(game, KeyO);
-    advance(game, 8);
-    for i in 0..122 {
-        if i == 12 {
-            game.keys().press(KeyE);
-        }
-        if i == 32 {
-            game.keys().release(KeyE);
-        }
-        if i % stride == 0 {
-            take_picture(&mut game.0, format!("parcel-{i:03}"));
-        }
-        game.frame();
-    }
-    assert!(game.run().me.bag.is_empty());
-    assert!(!game.run().expedition.freight.available(0));
-}
-
 fn cool_the_plant(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit4);
@@ -791,8 +747,6 @@ fn shoot(name: &str, stride: usize) {
             | "passing"
             | "ambush"
             | "helmet"
-            | "freight"
-            | "parcel"
             | "workshop"
             | "home"
             | "marks"
@@ -814,7 +768,6 @@ fn shoot(name: &str, stride: usize) {
             "departure" => departure(&mut game),
             "roads" => roads(&mut game),
             "workshop" => workshop(&mut game),
-            "parcel" => shipment(&mut game, stride),
             _ => streets(&mut game, name),
         }
         advance(&mut game, 6);

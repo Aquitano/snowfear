@@ -27,7 +27,6 @@ mod furnish;
 mod goal;
 mod ground;
 mod haunt;
-mod hints;
 mod hud;
 mod interact;
 mod intro;
@@ -503,7 +502,7 @@ fn lay_out_steps(app: &mut App) {
                             .run_if(tryout::in_motion),
                     )
                         .chain(),
-                    (station::live, hints::watch).chain(),
+                    station::live,
                     bodies::fall,
                     effects::vanish,
                     loot::gather,
@@ -582,7 +581,6 @@ fn lay_out_steps(app: &mut App) {
                     expedition::shelters::show,
                     expedition::traces::walk,
                     expedition::flocks::show,
-                    expedition::freight::show,
                     expedition::searchlight::project,
                     (bosses::signals::show, bosses::show_beam),
                 )

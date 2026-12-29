@@ -14,7 +14,7 @@ use crate::{
     own::Own,
     run::{Journey, Run},
     station::Works,
-    stops::{self, Land, MAP_CORNER, PLATFORM, Stop, districts},
+    stops::{self, MAP_CORNER, PLATFORM, Stop, districts},
     train::{CAR_LENGTH, CARS, Compartment, TRAIN_WIDTH, car_start, doorstep},
 };
 
@@ -35,8 +35,6 @@ pub struct Survey;
 pub struct Title;
 #[derive(Component)]
 pub struct Badge;
-#[derive(Component)]
-pub struct Note;
 #[derive(Component)]
 pub struct Key;
 #[derive(Component)]
@@ -138,7 +136,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         (Mark::Option, "Extra"),
                         (Mark::Door, "Shut"),
                         (Mark::Fire, "Heat"),
-                        (Mark::Freight, "Ship"),
                     ] {
                         legend
                             .spawn((Legend(symbol), row(2.)))
@@ -151,7 +148,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                             });
                     }
                 });
-                page.spawn((Note, lettering(font, "", 1., ACCENT)));
                 page.spawn((ToolLabel::Guide, lettering(font, "", 1., TEXT)));
             });
         if crate::tryout::IS_IN {
@@ -174,7 +170,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         ("J", "Cooling pumps", Some(Service)),
                         ("I", "Street, case, gear", Some(Street)),
                         ("J", "Shelters", Some(Street)),
-                        ("Y", "Freight", Some(Street)),
                         ("U", "Build aboard", Some(Street)),
                         ("L", "Train ride", None),
                         ("B", "Bosses", None),
@@ -206,7 +201,6 @@ enum Mark {
     Option,
     Door,
     Fire,
-    Freight,
 }
 
 impl Mark {
@@ -225,11 +219,6 @@ impl Mark {
                 HELP,
             ),
             Self::Door => (edge < 3, edge < 2, SHUT),
-            Self::Freight => (
-                edge <= 4 && v.y < 4,
-                v.y <= 2 && v.x <= 3 && (v.x == 3 || v.y == 2 || v.x == 0 || pulse),
-                if pulse { 0xffc767 } else { 0x7be6ff },
-            ),
             Self::Fire => {
                 let width = match offset.y {
                     -3 => 0,
@@ -401,59 +390,11 @@ impl Plan {
     }
 }
 
-fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
-    if stop == Stop::Station {
-        if let Some(carrier) = run.station.carrier() {
-            return if run.turn() == carrier {
-                "Right-click to drop the core and fight."
-            } else {
-                "Your crewmate has the core. Cover them."
-            };
-        }
-        return match run.station.objective() {
-            Some(Works::Wheel) => "The south gate has lost its wheel.",
-            Some(Works::Door(_)) => "The wheel fits the south gate.",
-            Some(Works::Engine) => "The turbine wants coal.",
-            Some(Works::Core) => "The core is in the big hall.",
-            Some(Works::Case) => "Recover the case or finish the fight.",
-            _ => "Kill the Custodian.",
-        };
-    }
-    if let Some(boss) = stops::boss_kind(stop) {
-        use stops::BossKind::*;
-        return match boss {
-            Foundry => "Lure the Smelter into a truck.",
-            Sawmill => "Lead the Sawyer into a tree.",
-            Observatory => "Get under a roof when the stars fall.",
-            Breakwater => "Draw the Icebound onto thin ice.",
-            Flooded if run.flooded.powered => "Protect the switch from the Drowned.",
-            Flooded => "Throw the switch to drain the water.",
-            Skyline => "Hide from the beam or dash through.",
-            Crevasse => "Stand on rock. A flare draws the Maw.",
-            Vault => "Break the green tanks. Avoid the gas.",
-        };
-    }
-    if run.expedition.opened {
-        if !run.me.bag.is_empty()
-            && run.expedition.freight.available(run.turn())
-            && districts::point(stop, b'}').is_some_and(|desk| desk.distance(tile) < 7.)
-        {
-            return "Hold E at the blue crate to ship your load.";
-        }
-        return "Case opened. Bring your haul aboard.";
-    }
-    if run.expedition.active {
-        return "Follow the gold square to the case.";
-    }
-    crate::expedition::discovery(stop)
-}
-
 fn symbol(action: Action, run: &Run) -> Option<Mark> {
     match action {
         Action::Works(work) if Some(work) == run.station.objective() => Some(Mark::Target),
         Action::Works(work @ Works::Pump(_)) if run.offers(work) => Some(Mark::Option),
         Action::Mains if run.journey == Journey::Docked(Stop::Flooded) => Some(Mark::Option),
-        Action::Device(Device::Freight) if Device::Freight.offered(run) => Some(Mark::Freight),
         Action::Device(Device::Control) if !run.expedition.active => Some(Mark::Target),
         Action::Device(Device::Cache) if run.expedition.active && !run.expedition.opened => {
             Some(Mark::Target)
@@ -504,21 +445,15 @@ pub fn equipment(
         };
         let name = kit::name(tool);
         let ready = field.ready(who);
-        let recall = field.active(who) == Some(Land::Institute);
         let busy = field.remaining(who);
         let line = match label {
-            ToolLabel::Short if recall => "C  Return".to_string(),
             ToolLabel::Short if busy.is_some() => {
                 format!("{name}  {}s", busy.unwrap_or_default().ceil() as i32)
             }
             ToolLabel::Short if !ready => "Tool spent".into(),
             ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
             ToolLabel::Short => format!("C  {name}"),
-            ToolLabel::Guide if recall => "C   Return to your beacon.".into(),
-            ToolLabel::Guide if !ready => match run.charging_car(who) {
-                Some(car) => format!("Recharge in car {} after use.", car + 1),
-                None => "Field tools recharge at the next stop.".into(),
-            },
+            ToolLabel::Guide if !ready => "Field tools recharge at the next stop.".into(),
             ToolLabel::Guide => format!(
                 "C   {}{}",
                 kit::guide(tool),
@@ -530,11 +465,7 @@ pub fn equipment(
             ),
         };
         text.set_if_neq(Text::new(line));
-        colour.set_if_neq(TextColor(if ready || recall || busy.is_some() {
-            TEXT
-        } else {
-            DIM
-        }));
+        colour.set_if_neq(TextColor(if ready || busy.is_some() { TEXT } else { DIM }));
     }
 }
 
@@ -546,11 +477,10 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    (foes, sites, tanks, freight): (
+    (foes, sites, tanks): (
         Query<(&crate::strangers::Stranger, &Pos)>,
         Query<(&crate::expedition::shelters::Burner, &Pos)>,
         Query<&Pos, With<crate::bosses::Tank>>,
-        Query<&Pos, With<crate::expedition::freight::Carrier>>,
     ),
     mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
@@ -560,7 +490,6 @@ pub fn update(
         Single<&mut Text, With<Title>>,
         Single<&mut ImageNode, (With<Badge>, Without<Map>)>,
     ),
-    mut note: Single<&mut Text, (With<Note>, Without<Title>)>,
     paper: Single<&ImageNode, With<Map>>,
     mut images: ResMut<Assets<Image>>,
     mut last: Local<f32>,
@@ -607,15 +536,6 @@ pub fn update(
         badge.image = picture;
     }
     title.set_if_neq(Text::new(name.to_uppercase()));
-    let tip = if stops::boss_kind(stop).is_some()
-        && !foes.iter().any(|(it, _)| it.is_boss() && it.health() > 0.)
-    {
-        "Line clear. Take your haul to the train."
-    } else {
-        caption(stop, &run, own.tile)
-    };
-    note.set_if_neq(Text::new(tip));
-
     for (symbol, mut node) in &mut symbols {
         show(
             &mut node,
@@ -623,10 +543,6 @@ pub fn update(
                 Mark::Door => stop == Stop::Station,
                 Mark::Target => !run.expedition.opened,
                 Mark::Fire => !sites.is_empty(),
-                Mark::Freight => {
-                    !freight.is_empty()
-                        && (run.expedition.freight.in_transit() || Device::Freight.offered(&run))
-                }
                 _ => true,
             },
         );
@@ -640,11 +556,6 @@ pub fn update(
     for (action, pos) in &devices {
         if let Some(mark) = symbol(*action, &run) {
             plan.mark(cell(pos.tile), mark, false);
-        }
-    }
-    if run.expedition.freight.in_transit() {
-        for pos in &freight {
-            plan.mark(cell(pos.tile), Mark::Freight, true);
         }
     }
     for pos in &tanks {
@@ -706,8 +617,6 @@ mod tests {
         run.journey = Journey::Docked(Stop::Village);
         let control = Action::Device(Device::Control);
         let cache = Action::Device(Device::Cache);
-        let desk = Action::Device(Device::Freight);
-        assert!(symbol(desk, &run) == Some(Mark::Freight));
         assert!(symbol(control, &run) == Some(Mark::Target));
         assert!(symbol(cache, &run).is_none());
         run.expedition.active = true;

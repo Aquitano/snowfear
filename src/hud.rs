@@ -292,8 +292,6 @@ pub struct Message {
     lines: Vec<(Say, f32)>,
     /// What somebody has earned and nobody has read yet.
     earned: VecDeque<Say>,
-    /// Seconds without the large words over a boss.
-    quiet: f32,
 }
 
 impl Message {
@@ -535,7 +533,6 @@ fn press_of(name: &str) -> Option<Physical> {
         "N" => KeyCode::KeyN,
         "O" => KeyCode::KeyO,
         "U" => KeyCode::KeyU,
-        "Y" => KeyCode::KeyY,
         "4" => KeyCode::Digit4,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,
@@ -1435,37 +1432,24 @@ pub fn soften(
     }
 }
 
-/// Seconds without the large words over a boss until what somebody has earned gets its line. They only come
-/// some frames after the last blow.
-const EARNED_WAITS: f32 = 0.4;
-
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it. What somebody has
-/// earned waits until the large words over a boss are gone, and comes one after the other.
+/// earned comes one after the other.
 pub fn hear(
     time: Res<Time>,
     opening: Res<Opening>,
-    moment: Res<Moment>,
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
 ) {
     let is_earned = |say: &Say| matches!(say.speaker, Some("STAMP" | "TROPHY" | "ACHIEVED"));
-    let Message {
-        lines,
-        earned,
-        quiet,
-    } = &mut *message;
+    let Message { lines, earned } = &mut *message;
     // Nobody can read them before the opening is over.
     for (_, left) in lines.iter_mut().filter(|_| !opening.is_on()) {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
     let (new, others): (Vec<Say>, Vec<Say>) = said.read().cloned().partition(is_earned);
-    if moment.is_slain() || !new.is_empty() {
-        *quiet = 0.0;
-    }
-    *quiet += time.delta_secs();
     earned.extend(new);
-    let has_room = *quiet > EARNED_WAITS && !lines.iter().any(|(say, _)| is_earned(say));
+    let has_room = !lines.iter().any(|(say, _)| is_earned(say));
     let next = has_room.then(|| earned.pop_front()).flatten();
     for say in others.into_iter().chain(next) {
         lines.retain(|(other, _)| *other != say);
@@ -1523,15 +1507,15 @@ pub fn write_readouts(
     motion: Res<Motion>,
     message: Res<Message>,
     banner: Res<Banner>,
-    mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
+    mut readouts: Query<(&Readout, &mut Text, &mut TextColor, &mut Node)>,
 ) {
-    for (readout, mut text, mut color) in &mut readouts {
+    for (readout, mut text, mut color, mut node) in &mut readouts {
         let line = match *readout {
             Readout::Now => now(&run, &motion, own.tile),
             Readout::Fire if run.is_burning() => format!("{:.0} s", run.fire_lasts().ceil()),
             Readout::Fire => "out".into(),
             Readout::Boiler => match run.fire.pressure {
-                ABOUT_TO_BURST.. => "Open the valve!",
+                ABOUT_TO_BURST.. => "It will burst",
                 _ => "Too hot",
             }
             .into(),
@@ -1601,6 +1585,7 @@ pub fn write_readouts(
                 let shown = banner.of(own.player.who).filter(|it| it.gun.is_none());
                 let Some(notice) = shown else { continue };
                 if *readout == Readout::BannerLine {
+                    show(&mut node, !notice.line.is_empty());
                     notice.line.clone()
                 } else {
                     let wanted = if notice.is_bad { REFUSED } else { ACCENT };
@@ -2077,11 +2062,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_earned_waits_for_the_words_over_a_boss_and_comes_one_by_one() {
+    fn what_is_earned_comes_one_by_one() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<Opening>()
-            .init_resource::<Moment>()
             .init_resource::<Message>()
             .add_message::<Say>()
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -2100,15 +2084,7 @@ mod tests {
 
         app.world_mut().write_message(earned("one"));
         app.world_mut().write_message(earned("two"));
-        app.update();
-        app.world_mut()
-            .resource_mut::<Moment>()
-            .slain("THE SMELTER", String::new());
-        wait(&mut app, 40);
-        assert!(shown(&app).is_empty(), "the large words are there");
-
-        *app.world_mut().resource_mut::<Moment>() = Moment::default();
-        wait(&mut app, 12);
+        wait(&mut app, 2);
         assert_eq!(shown(&app), ["one"]);
         wait(&mut app, 60);
         assert_eq!(shown(&app), ["two"]);

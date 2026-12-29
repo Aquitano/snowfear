@@ -2,6 +2,7 @@
 //! boarding, heating, combat and tool rules.
 
 use super::*;
+use crate::expedition::kit::LANDS;
 
 fn hang(run: &mut Run, land: Land, pillar: i32) {
     let kind = Kind::Appliance(land);
@@ -80,27 +81,6 @@ fn the_mittens_warm_one_car_and_need_a_hot_radiator() {
 }
 
 #[test]
-fn the_launch_coil_readies_a_dash_on_the_way_out_of_its_own_door() {
-    let mut game = Game::at_the_halt();
-    game.clear_the_deck();
-    hang(&mut game.run(), Land::City, 1);
-    for car in [1, 0] {
-        game.put(Vec2::new(3.35, car_start(car) + 7.5), FLOOR, true);
-        let world = game.0.world_mut();
-        world
-            .query::<&mut Player>()
-            .single_mut(world)
-            .unwrap()
-            .rests = 1.;
-        game.hold_only(&[KeyCode::KeyD, KeyCode::KeyS]);
-        game.wait_until(0.5, |game| !game.player().aboard);
-        game.hold_only(&[]);
-        game.frame();
-        assert_eq!(game.player().rests == 0., car == 0);
-    }
-}
-
-#[test]
 fn brine_flows_through_the_boards_in_one_car_and_stays_out_of_the_snow() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
@@ -121,30 +101,6 @@ fn brine_flows_through_the_boards_in_one_car_and_stays_out_of_the_snow() {
 }
 
 #[test]
-fn the_charger_waits_for_a_live_tool_to_finish_and_only_supplies_one_refill() {
-    let mut game = Game::at_the_halt();
-    game.clear_the_deck();
-    hang(&mut game.run(), Land::City, 1);
-    hang(&mut game.run(), Land::Institute, 3);
-    game.tap(KeyCode::KeyX);
-    assert_eq!(game.run().kit.chosen(0), Some(Land::City));
-    let ashore = Vec2::new(6.5, 7.5);
-    game.put(ashore, 0., false);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::City));
-    game.put(Vec2::new(2., 6.), FLOOR, true);
-    game.wait(0.2);
-    assert!(!game.run().expedition.field.ready(0));
-    game.wait(6.);
-    assert!(game.run().expedition.field.ready(0));
-    game.put(ashore, 0., false);
-    game.tap(KeyCode::KeyC);
-    game.put(Vec2::new(2., 6.), FLOOR, true);
-    game.wait(6.5);
-    assert!(!game.run().expedition.field.ready(0));
-}
-
-#[test]
 fn the_solo_workshop_gives_the_plans_without_filling_any_pillars() {
     let mut game = Game::begin(KeyCode::Digit6);
     game.get_to(Stop::Village, 6.);
@@ -159,7 +115,7 @@ fn the_solo_workshop_gives_the_plans_without_filling_any_pillars() {
             .into_iter()
             .all(|cell| ground.is_open(cell, true))
     );
-    for land in Land::ALL {
+    for land in LANDS {
         let run = game.run();
         let kind = Kind::Appliance(land);
         let wish = Wish::Build(kind);
@@ -174,7 +130,7 @@ fn the_solo_workshop_gives_the_plans_without_filling_any_pillars() {
 }
 
 #[test]
-fn the_build_cursor_walks_down_the_names_and_across_all_six_wall_patterns() {
+fn the_build_cursor_walks_down_the_names_and_across_all_four_wall_patterns() {
     let mut game = Game::begin(KeyCode::Digit5);
     game.get_to(Stop::Halt, 6.);
     game.wait(0.1);
@@ -193,9 +149,9 @@ fn the_build_cursor_walks_down_the_names_and_across_all_six_wall_patterns() {
         assert_eq!(cursor(&game), index);
         game.tap(KeyCode::KeyS);
     }
-    for i in 0..6 {
+    for i in 0..4 {
         assert_eq!(cursor(&game), first + i);
-        if i < 5 {
+        if i < 3 {
             game.tap(KeyCode::KeyD);
         }
     }
@@ -216,7 +172,7 @@ fn the_first_piece_after_hanging_a_plan_goes_in_the_machine_beside_the_shelves()
     game.get_to(Stop::Village, 6.);
     game.wait(0.1);
     game.tap(KeyCode::KeyU);
-    let kind = Kind::Appliance(Land::City);
+    let kind = Kind::Appliance(Land::Ice);
     let cost = kind.make().cost;
     let before = {
         let run = game.run();
@@ -233,7 +189,7 @@ fn the_first_piece_after_hanging_a_plan_goes_in_the_machine_beside_the_shelves()
     game.hold(KeyCode::KeyE, 2.);
     game.wait(0.65);
     let run = game.run();
-    assert_eq!(run.working_car(Land::City), Some(0));
+    assert_eq!(run.working_car(Land::Ice), Some(0));
     assert_eq!(before, (run.wood + cost.wood, run.scrap + cost.scrap));
     assert_eq!(run.level_of(Upgrade::Shelves), 0);
     game.aim(shelf);

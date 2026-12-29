@@ -412,7 +412,7 @@ pub fn follow(
                 run.rival.rests = RESTS_AFTER_LOSING;
                 if run.rival.is_noticed {
                     cues.write(by(Cue::HornFar));
-                    banner.show("You got away", "It went past on the other track.");
+                    say.write(Say::new("It went past on the other track."));
                     radio.write(Radio::Lost);
                 }
             }
@@ -438,10 +438,7 @@ pub fn follow(
                     cues.write(by(Cue::Horn));
                     effects.jolt(3.0);
                     effects.flicker = LAMPS_FLICKER;
-                    banner.warn(
-                        "A lamp behind you",
-                        "Turn the fire up to full and get away, or let it come.",
-                    );
+                    banner.warn("A lamp behind you", "");
                     radio.write(Radio::Near);
                     spawn_far_lamp(&mut commands, far_lamp(end, now));
                     let is_reading =
@@ -460,7 +457,7 @@ pub fn follow(
                             0.0 => "Its horn is gone.",
                             _ => "Its lamp is gone.",
                         };
-                        banner.show("You got away", gone);
+                        say.write(Say::new(gone));
                         radio.write(Radio::Lost);
                     }
                     run.rival.is_noticed = false;
@@ -490,7 +487,7 @@ pub fn follow(
                 spawn_rival(&mut commands, &art, &mut run);
                 cues.write(by(Cue::Horn));
                 radio.write(Radio::Comes);
-                banner.warn("It is beside you", "They will jump over. You can too.");
+                banner.warn("It is beside you", "");
                 effects.jolt(5.0);
             }
         }
@@ -522,7 +519,7 @@ pub fn follow(
                         && run.fire.notch == Notch::Full
                         && are_all_aboard =>
                 {
-                    banner.show("You got away", "Full fire leaves them behind.");
+                    say.write(Say::new("They fall behind."));
                     cues.write(by(Cue::HornFar));
                     let driver = strangers.iter().find(|(it, _)| it.breed == Breed::Driver);
                     run.rival.driver_health = driver.map(|(it, _)| it.health());
@@ -549,12 +546,7 @@ pub fn follow(
                         0.0
                     };
                     if left > WARNS_AT && now <= WARNS_AT {
-                        let hurry = if are_all_aboard {
-                            "15 seconds. The last chance to jump over."
-                        } else {
-                            "15 seconds. Get back aboard."
-                        };
-                        banner.warn("The tracks split", hurry);
+                        banner.warn("The tracks split", "15 seconds.");
                         cues.write(by(Cue::Horn));
                     }
                     if now > 0.0 {

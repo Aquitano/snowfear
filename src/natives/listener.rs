@@ -192,9 +192,7 @@ pub(super) fn act(
                     other.rouse();
                     cues.write(Cue::Grabbed.at(at.tile));
                     if !std::mem::replace(&mut run.visitors.has_explained, true) {
-                        say.write(Say::new(
-                            "It is blind. It goes where the noise is. A few steps, then stand still.",
-                        ));
+                        say.write(Say::new("It is blind."));
                     }
                 } else if ears.doing == Doing::Strolls && !is_over {
                     let goal = ears.goal;

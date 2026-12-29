@@ -108,8 +108,7 @@ pub fn prompt(
 /// heat, and leave the prompt clear once the player is in its light.
 fn warming_up(flares: u32, warmth: f32, change: f32) -> Option<Prompt> {
     let cold = matches!(Stage::of(warmth), Stage::Freezing | Stage::Numb);
-    (flares > 0 && cold && change < 0.)
-        .then(|| Prompt::press(Button::Flare, "Aim close. Stay by the flare to warm up."))
+    (flares > 0 && cold && change < 0.).then(|| Prompt::press(Button::Flare, "Throw a flare"))
 }
 
 #[test]

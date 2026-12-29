@@ -15,7 +15,6 @@ use crate::{
     effects::{Banner, Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
-    hud::moment::SLAIN_LASTS,
     iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
@@ -38,6 +37,8 @@ const PERSON_FALLS: f32 = 0.55;
 /// What a boss of a land is worth: scrap for the train, and embers for each of them who stands.
 pub const BOSS_SCRAP: u32 = 3;
 pub const BOSS_EMBERS: u32 = 2;
+/// Seconds before anything over the picture says what a boss was worth.
+const SEES_IT_FALL: f32 = 2.0;
 /// For how long one sees that the last blow was the last.
 const GLOWS: f32 = 0.16;
 /// The share of the time after which it lies on the floor.
@@ -109,7 +110,7 @@ pub fn begin_to_fall(
         // Optional branch bosses pay the crew in shared scrap and give every surviving player a
         // personal ember. The facility guardian keeps its separate ending reward above.
         run.scrap += BOSS_SCRAP;
-        banner.hold(SLAIN_LASTS);
+        banner.hold(SEES_IT_FALL);
         if let Journey::Docked(stop) = run.journey
             && let Some(kind) = boss_kind(stop)
             && !run.bosses_beaten.contains(&kind)

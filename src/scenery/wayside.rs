@@ -1,5 +1,5 @@
 //! The first stretch of a new land. Leave a quiet gap on the near side
-//! and frame one moving subject in the windows of the train.
+//! and frame one subject in the windows of the train. In four lands it moves.
 
 use super::*;
 use crate::{
@@ -18,7 +18,7 @@ fn colour(land: Land) -> Vec3 {
         Land::Works => Vec3::new(1., 0.27, 0.07),
         Land::Woods => Vec3::new(1., 0.65, 0.25),
         Land::Waste => Vec3::new(1., 0.57, 0.16),
-        Land::City => Vec3::new(1., 0.18, 0.42),
+        Land::City => Vec3::new(1., 0.68, 0.34),
         Land::Ice => Vec3::new(0.26, 0.75, 1.),
         Land::Institute => Vec3::new(0.58, 0.31, 1.),
     }
@@ -30,13 +30,14 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
         Works => (-6., 15., 49.),
         Woods => (-7.5, 17., 90.),
         Waste => (-6., 14., 21.),
-        City => (-5.75, 16., 33.),
+        City => (-5.75, 16., 0.),
         Ice => (-6., 18., 46.),
         Institute => (-5.5, 16., 58.),
     };
     let tint = colour(land);
     things.0.push(Thing {
-        glow: Some(
+        // The street lamp at its corner lights the diner.
+        glow: (land != City).then(|| {
             Glow::new(
                 tint.lerp(Vec3::ONE, 0.12),
                 144.,
@@ -44,8 +45,8 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
             )
             .lifted(z)
             .flickers(0.055)
-            .halo(25., 0.34, z),
-        ),
+            .halo(25., 0.34, z)
+        }),
         ..Thing::new(Look::Wayside(land), x, y)
     });
     let moving = |dx: f32, dy: f32, h: f32| Thing {
@@ -100,11 +101,14 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
             things.row(Look::Barriers, -10., [7., 14., 22.]);
         }
         City => {
-            things.0.push(moving(11., 0., 88.));
             things.put(Look::Vehicle, -5.7, 8.);
             things.put(Look::Bus, -6.5, 25.);
             things.row(Look::JunctionBox(land), -4.25, [5., 22.]);
             things.row(Look::StreetLamp, -4.7, [5.75, 26.5]);
+            things.0.push(Thing {
+                glow: Some(Glow::new(tint, 152., 1.4).lifted(70.).halo(23., 0.34, 84.)),
+                ..Thing::new(Look::StreetLamp, -4.1, 20.4)
+            });
         }
         Ice => {
             things.0.push(moving(0., -10., 100.));
@@ -113,7 +117,6 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
             things.put(Look::Frozen(Frozen::Shelf(1)), -4.6, 27.5);
         }
         Institute => {
-            things.0.push(moving(0., 0., 39.));
             for y in [6., 9., 23., 26.] {
                 things.0.push(warning_fence(-4.3, y));
             }
@@ -166,9 +169,8 @@ pub fn show(
             Works => 16.,
             Woods => 12.,
             Waste => 8.,
-            City => 11.,
             Ice => 0.,
-            Institute => 18.,
+            City | Institute => unreachable!("nothing moves there"),
         };
         let advancing = land != Woods || motion.speed > 0.;
         if advancing {
@@ -196,7 +198,6 @@ pub fn show(
             * match land {
                 Works => 1.6 + 0.38 * (12. * t).sin(),
                 Waste => 0.74 + 0.62 * (t * 3.).sin().max(0.),
-                City => 1.42 + 0.19 * (8.7 * t).sin(),
                 Ice => {
                     pos.height = 97. + 9. * (t * 1.6).sin();
                     if let Some(mut beam) = spot {
@@ -204,14 +205,10 @@ pub fn show(
                     }
                     2.
                 }
-                Institute => {
-                    pos.height = 39. + 12. * (4. * (t * 1.9).sin().abs()).round();
-                    1.5 + 0.6 * (t * 19.).cos()
-                }
-                Woods => unreachable!(),
+                Woods | City | Institute => unreachable!(),
             };
         if let Some(ref mut halo) = lamp.halo {
-            halo.power = if land == Institute { 0.72 } else { 0.32 };
+            halo.power = 0.32;
         }
     }
 }
@@ -229,12 +226,6 @@ mod tests {
                     .0
                     .iter()
                     .any(|thing| thing.look == Look::Wayside(land))
-            );
-            assert!(
-                things
-                    .0
-                    .iter()
-                    .any(|thing| thing.look == Look::Alongside(land, 0))
             );
             for item in things.0 {
                 assert!(

@@ -808,14 +808,13 @@ fn a_fire_basket_takes_a_coal_and_warms_whoever_stands_there() {
 }
 
 #[test]
-fn the_boss_of_a_branch_says_what_it_wants_and_a_gust_opens_its_guard() {
+fn a_gust_opens_the_guard_of_the_stargazer() {
     let mut game = Game::at_a_new_stop(Stop::Observatory);
     let says = |game: &Game, wanted: &str| {
         let says = game.0.world().resource::<Messages<Say>>();
         let mut says = says.iter_current_update_messages();
         says.any(|say| say.line.contains(wanted))
     };
-    game.wait_until(0.5, |game| says(game, "A gust spoils its aim"));
     // It stays in the open, wherever it wants to go.
     let open = game.strangers_outside()[0].0;
     let boss = |game: &mut Game, does: &dyn Fn(&mut Stranger)| {
@@ -842,13 +841,13 @@ fn the_boss_of_a_branch_says_what_it_wants_and_a_gust_opens_its_guard() {
     game.wait(0.1);
     assert_eq!(hit(&mut game), 1.0, "it has no armour");
     let calm = cold(&mut game);
-    game.wait_until(5.0, |game| says(game, "The observatory wind rises"));
+    game.wait_until(5.0, |game| says(game, "The wind rises"));
     let gust = cold(&mut game);
     assert!(gust > calm * 1.4, "{gust} in the gust and {calm} before");
     boss(&mut game, &|_| {});
     game.wait(0.1);
     assert_eq!(hit(&mut game), 1.5, "the gust opens its guard");
-    game.wait_until(7.0, |game| says(game, "The observatory wind falls"));
+    game.wait_until(7.0, |game| says(game, "The wind falls"));
     // Until it has recovered.
     game.wait_until(3.0, |game| hit(game) == 1.0);
 

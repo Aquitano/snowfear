@@ -595,8 +595,6 @@ pub fn finish(
                 let Some(thing) = run.belonging(id).copied() else {
                     continue;
                 };
-                let make = thing.kind.make();
-                banner.show(make.title, make.about);
                 run.for_each(|run| run.reach_goal(Wish::Build(thing.kind)));
                 radio.write(Radio::Built(thing.kind));
                 shows.write(ShowsOff(id));

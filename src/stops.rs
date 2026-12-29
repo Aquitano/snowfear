@@ -25,7 +25,7 @@ use crate::{
         Art, BANKS, BUS_HALF, Frozen, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT,
         TRAM_HALF, TREES, WallKind,
         institute::{Piece, Vat, floor as clean_floor, painted_pad},
-        monuments::Street,
+        monuments::{Street, freight},
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -227,42 +227,24 @@ impl Stop {
             Stop::Yard => ("Breaker's yard", "Dead trucks. They come apart in pieces."),
             Stop::Timber => ("Timber camp", "Trees, a hut, and not much else."),
             Stop::Signals => ("Signal box", "In a cutting without sun. The lamps are out."),
-            Stop::Lake => ("Frozen lake", "A ship in the ice. Go light."),
-            Stop::Express => ("Dead express", "All seats are taken. Be quiet."),
+            Stop::Lake => ("Frozen lake", "A ship in the ice."),
+            Stop::Express => ("Dead express", "All seats are taken."),
             Stop::Village => (
                 "Pitchwood",
-                "Start the log winch. Get clear before they come.",
+                "A log winch by the rails, and trees on every side.",
             ),
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
-            Stop::Pit => (
-                "Pit 4",
-                "Set the points for coal or an ice drill. Steam wakes the miners.",
-            ),
+            Stop::Pit => ("Pit 4", "A coal mine. The miners still stand at the face."),
             Stop::Station => (
                 "Nuclear facility",
                 "A buried reactor. The snow on its roof has melted.",
             ),
-            Stop::Foundry => (
-                "Foundry line",
-                "A line through the casting yard. Keep quiet to open the armoury.",
-            ),
-            Stop::Sawmill => (
-                "Sawmill line",
-                "Trees close around a cutting floor. Cover makes the attacker hesitate.",
-            ),
-            Stop::Observatory => (
-                "Observatory line",
-                "Instruments watch the open waste. Huts shelter you from each gust.",
-            ),
-            Stop::Breakwater => (
-                "Breakwater line",
-                "Barges lie frozen beyond the shore. Lead the brute onto thin ice.",
-            ),
-            Stop::Flooded => (
-                "Flooded station",
-                "A station under black water. Reroute the pumps before it rises.",
-            ),
+            Stop::Foundry => ("Foundry line", "A line through the casting yard."),
+            Stop::Sawmill => ("Sawmill line", "Trees close around a cutting floor."),
+            Stop::Observatory => ("Observatory line", "Instruments watch the open waste."),
+            Stop::Breakwater => ("Breakwater line", "Barges lie frozen beyond the shore."),
+            Stop::Flooded => ("Flooded station", "A station under black water."),
             Stop::Boulevard => (
                 "Boulevard",
                 "Shops without lights. The doors in front are loud.",
@@ -1163,29 +1145,11 @@ impl BossKind {
             Self::Vault => "Specimen Nine",
         }
     }
-
-    pub fn clue(self) -> &'static str {
-        match self {
-            Self::Foundry => "Make it charge into something solid.",
-            Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
-            Self::Observatory => "Get under a roof. A gust spoils its aim.",
-            Self::Breakwater => "Let it stamp on the ice until it falls in.",
-            Self::Flooded => {
-                "Leave the marked water. The pumps strand it, until it gets to the switch."
-            }
-            Self::Skyline => "Dash out of its light or get behind a wall.",
-            Self::Crevasse => {
-                "It is blind to rock. Let it come up there, or give it a flare to bite."
-            }
-            Self::Vault => "It heals in the tanks. Break the glass first.",
-        }
-    }
 }
 
 #[derive(Component)]
 pub struct BossRule {
     pub kind: BossKind,
-    announced: bool,
     /// Quarters of its health that it has lost.
     lost: u8,
 }
@@ -1221,25 +1185,17 @@ pub fn boss_breed(kind: BossKind) -> Breed {
 /// what they bring, nobody has to finish it with an empty gun.
 const ROUNDS_PER_QUARTER: usize = 3;
 
-/// What a boss says of itself: its clue as soon as the train stands, and when it is half dead. All that
-/// it does is in `bosses`.
+/// What a boss loses while it is fought. All that it does is in `bosses`.
 pub fn announce_bosses(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
     mut chance: ResMut<Chance>,
     mut bosses: Query<(&Stranger, &Pos, &mut BossRule)>,
-    mut say: MessageWriter<crate::effects::Say>,
 ) {
     for (boss, at, mut rule) in &mut bosses {
         if boss.health() <= 0.0 {
             continue;
-        }
-        let title = rule.kind.title();
-        if run.is_docked() && !rule.announced {
-            rule.announced = true;
-            let clue = rule.kind.clue();
-            say.write(crate::effects::Say::new(format!("{title}: {clue}")));
         }
         while boss.health_share() <= 1.0 - 0.25 * f32::from(rule.lost + 1) {
             rule.lost += 1;
@@ -1253,9 +1209,6 @@ pub fn announce_bosses(
                     at.tile,
                     side,
                 );
-            }
-            if rule.lost == 2 {
-                say.write(crate::effects::Say::new(format!("{title} is wounded.")));
             }
         }
     }
@@ -1278,9 +1231,9 @@ pub fn warn_observatory_gust(
     if gusting != run.observatory_gust {
         run.observatory_gust = gusting;
         say.write(crate::effects::Say::new(if gusting {
-            "The observatory wind rises and spoils its aim. It is bitterly cold outside."
+            "The wind rises."
         } else {
-            "The observatory wind falls. Cross the open ground."
+            "The wind falls."
         }));
     }
 }
@@ -2534,32 +2487,21 @@ pub fn spawn_stop(
                 ));
                 rich = Some((stand, RichKind::Salvage(stop)));
             }
-            b'(' => stand(Look::Freight(crate::art::monuments::freight::Part::Pole)),
-            b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
-            b';' => {
-                let post = put(Look::Freight(
-                    crate::art::monuments::freight::Part::Landing(false),
-                ));
-                commands.entity(post).insert((
-                    Soft,
-                    crate::expedition::freight::Landing,
-                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 0.)
-                        .lifted(47.)
-                        .halo(24., 0., 47.),
-                ));
+            b'(' => stand(Look::Freight(freight::Part::Pole)),
+            b'{' => stand(Look::Freight(freight::Part::Pier)),
+            b'}' => {
+                stand(Look::Freight(freight::Part::Pier));
+                hang_the_sign(commands, art, stop, run.hour, tile, offset);
             }
-            b'!' | b'?' | b'<' | b'>' | b'}' => {
+            b';' => stand(Look::Freight(freight::Part::Post)),
+            b'!' | b'?' | b'<' | b'>' => {
                 let land = stop.land();
                 let look = match symbol {
                     b'!' => Look::Activator(land),
                     b'?' => Look::Strongbox(stop, false),
-                    b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
                     _ => Look::TramStop(0),
                 };
                 let entity = put(look);
-                if symbol == b'}' {
-                    crate::expedition::freight::install(commands, art, stop, tile, offset);
-                }
                 let colour = if symbol == b'?' {
                     Vec3::new(1., 0.76, 0.25)
                 } else {
@@ -2695,11 +2637,7 @@ pub fn spawn_stop(
                     let boss = new_stranger(breed, false).hunt_at_once().branch_boss(run);
                     spawn_stranger(commands, art, tile + Vec2::Y * offset, 0.0, boss).insert((
                         AtStop,
-                        BossRule {
-                            kind,
-                            announced: false,
-                            lost: 0,
-                        },
+                        BossRule { kind, lost: 0 },
                         crate::bosses::Bout::default(),
                     ));
                 }
@@ -2907,6 +2845,57 @@ pub fn spawn_stop(
     }
     blocked.extend(fire);
     (blocked, cover)
+}
+
+/// The office with the name of the district, between two piers over the road, and the cable from
+/// there to the post by the platform. It only shows the way.
+fn hang_the_sign(
+    commands: &mut Commands,
+    art: &Art,
+    stop: Stop,
+    hour: f32,
+    pier: Vec2,
+    offset: f32,
+) {
+    let post = districts::point(stop, b';').expect("the cable needs a post by the platform");
+    let shifted = |tile: Vec2, height: f32| Pos::at(tile + Vec2::Y * offset, height);
+    let centre = pier - 2.0 * Vec2::X;
+    let office = Look::Freight(freight::Part::Office(stop));
+    commands.spawn((
+        AtStop,
+        Landmark,
+        Hides(art.bounds(office)),
+        shifted(centre, 0.0),
+        Layer::NearSide,
+        Nudge(3.2),
+        art.sprite(office),
+    ));
+    commands.spawn((
+        AtStop,
+        Soft,
+        Visibility::default(),
+        shifted(centre + Vec2::Y, 62.0),
+        Glow::new(
+            districts::colour(stop.land()),
+            150.0,
+            1.25 + 0.42 * (1.0 - daylight(hour)),
+        )
+        .halo(29.0, 0.22, 0.0),
+    ));
+    for x in 0..(pier.x - post.x) as i32 {
+        let cable = Look::Freight(freight::Part::Track(x % 4 == 2));
+        // The cable is thin but spans the traveller's entire silhouette
+        // near the second step. Fade only the spans across the crew.
+        commands.spawn((
+            AtStop,
+            Landmark,
+            Hides(art.bounds(cable).inflate(5.0)),
+            shifted(post + Vec2::new(x as f32 + 0.5, -1.0), 91.0),
+            Layer::NearSide,
+            Nudge(6.0),
+            art.sprite(cable),
+        ));
+    }
 }
 
 /// They stand in rows and look at the tower, the row in front of the far hut first. Returns their tiles.
@@ -3275,7 +3264,7 @@ mod tests {
                     "{stop:?}"
                 );
             }
-            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$}".contains(s)) {
+            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$".contains(s)) {
                 let beside = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
                 assert!(
                     beside.iter().any(|&side| reached.contains(&(at + side))),
