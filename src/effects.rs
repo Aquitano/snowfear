@@ -143,6 +143,8 @@ enum Rank {
 #[derive(Resource, Default)]
 pub struct Banner {
     notices: [VecDeque<Notice>; SEATS],
+    /// For how long everything but a warning waits, so that one sees a boss fall first.
+    held: f32,
 }
 
 impl Banner {
@@ -203,9 +205,14 @@ impl Banner {
         );
     }
 
+    pub fn hold(&mut self, seconds: f32) {
+        self.held = seconds;
+    }
+
     /// What this one reads now.
     pub fn of(&self, who: usize) -> Option<&Notice> {
-        self.notices[who].front()
+        let first = self.notices[who].front();
+        first.filter(|it| self.held <= 0.0 || it.rank == Rank::Warning)
     }
 
     /// Whether there is nothing left to read, now or in a moment.
@@ -255,9 +262,12 @@ pub fn pass_banner(
         hunters.any(|other| other.aboard == player.aboard)
     };
     let is_one_hunted = players.iter().any(is_hunted);
-    for queue in &mut banner.notices {
+    let Banner { notices, held } = &mut *banner;
+    *held = (*held - time.delta_secs()).max(0.0);
+    for queue in notices {
         queue.retain(|notice| !(notice.is_place && is_one_hunted));
-        if let Some(first) = queue.front_mut() {
+        let first = queue.front_mut();
+        if let Some(first) = first.filter(|it| *held == 0.0 || it.rank == Rank::Warning) {
             first.left -= time.delta_secs();
             if first.left <= 0.0 {
                 queue.pop_front();
