@@ -562,7 +562,7 @@ pub fn pick_target(
             })
     });
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
-    target.crossing = if !menu.is_open() && !opening.is_on() {
+    target.crossing = if is_able {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
     } else {
         None

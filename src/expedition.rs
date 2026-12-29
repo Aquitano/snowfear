@@ -153,6 +153,10 @@ pub struct Ride {
 }
 
 impl Ride {
+    pub fn is_lift(&self) -> bool {
+        self.stop.land() == Land::Institute
+    }
+
     fn board(self, commands: &mut Commands, art: &Art, player: &mut Player) {
         player.shove = Vec2::ZERO;
         player.queued_dash = None;
@@ -171,7 +175,7 @@ impl Ride {
                 art.sprite(look),
             ));
         };
-        if self.stop.land() == Land::Institute {
+        if self.is_lift() {
             attach(Look::ServiceLift, false, 0.);
             attach(Look::Counterweight, true, 30.);
         } else {
@@ -187,7 +191,7 @@ impl Ride {
         dt: f32,
         cues: &mut MessageWriter<By>,
     ) -> bool {
-        let lift = self.stop.land() == Land::Institute;
+        let lift = self.is_lift();
         if player.aboard || run.journey != Journey::Docked(self.stop) || run.me.fallen.is_some() {
             // A fallen passenger must be reachable by the rest of the crew.
             if lift && !player.aboard && run.journey == Journey::Docked(self.stop) {

@@ -155,6 +155,12 @@ fn the_institute_switch_reverses_the_field_then_calls_you_home() {
     assert!(game.player().tram.is_some());
     game.hold(KeyCode::KeyW, 1.);
     let midway = game.place();
+    let world = game.0.world_mut();
+    let rider = world
+        .query_filtered::<&Pos, With<Player>>()
+        .single(world)
+        .unwrap();
+    assert!(rider.height > 80., "rider at {rider:?}");
     assert!(midway.distance(here) > 5. && midway.distance(home) > 5.);
     game.wait(1.4);
     assert!(game.player().tram.is_none());
