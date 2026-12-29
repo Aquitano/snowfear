@@ -3,11 +3,13 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, Look},
+    art::{Art, Look, raster::noise},
+    effects::{Cloud, Particle},
     ground::Ground,
-    iso::{set_place, visible_if},
+    iso::{Layer, Pos, set_place, visible_if},
     journey::Motion,
     own::Own,
+    run::{Journey, Run, Screen},
     stops::Stop,
     view::{Outlook, WorldCamera},
 };
@@ -83,6 +85,58 @@ pub fn spawn_snow(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng) {
     }
     for veil in veils {
         commands.entity(veil).insert(Veil);
+    }
+}
+
+/// A little powder and chips run along the two wings of the title engine's V-blade.
+pub fn plough(mut commands: Commands, run: Res<Run>, motion: Res<Motion>, art: Res<Art>) {
+    if !matches!(run.journey, Journey::Rolling) {
+        return;
+    }
+    // Alternate loose powder and clumps every quarter tile, in step with the sleepers.
+    let step = (motion.odometer * 4.0) as i32;
+    if step == ((motion.odometer - motion.moved) * 4.0) as i32 {
+        return;
+    }
+    for (side, layer) in [(-1, Layer::FarSide), (1, Layer::NearSide)] {
+        // The blade sweeps back 58 pixels for every 40 out from the centre.
+        let across = 1.0 + noise(step, side) * 1.5;
+        let along = -17.5 + across * 58.0 / 40.0;
+        let out = side as f32;
+        let powder = step % 2 == 0;
+        let look = if powder {
+            Look::Puff((step % 3) as u8)
+        } else {
+            Look::Dot
+        };
+        let (mut sprite, anchor) = art.sprite(look);
+        sprite.color = Color::srgb(0.88, 0.94, 1.0);
+        sprite.custom_size = Some(Vec2::splat(2.0 + noise(step, side * 2).round()));
+        let rise = 70.0 + noise(step, side * 4) * 30.0;
+        let gravity = 360.0;
+        let seconds = 2.0 * rise / gravity;
+        let mut flurry = commands.spawn((
+            crate::InRun,
+            DespawnOnExit(Screen::Title),
+            Pos::new(2.0 + out * across, along, 2.0),
+            layer,
+            sprite,
+            anchor,
+            Particle {
+                drift: Vec2::new(out * (5.2 + noise(step, side * 3) * 1.6), motion.speed),
+                rise,
+                gravity,
+                left: seconds,
+            },
+        ));
+        if powder {
+            flurry.insert(Cloud {
+                seconds,
+                from: Vec2::new(14.0, 9.0),
+                to: Vec2::new(36.0, 24.0),
+                alpha: 0.85,
+            });
+        }
     }
 }
 

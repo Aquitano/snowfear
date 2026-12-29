@@ -21,7 +21,7 @@ use crate::{
     own::Own,
     player::Player,
     ride::{Late, Ride},
-    run::{BENCHES, Belonging, Job, Loot, Run, Socket},
+    run::{BENCHES, Belonging, Job, Journey, Loot, Run, Socket},
     salvage::Panel,
     scenery::{PipeMouth, STOVE_PIPE},
     strangers::{Breed, new_stranger, spawn_stranger},
@@ -48,6 +48,10 @@ impl Shown {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum When {
+    /// The engine has its whole blade only behind the title.
+    Engine {
+        plough: bool,
+    },
     /// Seen from outside, with lit windows once the car is in use.
     ClosedFromOutside {
         lit: bool,
@@ -126,14 +130,16 @@ const LAMP_COLOR: Vec3 = Vec3::new(1.0, 0.7, 0.42);
 const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
 
 pub fn spawn_train(commands: &mut Commands, art: &Art) {
-    commands.spawn((
-        crate::InRun,
-        Shown::new(0, When::Always),
-        Pos::new(0.0, 0.0, 0.0),
-        Layer::Train,
-        Nudge(-30.0),
-        art.sprite(Look::Engine { plough: false }),
-    ));
+    for plough in [false, true] {
+        commands.spawn((
+            crate::InRun,
+            Shown::new(0, When::Engine { plough }),
+            Pos::new(0.0, 0.0, 0.0),
+            Layer::Train,
+            Nudge(-30.0),
+            art.sprite(Look::Engine { plough }),
+        ));
+    }
     let lamp = |radius, power, halo| {
         Glow::new(COLD_LAMP_COLOR, radius, power)
             .flickers(0.02)
@@ -578,6 +584,7 @@ pub fn show_parts(
         let share = hull[shown.car];
         let see_in = share < 1.;
         let visible = match shown.when {
+            When::Engine { plough } => plough == matches!(run.journey, Journey::Rolling),
             When::Hull { lit, open } => {
                 let active = share > 0. && lit == run.is_lit(shown.car) && open == run.is_docked();
                 if active && let Some(mut sprite) = sprite {
