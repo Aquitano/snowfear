@@ -51,7 +51,7 @@ In co-op everyone picks their own starting skills under Legacy in the lobby. The
 
 | Thing | Value |
 | --- | --- |
-| Coal at the start | 8 |
+| Coal at the start | 12 in the Works, 6 to 14 [depending on the land](#the-way-through-the-lands) |
 | One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, with the better boiler 110 s |
 | No coal | The boards under each window burn: 2 blows with the right button, 2 wood. What stands in the train takes 3 blows and gives all its wood and half its scrap. What is bolted down leaves its frame and can be filled again. The first time the stores run dry he says "No coal. Everything in here burns." What burns glows when less than 15 s of fuel are left |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
@@ -123,6 +123,8 @@ Whoever stays at a stop gets visitors, at the first one too. The clock runs from
 - A train that stands dead between two stops gets them as well, after about 30 s and only through the windows. Not on the first ride.
 
 A bot that works carefully in the first car alone reached five stops in 24 of 28 rounds, in 9 to 12 minutes, and left nearly every stop before the first call. The same bot got 26 of 28 before there were the last three places. Three of the four rounds ended on the frozen lake and one in Camp 12. One that never left the first stop was dead after 502 to 615 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
+
+The older bot runs above and in the coal table gave the bot Thick Skin at every lesson. The bots now choose from the cards dealt. Run `cargo test how_the_bands -- --ignored --nocapture` to compare one to four players over eight departures.
 
 ## Coal
 
