@@ -90,7 +90,7 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 
 ## The watch
 
-**Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
+The woods have no mechanical patrols. Institute **Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair. It can only repair other machines.
 
 ## Eight branch lines
 
