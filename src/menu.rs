@@ -676,11 +676,12 @@ pub fn use_menu(
         // before a digit can commit the crew to a blueprint.
         .filter(|_| kind != MenuKind::Blueprints || menu.age >= TIME_TO_LOOK)
         .filter(is_a_row);
-    if let Some(row) = by_digit {
-        menu.cursor = row;
-    }
     let under_mouse = mouse.row.filter(is_a_row);
-    if let Some(row) = under_mouse
+    let clicked = mouse.clicked && under_mouse.is_some();
+    // A click chooses its own row, but moving the mouse cannot redirect a number key.
+    if let Some(row) = by_digit.filter(|_| !clicked) {
+        menu.cursor = row;
+    } else if let Some(row) = under_mouse
         && menu.cursor != row
     {
         menu.cursor = row;
@@ -704,7 +705,6 @@ pub fn use_menu(
         }
         return;
     }
-    let clicked = mouse.clicked && under_mouse.is_some();
     if by_digit.is_none() && !clicked && !controls.confirm {
         return;
     }

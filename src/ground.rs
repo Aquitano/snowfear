@@ -351,7 +351,7 @@ impl Ground {
             .map(|(x, y)| (at + Vec2::new(x, y) * BODY).floor().as_ivec2())
     }
 
-    pub(crate) fn fits(&self, at: Vec2, aboard: bool) -> bool {
+    fn fits(&self, at: Vec2, aboard: bool) -> bool {
         Self::body_cells(at)
             .into_iter()
             .all(|cell| self.is_open(cell, aboard))
@@ -456,7 +456,7 @@ impl Ground {
     }
 
     /// Sweep the square body along the segment. A gap wide enough for a shot may catch a shoulder.
-    pub(crate) fn can_walk_to(&self, from: Vec2, to: Vec2, aboard: bool) -> bool {
+    fn can_walk_to(&self, from: Vec2, to: Vec2, aboard: bool) -> bool {
         let low = (from.min(to) - BODY).floor().as_ivec2();
         let high = (from.max(to) + BODY).floor().as_ivec2();
         let hits = |solid: Rect| meets(from, to, solid.inflate(BODY)).is_some();
@@ -464,22 +464,13 @@ impl Ground {
             .any(|x| (low.y..=high.y).any(|y| self.hits_solid(IVec2::new(x, y), aboard, hits)))
     }
 
-    /// Reconnect a rescue line after a ride or a change of doors. Only pursuers
-    /// can force a shut door. Include both tile centres so a shoulder can clear
-    /// a tight corner even when the player is standing against the wall.
-    pub fn rescue_route(&self, beacon: Vec2, here: Vec2) -> Option<Vec<Vec2>> {
-        if !self.fits(beacon, false) || !self.can_walk_to(here, here, false) {
-            return None;
-        }
-        if self.can_walk_to(beacon, here, false) {
-            return Some(vec![beacon, here]);
-        }
-        let mut path = self.path_where(beacon, here, |cell| self.is_open(cell, false))?;
-        path.insert(0, beacon.floor() + 0.5);
-        path.push(here);
-        let mut route = Self::corners(beacon, &path, |from, to| self.can_walk_to(from, to, false))?;
-        route.insert(0, beacon);
-        Some(route)
+    /// A player needs an open route. Only pursuers can plan to force a shut door.
+    pub fn can_reach_on_foot(&self, from: Vec2, to: Vec2) -> bool {
+        self.fits(to, false)
+            && (self.can_walk_to(from, to, false)
+                || self
+                    .path_where(from, to, |cell| self.is_open(cell, false))
+                    .is_some())
     }
 
     /// Go straight if possible. Otherwise keep a usable detour or look as far along a new
@@ -512,54 +503,6 @@ impl Ground {
         let path = self.path(from, to, aboard)?;
         let seen = path.iter().take_while(|at| is_clear(**at)).last();
         seen.or(path.first()).map(|at| at - from)
-    }
-
-    /// An outdoor walk on the survey. Keep the corners a player needs and
-    /// skip intervening tile centres. Nobody has to break down a door.
-    pub fn trail(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
-        if !self.fits(from, false) || !self.fits(to, false) {
-            return None;
-        }
-        // Thin ice may not support a crew member carrying the whole case.
-        let safe = |tile| self.is_open(tile, false) && !self.ice.contains(&tile);
-        let mut path = self.path_where(from, to, safe)?;
-        if path.last() != Some(&to) {
-            path.push(to);
-        }
-        Self::corners(from, &path, |here, at| {
-            // A player advances one axis at a time. Leave room to do
-            // that around corners, even where an object is very thin.
-            let margin = BODY + 0.15;
-            let low = (here.min(at) - margin).floor().as_ivec2();
-            let high = (here.max(at) + margin).floor().as_ivec2();
-            (low.x..=high.x).all(|x| {
-                (low.y..=high.y).all(|y| {
-                    let cell = IVec2::new(x, y);
-                    let xy = cell.as_vec2();
-                    safe(cell)
-                        || meets(here, at, Rect::from_corners(xy, xy + 1.).inflate(margin))
-                            .is_none()
-                })
-            })
-        })
-    }
-
-    fn corners(
-        mut here: Vec2,
-        mut left: &[Vec2],
-        clear: impl Fn(Vec2, Vec2) -> bool,
-    ) -> Option<Vec<Vec2>> {
-        let mut points = Vec::new();
-        while !left.is_empty() {
-            let count = left.iter().take_while(|&&at| clear(here, at)).count();
-            if count == 0 {
-                return None;
-            }
-            here = left[count - 1];
-            points.push(here);
-            left = &left[count..];
-        }
-        Some(points)
     }
 
     /// The tile centres on the shortest way to `to`. The last tile may be blocked.
