@@ -897,12 +897,13 @@ fn back_to_title(
     // Only the host begins, here as on the title page.
     let page_comes_at = hud::moment::page_waits(&run);
     // Nobody has to watch the town twice.
-    let is_film = run.ending == Some(run::Ending::TookTheCore) && *shown_for < page_comes_at;
+    let film = hud::return_trip::FILM;
+    let is_film = run.ending == Some(run::Ending::TookTheCore) && *shown_for < film;
     if is_film {
         let has_enough =
             controls.clicks_beside_keys() || hands.iter().any(|it| it.pause || it.confirm);
         if has_enough && *shown_for > TIME_TO_LET_GO {
-            *shown_for = page_comes_at;
+            *shown_for = film;
             if let Some(mut reel) = reel {
                 reel.cut();
             }

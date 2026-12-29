@@ -35,7 +35,7 @@ const NIGHT: u32 = 0x0c1430;
 pub const FILM: f32 = 10.;
 
 /// Seconds in which the page slides in.
-const SLIDES: f32 = 0.9;
+pub const SLIDES: f32 = 0.9;
 const FADES_IN: f32 = 1.2;
 
 #[derive(Resource, Default)]

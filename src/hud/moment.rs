@@ -76,7 +76,7 @@ fn last_word(ending: Ending, is_crew: bool) -> Option<(&'static str, Color)> {
 /// Seconds of the last screen until its page comes. This is the same on every computer.
 pub fn page_waits(run: &Run) -> f32 {
     if run.ending == Some(Ending::TookTheCore) {
-        return super::return_trip::FILM;
+        return super::return_trip::FILM + super::return_trip::SLIDES;
     }
     let word = run.ending.and_then(|ending| last_word(ending, false));
     word.map_or(0.0, |_| LASTS - SEES_THE_END)
