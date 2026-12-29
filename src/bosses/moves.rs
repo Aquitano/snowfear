@@ -2,7 +2,7 @@
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 
-use super::{Omen, Reach, omen};
+use super::{Bout, Omen, Reach, omen};
 use crate::{
     art::Art,
     effects::{Effects, Particle, speck},
@@ -51,6 +51,49 @@ impl Sweep {
     }
 }
 
+impl Bout {
+    /// Step zero is the wait before a move. Keep a distant shooter in the
+    /// rotation through the wind-up and the move, until the next wait.
+    pub(super) fn target(
+        &mut self,
+        boss: &Stranger,
+        people: &[(usize, Vec2)],
+        from: Vec2,
+        sight: f32,
+    ) -> Option<Vec2> {
+        let attacking = self.step != 0;
+        let shooter = if boss.is_struck_now() {
+            boss.struck_by.filter(|who| {
+                people
+                    .iter()
+                    .any(|(seat, at)| seat == who && at.distance(from) >= sight)
+            })
+        } else {
+            self.reply.and_then(|(who, started)| {
+                let outside = people.iter().any(|&(seat, _)| seat == who);
+                (outside && (!started || attacking)).then_some(who)
+            })
+        };
+        self.reply = shooter.map(|who| (who, attacking));
+        pick(people, from, sight, self.count, shooter)
+    }
+}
+
+/// Everybody in reach in turn, so that nobody has it to themselves.
+fn pick(
+    people: &[(usize, Vec2)],
+    from: Vec2,
+    sight: f32,
+    turn: u32,
+    shooter: Option<usize>,
+) -> Option<Vec2> {
+    let near = people
+        .iter()
+        .filter(|(who, at)| at.distance(from) < sight || Some(*who) == shooter);
+    let next = turn as usize % near.clone().count().max(1);
+    near.map(|(_, at)| *at).nth(next)
+}
+
 impl Arena<'_, '_> {
     pub fn dt(&self) -> f32 {
         self.time.delta_secs().min(0.05)
@@ -60,18 +103,14 @@ impl Arena<'_, '_> {
         self.cues.write(cue.at(at));
     }
 
-    /// Whom it goes for now: everybody in reach in turn, so that nobody has it to themselves.
-    pub fn prey(&self, from: Vec2, turn: u32, unit: &Stranger) -> Option<Vec2> {
-        let is_fighting = !unit.is_boss() || turn > 0 || unit.health_share() < 1.0;
+    pub(super) fn prey(&self, from: Vec2, bout: &mut Bout, boss: &Stranger) -> Option<Vec2> {
+        let is_fighting = bout.count > 0 || boss.health_share() < 1.0;
         let sight = if is_fighting { GIVES_UP } else { NOTICES };
-        // A distant hit reveals the shooter to the boss for this step only.
-        let shooter = unit
-            .struck_by
-            .filter(|_| unit.is_boss() && unit.is_struck_now());
-        let mut people = self.people();
-        people.retain(|&(who, at)| at.distance(from) < sight || Some(who) == shooter);
-        let next = turn as usize % people.len().max(1);
-        people.get(next).map(|(_, at)| *at)
+        bout.target(boss, &self.people(), from, sight)
+    }
+
+    pub fn guard_prey(&self, from: Vec2, turn: u32) -> Option<Vec2> {
+        pick(&self.people(), from, GIVES_UP, turn, None)
     }
 
     /// Everybody who stands outside, by their seats.

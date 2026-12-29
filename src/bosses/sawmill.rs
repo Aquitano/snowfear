@@ -92,7 +92,7 @@ pub(super) fn fight(
             arena.commands.entity(entity).insert(Mind::default());
             continue;
         };
-        let prey = arena.prey(pos.tile, bout.count, &boss);
+        let prey = arena.prey(pos.tile, &mut bout, &boss);
         let mut standing: Vec<Tree> = trees
             .iter()
             .filter(|(_, tree, _)| tree.kind == RichKind::Tree)

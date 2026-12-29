@@ -272,6 +272,9 @@ under "City, ice and institute" on the debug page counts one without a fight.
 | Flooded station | Throw the pump switch and watch the lower concourse change | The Drowned swims to people under water, where one sees its wake, and comes up in marked circles, two or three in a row. It also sends a swell along a lane, lets six spouts rise around somebody and then one in the middle, and draws whoever is near towards its fists. Below 50 % it is faster, a ring follows the last circle, a second swell comes to one side of the first, and two walkers come up. With the pumps on it lies stranded, then crawls to the switch and tears out the cables. Whoever stays close makes it stop to slam | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 | Crevasse line | Leave the marked ground, on foot or with a dash | Lead the maw into a rock while it ploughs after you, or let it bite a burning flare, and it lies open longer | 3 shared scrap and 2 personal embers each |
 
+Step off the train to shoot a branch boss. Shots fired aboard cannot hurt it, even through an open door.
+A hit from beyond its sight can draw a counterattack.
+
 No boss has armour. Every blow is marked on the ground at least 0.6 s ahead, and some of its big moves
 leave a boss open. The maw cannot be hit under the ice, and takes everything above it. The Smelter and the
 Stargazer take half as much again while they stand open.

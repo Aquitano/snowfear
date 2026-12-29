@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use super::{
     Bout, Omen, Reach,
     change::{call, draw, surround},
-    foundry::{WHILE_OPEN, free_way, target, targets},
+    foundry::{WHILE_OPEN, free_way, targets},
     omen,
 };
 use crate::{
@@ -22,7 +22,7 @@ use crate::{
     player::Player,
     run::{Run, SEATS},
     sound::{Cue, CueAt},
-    strangers::{Breed, Stranger},
+    strangers::{Breed, LOSES_SIGHT, Stranger},
 };
 
 // The steps of its moves.
@@ -261,7 +261,7 @@ pub(super) fn fight(
         let sky = &mut *sky;
         let people = targets(&mut run, players.iter());
         sky.watch(&people, dt);
-        let prey = target(&people, pos.tile, bout.count);
+        let prey = bout.target(&boss, &people, pos.tile, LOSES_SIGHT);
         if bout.phase == 0 && boss.health_share() < DESPERATE {
             bout.phase = 1;
             effects.jolt(8.0);

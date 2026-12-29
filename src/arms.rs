@@ -355,6 +355,8 @@ pub struct Bullet {
     is_hot: bool,
     trick: Trick,
     is_theirs: bool,
+    /// Branch bosses cannot answer shots fired from the train.
+    from_train: bool,
     /// Which of the players has fired it.
     by: Option<usize>,
     /// Who has earned what it kills. A watchdog shoots for whoever has placed it.
@@ -424,6 +426,7 @@ pub fn spawn_nail(
         is_hot: false,
         trick: Trick::None,
         is_theirs: true,
+        from_train: false,
         by: None,
         earner: None,
         has_hit: Vec::new(),
@@ -877,6 +880,7 @@ pub fn shoot(
                 is_hot: held.has(Part::Hot),
                 trick: shape.trick,
                 is_theirs: false,
+                from_train: player.aboard,
                 by: Some(run.turn()),
                 earner: Some(run.turn()),
                 has_hit: Vec::new(),
@@ -1026,6 +1030,9 @@ pub fn fly_bullets(
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
                     }
+                    if bullet.from_train && other.is_boss() {
+                        continue;
+                    }
                     if !ground.is_clear(bullet.at, other.nearest(there.tile, bullet.at)) {
                         continue;
                     }
@@ -1102,6 +1109,7 @@ pub fn fly_bullets(
                         .iter()
                         .filter(|(who, other, there, ..)| {
                             other.can_be_hurt()
+                                && !(bullet.from_train && other.is_boss())
                                 && !bullet.has_hit.contains(who)
                                 && there.tile.distance(from) < JUMPS
                                 && ground.is_clear(from, there.tile)
@@ -1185,7 +1193,7 @@ pub fn fly_bullets(
         }
         if is_spent || bullet.left <= 0.0 {
             if bullet.trick == Trick::Burns {
-                pour_slag(&mut commands, &art, &ground, bullet.at, bullet.earner);
+                pour_slag(&mut commands, &art, &ground, &bullet);
             }
             commands.entity(entity).despawn();
         }
@@ -1212,6 +1220,7 @@ pub struct Slag {
     /// Until it burns them again.
     wait: f32,
     earner: Option<usize>,
+    from_train: bool,
 }
 
 const SLAG_BURNS_FOR: f32 = 4.0;
@@ -1220,7 +1229,8 @@ const SLAG_EVERY: f32 = 0.4;
 const SLAG_HARM: f32 = 2.2;
 
 /// Aboard it goes out at once, or it would burn the floor.
-fn pour_slag(commands: &mut Commands, art: &Art, ground: &Ground, at: Vec2, earner: Option<usize>) {
+fn pour_slag(commands: &mut Commands, art: &Art, ground: &Ground, bullet: &Bullet) {
+    let at = bullet.at;
     let side = ground.side(at.x < TRAIN_WIDTH);
     let place = Pos::at(at, side.floor() + 1.0);
     let glowing = Color::srgb(3.2, 1.0, 0.25);
@@ -1250,7 +1260,8 @@ fn pour_slag(commands: &mut Commands, art: &Art, ground: &Ground, at: Vec2, earn
         Slag {
             left: SLAG_BURNS_FOR,
             wait: 0.0,
-            earner,
+            earner: bullet.earner,
+            from_train: bullet.from_train,
         },
         place,
         Glow::new(Vec3::new(1.0, 0.4, 0.1), 130.0, 1.0)
@@ -1284,6 +1295,9 @@ pub fn burn_slag(
         slag.wait = SLAG_EVERY;
         for (mut other, there, _) in strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn) {
             let is_in = !other.aboard && there.tile.distance(at.tile) < SLAG_REACHES;
+            if slag.from_train && other.is_boss() {
+                continue;
+            }
             if is_in && other.can_be_hurt() && ground.is_clear(at.tile, there.tile) {
                 other.hurt(SLAG_HARM, Vec2::ZERO, false, slag.earner);
                 other.burns = other.burns.max(0.8);
@@ -1382,6 +1396,7 @@ pub fn keep_watch(
             trick: Trick::None,
             is_theirs: false,
             by: None,
+            from_train: false,
             earner: Some(builder),
             has_hit: Vec::new(),
         };

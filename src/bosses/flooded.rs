@@ -102,7 +102,7 @@ pub(super) fn fight(
             continue;
         };
         // One dive belongs to one person, so that the circles follow each other.
-        let prey = arena.prey(pos.tile, bout.count, &boss);
+        let prey = arena.prey(pos.tile, &mut bout, &boss);
         let is_dry = arena.run.flooded.active && arena.run.flooded.level == 0;
         let hurry = usize::from(bout.phase > 0);
         if is_dry && bout.step < STRANDED {
