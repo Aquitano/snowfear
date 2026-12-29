@@ -93,6 +93,10 @@ impl Field {
         self.active[who].map(|cast| cast.tool)
     }
 
+    pub fn remove(&mut self, who: usize) {
+        self.active[who] = None;
+    }
+
     pub fn remaining(&self, who: usize) -> Option<f32> {
         self.active[who]
             .filter(|c| c.tool != Land::Institute)
