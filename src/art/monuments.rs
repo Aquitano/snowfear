@@ -980,12 +980,11 @@ fn field_tool(land: Land) -> Model {
             stove
         }
         Land::Institute => base
-            .cylinder([0., -5., 11.], 1, 5., 10., COPPER)
-            .cylinder([0., -6., 11.], 1, 7., 2., FRAME)
-            .cylinder([0., 4., 11.], 1, 7., 2., FRAME)
-            .cylinder([0., 6., 11.], 1, 2., 2., light)
-            .capsule([0., 8., 11.], [4., 8., 14.], 1.2, EDGE)
-            .cylinder([4., 8., 14.], 1, 1.4, 4., OAK),
+            .cuboid([-3., -3., 5.], [3., 3., 17.], SLATE)
+            .cuboid([-2., -2., 17.], [2., 2., 24.], light)
+            .cuboid([-4., -4., 24.], [4., 4., 26.], EDGE)
+            .capsule([-7., 0., 8.], [-7., 0., 22.], 1.2, COPPER)
+            .capsule([7., 0., 8.], [7., 0., 22.], 1.2, COPPER),
         Land::Ice => {
             let mut trap = base.cylinder([0., 0., 4.], 2, 5., 5., CRYSTAL);
             for i in 0..6 {

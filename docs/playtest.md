@@ -51,7 +51,7 @@ In co-op everyone picks their own starting skills under Legacy in the lobby. The
 
 | Thing | Value |
 | --- | --- |
-| Coal at the start | 8 |
+| Coal at the start | 12 in the Works, 6 to 14 [depending on the land](#the-way-through-the-lands) |
 | One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, with the better boiler 110 s |
 | No coal | The boards under each window burn: 2 blows with the right button, 2 wood. What stands in the train takes 3 blows and gives all its wood and half its scrap. What is bolted down leaves its frame and can be filled again. The first time the stores run dry he says "No coal. Everything in here burns." What burns glows when less than 15 s of fuel are left |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
@@ -124,6 +124,8 @@ Whoever stays at a stop gets visitors, at the first one too. The clock runs from
 
 A bot that works carefully in the first car alone reached five stops in 24 of 28 rounds, in 9 to 12 minutes, and left nearly every stop before the first call. The same bot got 26 of 28 before there were the last three places. Three of the four rounds ended on the frozen lake and one in Camp 12. One that never left the first stop was dead after 502 to 615 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
 
+The older bot runs above and in the coal table gave the bot Thick Skin at every lesson. The bots now choose from the cards dealt. Run `cargo test how_the_bands -- --ignored --nocapture` to compare one to four players over eight departures.
+
 ## Coal
 
 | Warm cars behind the first | A ride | 100 s at a stop | A full stove lasts on a ride | The careful bot after six stops |
@@ -162,10 +164,9 @@ The bot goes out twice at each stop, takes any way it is offered, never switches
 
 Every ordinary stop has a second district beyond the platform. The service road runs behind the last car. Hold G for the map. The gold square moves from the control to the case, and the controls keep working when you put the map away. Time passes while you read. The [field guide](expeditions.md) lists the tools, local hazards and shortcuts.
 
-- After opening the case, hold G to trace the walk home. Ship a bag, then check that the trail skips the office for you and still visits it for a friend with a ticket. Watch for the post to light when the load arrives.
+- Ship a bag and watch for the post to light when the load arrives.
 - Visit a land twice. A second case should still give three embers, ammunition, a flare and coal. Its tool appears only once in the collection.
 - Open a case with two players at once. There is one supply drop. Both can use the tool separately with C. X changes only your own selection.
-- Set the rescue reel with C. Walk around a corner and check that the violet cable bends around the wall. Press C again. Only the owner should reel back. Have a friend shut the plant gate across the cable mid-pull. Reopen it and press C to finish the trip.
 - Spend a charge, board, step out and try again. Without a field charger you have to wait for the next stop.
 - In the solo tour, press U after arriving at a regular stop. Press Q away from the furniture, move between rows with W and S, then across the six wall patterns with A and D. Put one between two windows and finish it with E. Make sure the doorway stays clear.
 - Move the drying rack and brine coils to a different warm car. Recovery and the slowing effect should move with them. A cold car should leave them dark.
@@ -249,7 +250,7 @@ Whoever does not get on is helped in steps. After 35 s the next place flashes ev
 4. Either pump can be primed after power returns. Check the green tanks in the laboratory and the blue intake fan in the gallery. The first opens a shortcut to the platform. Each cuts the unshielded dose rate by 35%, keeps the Custodian open for 0.8 seconds longer, lets its rods burn out sooner and shuts one of the six jets of the vessel. Both leave the beam one arm. A tank in the hall glows blue for each.
 5. The sleepers react within 1.6 tiles. Hold E for 2.4 seconds at the cradle. Power fails, the lights change colour and the Custodian wakes. The first sleeper rises after 3 seconds, then another every 2.5 seconds. Crawlers climb out of a pool that somebody can see after 14 seconds, then every 16, and drop rounds.
 6. Extracting the core switches "Nothing hurts me" off, so key 4 leads into a real fight. The hall stays warm for it. The Custodian breaks at 66% and at 32% of its health. Check that it never stands for more than 1.5 seconds unless its vents are open and blue. That takes a ram into a tank or a wall, or a landing on a rod in the floor, and lasts 2.2 seconds without a pump. In the second phase the crane carries it over the hall. In the third the vessel blows steam and turns its beam by turns. Cover blocks shots, steam and the beam, but nothing that falls. Destroying the Custodian wins the round and unlocks the Organ gun.
-7. The case takes both hands and reduces speed to 60%. You can walk through the train door with it. Dashing, using a field tool and reeling in a rescue line are blocked. Striking or shooting puts it down. Reclaim it with E. A closed plain door holds for 6 seconds against one pursuer, a steel one for 14 seconds.
+7. The case takes both hands and reduces speed to 60%. You can walk through the train door with it. Dashing, using a field tool and recalling a beacon are blocked. Striking or shooting puts it down. Reclaim it with E. A closed plain door holds for 6 seconds against one pursuer, a steel one for 14 seconds.
 
 The core adds up to 8 units of dose per second in the hall, capped at 70. Carrying the case adds 0.3 per second. Dose recovers at 0.14 per second away from the source. The lab locker holds a counter.
 
@@ -273,6 +274,9 @@ under "City, ice and institute" on the debug page counts one without a fight.
 | Breakwater line | Carry lightly and step ashore to rest the ice | The Icebound jumps at people, and a circle and then a ring around it come down, so step back in after the circle. Each landing cracks the ice, and where it lands twice, it falls in and is open for 1.8 s. It hurls its anchor along a lane and hauls itself after it, or swings it around itself, and right beside it is safe then. Below 50 % it sheds its ice, slides up to three times in a row and hurls three anchors, and two walkers climb out of the water | 3 shared scrap and 2 personal embers each |
 | Flooded station | Throw the pump switch and watch the lower concourse change | The Drowned swims to people under water, where one sees its wake, and comes up in marked circles, two or three in a row. It also sends a swell along a lane, lets six spouts rise around somebody and then one in the middle, and draws whoever is near towards its fists. Below 50 % it is faster, a ring follows the last circle, a second swell comes to one side of the first, and two walkers come up. With the pumps on it lies stranded, then crawls to the switch and tears out the cables. Whoever stays close makes it stop to slam | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 | Crevasse line | Leave the marked ground, on foot or with a dash | Lead the maw into a rock while it ploughs after you, or let it bite a burning flare, and it lies open longer | 3 shared scrap and 2 personal embers each |
+
+Step off the train to shoot a branch boss. Shots fired aboard cannot hurt it, even through an open door.
+A hit from beyond its sight can draw a counterattack.
 
 No boss has armour. Every blow is marked on the ground at least 0.6 s ahead, and some of its big moves
 leave a boss open. The maw cannot be hit under the ice, and takes everything above it. The Smelter and the
