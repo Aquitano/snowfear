@@ -75,7 +75,7 @@ In co-op everyone picks their own starting skills under Legacy in the lobby. The
 | A crowd | At most two strike at the same person at once. The others go around to their back. Shooters and those with a move of their own do not count |
 | Hopping aside | From the first hard stop on, a light one that has just been hit with the bar hops aside from the next blow within 1.5 s. It cannot do that while it winds up |
 | Dash | 1.7 tiles in 0.17 s, ready again after 1.1 s. It waits until 0.12 s after a click with the bar, and nobody strikes or shoots during it |
-| Aiming | From above, a line runs around the body the pointer means: pale while it is too far, red as soon as the bar or the loaded gun reaches it |
+| Aiming | From above, a faint line runs around the body the pointer means: grey while it is too far, a little red as soon as the bar or the loaded gun reaches it |
 | Brute | Lifts its hammer for 0.75 s. Before a charge it no longer turns in the last 0.45 s, and it hits what is within 0.95 tiles of its way. Whoever steps back from a blow is not charged |
 | Kill | What it is worth jumps out 0.33 s after the last blow at the latest |
 | Other train alongside | The fire burns as at a stop, and the stove gives next to no warmth back |

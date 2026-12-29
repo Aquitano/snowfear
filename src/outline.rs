@@ -22,12 +22,13 @@ use crate::{
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Line {
     Own,
-    /// Around the body that the pointer means: red as soon as a blow or a shot would reach it, and pale before that.
+    /// Around the body that the pointer means: a little red as soon as a blow or a shot would reach it, and
+    /// grey before that. Fainter than one's own, because one should watch how the body moves and not the line.
     Foe,
 }
 
-const REACHED: Color = Color::srgb(2.4, 0.4, 0.2);
-const TOO_FAR: Color = Color::srgb(1.0, 1.1, 1.25);
+const REACHED: Color = Color::srgb(0.72, 0.44, 0.4);
+const TOO_FAR: Color = Color::srgb(0.55, 0.57, 0.61);
 
 pub struct OutlinePlugin;
 
