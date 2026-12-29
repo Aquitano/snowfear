@@ -67,12 +67,15 @@ impl Drive {
             }
             return Look::MineCage(on);
         }
+        if self.stop == Stop::Glasshouse {
+            return Look::SeedWindow(on);
+        }
         let speed = match self.stop {
             Stop::DrillCamp if on => {
                 *height = (*height - dt * 17.).max(7.);
                 if *height > 7. { 18. } else { 6. }
             }
-            Stop::Timber if on => 11.,
+            Stop::Timber if on => 5.5,
             Stop::Yard if !on => 19.,
             Stop::ColdStore if !on => 13.,
             Stop::Express => {
@@ -84,7 +87,8 @@ impl Drive {
             }
             _ => 0.,
         };
-        self.phase = (self.phase + speed * dt) % 8.;
+        let frames = if self.stop == Stop::Timber { 32. } else { 8. };
+        self.phase = (self.phase + speed * dt) % frames;
         Look::Rotor(self.stop, self.phase as u8)
     }
 }
@@ -100,6 +104,7 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
         Stop::DrillCamp => Some([0., 0., 21.]),
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),
+        Stop::Glasshouse => Some([-18., 39., 51.]),
         Stop::ColdStore => Some([9., 46., 37.]),
         Stop::Yard => Some([0., 43., 58.]),
         _ => None,
@@ -117,10 +122,10 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
                 art.sprite(frame),
             ));
         }
-        let look = if stop == Stop::Pit {
-            Look::MineCage(false)
-        } else {
-            Look::Rotor(stop, 0)
+        let look = match stop {
+            Stop::Pit => Look::MineCage(false),
+            Stop::Glasshouse => Look::SeedWindow(false),
+            _ => Look::Rotor(stop, 0),
         };
         commands.spawn((
             AtStop,
@@ -427,6 +432,7 @@ pub fn show(
         (&StreetLamp, &mut Glow, &mut Sprite, &mut Anchor),
         (Without<Landmark>, Without<Accent>, Without<Drive>),
     >,
+    surfaces: Query<&Pos, (With<super::Indicator>, Without<Drive>, Without<Accent>)>,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
 ) {
@@ -510,6 +516,25 @@ pub fn show(
     *next -= dt;
     if *next <= 0. {
         *next = air(&mut commands, &art, origin, stop, t, on, hub);
+        if land == Land::Woods && on {
+            // Stagger the wisps so the feet and the resin stay visible.
+            for at in &surfaces {
+                let patch = (at.tile.x + at.tile.y * 3.) as usize;
+                if patch % 7 == (t * 5.) as usize % 7 {
+                    puff(
+                        &mut commands,
+                        &art,
+                        *at,
+                        t,
+                        Vec2::new(0.24, -0.12),
+                        13.,
+                        17.,
+                        0.55,
+                        Color::WHITE,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -666,6 +691,32 @@ fn air(
         ),
         _ => return 0.21,
     };
+    puff(
+        commands,
+        art,
+        place(origin, tip),
+        t,
+        drift,
+        rise,
+        size,
+        alpha,
+        colour,
+    );
+    wait
+}
+
+fn puff(
+    commands: &mut Commands,
+    art: &Art,
+    at: Pos,
+    t: f32,
+    drift: Vec2,
+    rise: f32,
+    size: f32,
+    alpha: f32,
+    colour: Color,
+) {
+    let count = (t * 13.) as usize;
     let (mut sprite, anchor) = art.sprite(Look::Puff((count % 3) as u8));
     sprite.color = colour;
     commands.spawn((
@@ -685,11 +736,10 @@ fn air(
             to: Vec2::new(size, size * 0.72),
             alpha,
         },
-        place(origin, tip),
+        at,
         Layer::NearSide,
         Nudge(6.),
     ));
-    wait
 }
 
 #[cfg(test)]

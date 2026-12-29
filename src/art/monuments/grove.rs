@@ -68,6 +68,40 @@ pub(super) fn woodmill() -> Model {
     m.cuboid([-28., 37., 50.], [11., 39., 57.], SAP)
 }
 
+/// The third tin left a clean patch on the sill.
+pub(super) fn seed_window(clear: bool) -> Model {
+    let mut m = Model::new()
+        .cuboid([-22., 0., 0.], [22., 3., 21.], COPPER)
+        .cuboid([-23., 0., -1.], [23., 9., 2.], OAK);
+    if !clear {
+        return m.cuboid([-20., 3., 2.], [20., 5., 19.], CRYSTAL);
+    }
+    m = m
+        .cuboid([-20., 3., 2.], [20., 4., 19.], plain(SOOT))
+        .cuboid([1., 4., 2.], [9., 8., 2.5], plain(PALE));
+    for (x, name) in [(-15., "IDA"), (-5., "LEO"), (15., "EVA")] {
+        m = m
+            .cuboid([x - 4., 4., 2.], [x + 4., 8., 13.], PAINT)
+            .cuboid([x - 4.4, 4., 12.], [x + 4.4, 8.4, 14.], COPPER)
+            .cuboid([x - 4., 8., 4.], [x + 4., 8.3, 10.], plain(PAPER));
+        for (i, letter) in name.bytes().enumerate() {
+            let ink = platforms::letter(letter);
+            for bit in 0..15 {
+                if ink & (1 << bit) != 0 {
+                    let left = x - 3.3 + (i * 4 + 2 - bit % 3) as f32 * 0.6;
+                    let base = 5. + (bit / 3) as f32 * 0.8;
+                    m = m.cuboid(
+                        [left, 8.3, base],
+                        [left + 0.6, 8.6, base + 0.8],
+                        plain(SOOT),
+                    );
+                }
+            }
+        }
+    }
+    m
+}
+
 /// A hot house made of two unequal gables. Each side of the greenhouse is
 /// made of individual panes. A tree has broken the high ridge.
 pub(super) fn nursery() -> Model {

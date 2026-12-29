@@ -114,6 +114,7 @@ pub enum Cue {
     LampsCatch,
     /// The regulator, and a valve that lets steam in.
     WheelTurns,
+    LiftBell,
     ValveOpens,
     /// The whistle of a boiler under too much pressure, and how that ends.
     BoilerWarns,

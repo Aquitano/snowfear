@@ -87,6 +87,19 @@ fn the_shuttle_takes_its_rider_both_ways_even_with_the_keys_held() {
 }
 
 #[test]
+fn power_speeds_the_return_without_spending_the_surge_cell() {
+    let mut game = visit(KeyCode::Digit8, Stop::Parking);
+    game.tap(KeyCode::KeyE);
+    let start = approach(&mut game, Device::Tram { outbound: false });
+    let end = game.fixture(Action::Device(Device::Tram { outbound: true }));
+    game.work(start, 0.1);
+    game.wait(1.);
+    assert!(game.player().tram.is_none());
+    assert_eq!(game.place(), end + Vec2::Y);
+    assert!(game.run().expedition.field.ready(0));
+}
+
+#[test]
 fn the_airship_drops_its_cargo_and_the_drill_opens_the_ice() {
     let mut game = visit(KeyCode::Digit7, Stop::Camp);
     game.tap(KeyCode::KeyE);
@@ -127,7 +140,14 @@ fn the_institute_switch_reverses_the_field_then_calls_you_home() {
     game.tap(KeyCode::KeyE);
     assert_eq!(game.place(), here);
     game.hold(KeyCode::KeyE, 0.7);
-    assert_eq!(game.place(), Vec2::new(5.5, crate::train::DOOR_Y));
+    let home = Vec2::new(5.5, crate::train::DOOR_Y);
+    assert!(game.player().tram.is_some());
+    game.hold(KeyCode::KeyW, 1.);
+    let midway = game.place();
+    assert!(midway.distance(here) > 5. && midway.distance(home) > 5.);
+    game.wait(1.4);
+    assert!(game.player().tram.is_none());
+    assert_eq!(game.place(), home);
     assert!(!game.player().aboard);
 }
 
@@ -241,6 +261,9 @@ fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
         let mut patient = new_stranger(Breed::Ballista, false).hunt_at_once();
         patient.set_health(10.);
         game.send(patient, from + Vec2::X * 3., 0.);
+        let mut walker = new_stranger(Breed::Walker, false).hunt_at_once();
+        walker.set_health(10.);
+        game.send(walker, from + Vec2::X * 2., 0.);
         if interrupt {
             game.0.world_mut().get_mut::<Stranger>(id).unwrap().hurt(
                 1.,
@@ -253,6 +276,12 @@ fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
         }
         game.wait(1.52);
         let world = game.0.world_mut();
+        let walker = world
+            .query::<&Stranger>()
+            .iter(world)
+            .find(|unit| unit.breed == Breed::Walker)
+            .unwrap();
+        assert_eq!(walker.health(), 10.);
         let patient = world
             .query::<&Stranger>()
             .iter(world)

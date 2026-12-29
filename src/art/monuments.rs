@@ -125,9 +125,16 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for wet in [false, true] {
         models.push((Look::MineCage(wet), works::cage(wet)));
     }
+    // The repaired spoke is unique, so the mill needs a full turn.
+    for frame in 0..32 {
+        models.push((
+            Look::Rotor(Stop::Timber, frame),
+            works::flywheel(Stop::Timber, frame),
+        ));
+    }
     for frame in 0..8 {
         models.push((Look::Rotor(Stop::DrillCamp, frame), ice::screw(frame)));
-        for stop in [Stop::ColdStore, Stop::Yard, Stop::Timber, Stop::Express] {
+        for stop in [Stop::ColdStore, Stop::Yard, Stop::Express] {
             let rotating = if stop == Stop::Express {
                 air_mail::propeller(frame)
             } else {
@@ -152,6 +159,15 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     models.extend([
         (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
+        (Look::SeedWindow(false), grove::seed_window(false)),
+        (Look::SeedWindow(true), grove::seed_window(true)),
+        (Look::ServiceLift, service_lift()),
+        (
+            Look::Counterweight,
+            Model::new()
+                .cuboid([-20., -10., 2.], [-13., 0., 18.], IRONWORK)
+                .cuboid([-21., -11., 8.], [-12., 1., 12.], PAINT),
+        ),
         (Look::Airdrop, airdrop()),
     ]);
 }
@@ -925,6 +941,30 @@ fn handcar() -> Model {
             .capsule([x, -9., 22.], [x, 4., 22.], 1.3, COPPER);
     }
     m
+}
+
+// A travelling hoist with the weight sliding in the left guide.
+fn service_lift() -> Model {
+    let mut m = Model::new()
+        .cuboid([-13., -11., 2.], [13., 11., 7.], FRAME)
+        .cuboid([-13., -11., 6.], [13., 11., 7.], OAK)
+        .cuboid([-13., -11., 38.], [13., 11., 41.], PAINT)
+        .cuboid([-7., -12., 35.], [7., -11., 38.], LIGHT)
+        .cylinder([-16., -6., 55.], 1, 6., 4., COPPER)
+        .cylinder([0., -6., 55.], 1, 6., 4., COPPER)
+        .capsule([-16., -4., 61.], [0., -4., 61.], 1., EDGE);
+    for x in [-12., 12.] {
+        m = m
+            .cylinder([x, -10., 7.], 2, 1.4, 32., IRONWORK)
+            .capsule([x, -5., 41.], [0., -5., 55.], 1.2, EDGE)
+            .capsule([x, -9., 20.], [x, 9., 20.], 1., COPPER)
+            .cylinder([x, 9., 6.], 2, 1., 15., IRONWORK);
+    }
+    m.cylinder([-16., -5., 3.], 2, 0.95, 52., EDGE).cuboid(
+        [-20., -8., 2.],
+        [-11., -3., 5.],
+        IRONWORK,
+    )
 }
 
 fn airdrop() -> Model {
