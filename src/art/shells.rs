@@ -119,14 +119,11 @@ fn whole(look: Look) -> Option<Shell> {
             worn,
         } => halts::whole_wall(ruin, arms, kind, worn),
         Look::Roofs(stop) => stops::roofs(stop)?,
-        Look::Freight(monuments::freight::Part::Track(collar)) => {
-            return Some(monuments::freight::girder(collar).suspended());
-        }
-        Look::Freight(monuments::freight::Part::Cargo(_)) => {
-            return Some(MODELS.get(&look)?.suspended());
-        }
-        Look::Freight(monuments::freight::Part::Office(stop)) => {
-            monuments::freight::from_the_road(stop)?
+        Look::Freight(part) => {
+            // Keep the undersides. A model on the line can hang high above the road.
+            let detail = monuments::freight::from_the_road(part);
+            let model = detail.as_ref().or_else(|| MODELS.get(&look))?;
+            return Some(model.suspended());
         }
         Look::TrafficLight => city::signal(),
         Look::Bollard(land, across) => monuments::cover(land, across, true),

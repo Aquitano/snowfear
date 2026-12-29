@@ -106,10 +106,15 @@ fn pier(load: bool) -> Model {
 
 /// The crossarm reaches one tile over the road. The wheels pass below it.
 fn pole() -> Model {
-    Model::new()
-        .cuboid([-3., -3., 0.], [3., 3., 12.], IRONWORK)
-        .cuboid([-2., -2., 11.], [2., 2., 100.], OAK)
-        .cuboid([-3., -3., 73.], [3., 3., 77.], ENAMEL)
+    crossarm(
+        Model::new()
+            .cuboid([-3., -3., 0.], [3., 3., 12.], IRONWORK)
+            .cuboid([-2., -2., 11.], [2., 2., 100.], OAK),
+    )
+}
+
+fn crossarm(m: Model) -> Model {
+    m.cuboid([-3., -3., 73.], [3., 3., 77.], ENAMEL)
         .capsule([0., 1., 76.], [0., 12., 98.], 1.2, IRONWORK)
         .cuboid([-2., -5., 97.], [2., 20., 101.], IRONWORK)
         .cuboid([-3., -6., 101.], [3., 21., 103.], CAP)
@@ -152,20 +157,6 @@ fn track(collar: bool) -> Model {
     m
 }
 
-/// A rolled flange under the rail and a brace reaching from the flange to
-/// the return cable. The underside is what one sees from the road.
-pub(in crate::art) fn girder(collar: bool) -> Model {
-    let m = track(collar)
-        .cuboid([-8., -1.6, -1.6], [8., 1.6, -0.72], IRONWORK)
-        .cuboid([-8., -3.2, 3.75], [8., -1.8, 4.6], ENAMEL);
-    if !collar {
-        return m;
-    }
-    m.cuboid([-1., -3.8, -2.3], [1., 2.4, -1.75], FRAME)
-        .capsule([-7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
-        .capsule([7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
-}
-
 /// The bottom of the case is 27 pixels below the track on the journey.
 fn cargo(land: Land) -> Model {
     let paint = plain(ink(land)).rusty(0.16);
@@ -186,13 +177,93 @@ fn cargo(land: Land) -> Model {
     m.outlined()
 }
 
+fn office(stop: Stop, legend: &str) -> Model {
+    let land = stop.land();
+    let border = plain(ink(land));
+    let m = Model::new()
+        .cuboid([-43., -9., 54.], [43., 9., 59.], IRONWORK)
+        .cuboid([-46., -10., 59.], [46., 10., 62.], EDGE)
+        .cuboid([-39., -7., 60.], [39., 7., 83.], ENAMEL)
+        .cuboid([-40., 6., 59.], [40., 10., 81.], BLACK)
+        .cuboid([-39., 10., 59.], [39., 12., 61.], border)
+        .cuboid([-39., 10., 79.], [39., 12., 81.], border)
+        .cuboid([-43., -9., 81.], [43., 13., 84.], IRONWORK)
+        .cuboid([-44., -10., 84.], [44., 14., 87.], CAP)
+        // The right end carries the cable drive over the loading desk.
+        .cuboid([25., -1., 85.], [39., 21., 97.], IRONWORK)
+        .cuboid([25., -1., 97.], [39., 21., 100.], CAP)
+        .cylinder([32., 20., 91.], 1, 6., 4., FRAME)
+        .cylinder([32., 24., 91.], 1, 3., 2., BLACK);
+    let pitch = if legend.len() >= 7 { 2.15 } else { 2.7 };
+    let mut m = typeface(m, legend, [-6., 10., 70. - 2.5 * pitch], pitch, LIGHT);
+    for i in -3i32..=3 {
+        let x = 34. - 2. * i.abs() as f32;
+        let z = 69. + i as f32 * 2.;
+        m = m.cuboid(
+            [x - 2.5, 10., z],
+            [x + 1., 12., z + 2.1],
+            textured(ink(land), Texture::Glowing),
+        );
+    }
+    match land {
+        Land::Works => iron(m, stop),
+        Land::Woods => timber(m, stop),
+        Land::Waste => mail(m, stop),
+        Land::City => cinema(m, stop),
+        Land::Ice => frost(m, stop),
+        Land::Institute => optics(m, stop),
+    }
+    .outlined()
+}
+
+/// The long face of the pole, the underside of the rail and the dial
+/// above the road are hidden from the overhead camera.
+pub(in crate::art) fn from_the_road(part: Part) -> Option<Model> {
+    match part {
+        Part::Pole => Some(timber_pole()),
+        Part::Track(collar) => Some(girder(collar)),
+        Part::Office(stop) => Some(with_clock(office(stop, legend(stop)?))),
+        _ => None,
+    }
+}
+
+/// A single trunk in a cast iron shoe. The two pins pass right through the timber.
+fn timber_pole() -> Model {
+    let trunk = textured(WOOD, Texture::Log).grimy(0.35);
+    let mut m = Model::new()
+        .cylinder([0., 0., 0.], 2, 3.28, 1.65, IRONWORK)
+        .cylinder([0., 0., 1.5], 2, 2.66, 10.48, ENAMEL)
+        .cylinder([0., 0., 2.35], 2, 2.92, 0.72, BLACK)
+        .cylinder([0., 0., 11.58], 2, 2.96, 1.16, EDGE)
+        .cylinder([0., 0., 11.7], 2, 1.94, 86.4, trunk)
+        .cylinder([0., 0., 16.32], 2, 2.12, 1.24, IRONWORK)
+        .cylinder([0., 0., 69.5], 2, 2.12, 1.24, IRONWORK);
+    for z in [8., 75.] {
+        m = m.cylinder([-3.29, 0., z], 0, 0.76, 6.58, COPPER);
+    }
+    crossarm(m)
+}
+
+/// A rolled flange under the rail and a brace reaching from the flange to
+/// the return cable. The underside is what one sees from the road.
+fn girder(collar: bool) -> Model {
+    let m = track(collar)
+        .cuboid([-8., -1.6, -1.6], [8., 1.6, -0.72], IRONWORK)
+        .cuboid([-8., -3.2, 3.75], [8., -1.8, 4.6], ENAMEL);
+    if !collar {
+        return m;
+    }
+    m.cuboid([-1., -3.8, -2.3], [1., 2.4, -1.75], FRAME)
+        .capsule([-7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+        .capsule([7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+}
+
 /// Centre of the double-sided clock, with the hands in eyes/stage.rs.
-/// The poles hide the end of the sign. Hang it on the far side of the
-/// cable, clear of the case travelling at y = 16, z = 64..91.
+/// The poles hide the end of the sign. Hang the clock past the cable
+/// so both faces are visible from the road.
 pub const CLOCK: Vec3 = Vec3::new(-45., 42., 76.);
 
-pub(in crate::art) fn from_the_road(stop: Stop) -> Option<Model> {
-    let m = office(stop, legend(stop)?);
+fn with_clock(m: Model) -> Model {
     let [x, y, z] = CLOCK.to_array();
     let face = textured(
         [0x3b3426, 0x736047, 0x947f56, 0xb9a376, 0xd5c594],
@@ -242,46 +313,7 @@ pub(in crate::art) fn from_the_road(stop: Stop) -> Option<Model> {
             };
         }
     }
-    Some(m)
-}
-
-fn office(stop: Stop, legend: &str) -> Model {
-    let land = stop.land();
-    let border = plain(ink(land));
-    let m = Model::new()
-        .cuboid([-43., -9., 54.], [43., 9., 59.], IRONWORK)
-        .cuboid([-46., -10., 59.], [46., 10., 62.], EDGE)
-        .cuboid([-39., -7., 60.], [39., 7., 83.], ENAMEL)
-        .cuboid([-40., 6., 59.], [40., 10., 81.], BLACK)
-        .cuboid([-39., 10., 59.], [39., 12., 61.], border)
-        .cuboid([-39., 10., 79.], [39., 12., 81.], border)
-        .cuboid([-43., -9., 81.], [43., 13., 84.], IRONWORK)
-        .cuboid([-44., -10., 84.], [44., 14., 87.], CAP)
-        // The right end carries the cable drive over the loading desk.
-        .cuboid([25., -1., 85.], [39., 21., 97.], IRONWORK)
-        .cuboid([25., -1., 97.], [39., 21., 100.], CAP)
-        .cylinder([32., 20., 91.], 1, 6., 4., FRAME)
-        .cylinder([32., 24., 91.], 1, 3., 2., BLACK);
-    let pitch = if legend.len() >= 7 { 2.15 } else { 2.7 };
-    let mut m = typeface(m, legend, [-6., 10., 70. - 2.5 * pitch], pitch, LIGHT);
-    for i in -3i32..=3 {
-        let x = 34. - 2. * i.abs() as f32;
-        let z = 69. + i as f32 * 2.;
-        m = m.cuboid(
-            [x - 2.5, 10., z],
-            [x + 1., 12., z + 2.1],
-            textured(ink(land), Texture::Glowing),
-        );
-    }
-    match land {
-        Land::Works => iron(m, stop),
-        Land::Woods => timber(m, stop),
-        Land::Waste => mail(m, stop),
-        Land::City => cinema(m, stop),
-        Land::Ice => frost(m, stop),
-        Land::Institute => optics(m, stop),
-    }
-    .outlined()
+    m
 }
 
 /// The upper windows are lit from the charging floor. The generators and
