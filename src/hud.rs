@@ -48,7 +48,7 @@ use crate::{
     furnish::{Placing, What},
     goal::{marked, missing},
     haunt::Haunt,
-    interact::{Action, REACH, placing_prompts, prompts},
+    interact::{Action, placing_prompts, prompts},
     intro::Opening,
     iso::{Pos, project, visible_if},
     journey::{Motion, arrives_in},
@@ -59,7 +59,6 @@ use crate::{
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
     spots::ice_danger,
     stops::Stop,
-    train::car_at,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
@@ -1993,8 +1992,7 @@ pub fn show_landing(
     }
 }
 
-/// Keeps the marker over a place that is urgent, or at the edge of the screen on the way there,
-/// and says over something unfinished what it takes.
+/// Show missing materials at the work site and keep the stove or whistle marker on screen.
 pub fn point_out(
     time: Res<Time<Real>>,
     run: Res<Run>,
@@ -2041,42 +2039,18 @@ pub fn point_out(
 
     let (mut transform, mut visibility) = marker.into_inner();
     let place = marked(&run, own.player.aboard)
-        .filter(|_| is_playing)
+        .filter(|&place| is_playing && (place != Action::Board || own.target.crossing.is_none()))
         .and_then(|place| {
             places
                 .iter()
                 .filter(|(action, _)| **action == place)
-                .min_by_key(|(_, at)| {
-                    // Point to the nearest warm car, or to the stove car if they are all cold.
-                    let cold = place == Action::Board
-                        && run.whistle == 0.0
-                        && run.is_cold_in(car_at(at.tile.y));
-                    let distance = if cold {
-                        at.tile.y
-                    } else {
-                        at.tile.distance_squared(own.tile)
-                    };
-                    (cold, FloatOrd(distance))
-                })
-        })
-        // The first coal comes before anything else, so its place is shown from anywhere.
-        .filter(|(action, at)| {
-            if **action == Action::Board && run.whistle > 0.0 {
-                return own.target.crossing.is_none();
-            }
-            run.awaits_first_coal() || at.tile.distance(own.tile) > REACH
+                .min_by_key(|(_, at)| FloatOrd(at.tile.distance_squared(own.tile)))
         });
     visibility.set_if_neq(visible_if(place.is_some()));
     let Some((action, at)) = place else {
         return;
     };
-    let above = match action {
-        Action::RouteTable | Action::Coupling => 28.0,
-        Action::Board => 48.0,
-        Action::StepOut => 14.0,
-        Action::Window => 56.0,
-        _ => 42.0,
-    };
+    let above = if *action == Action::Board { 48. } else { 42. };
     let wanted = on_screen(at.tile, at.height + above);
     let shown = wanted.clamp(
         Vec2::new(12.0, 52.0) - half,

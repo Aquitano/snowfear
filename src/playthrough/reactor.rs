@@ -299,12 +299,6 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
             assert!(!game.run().expedition.opened);
             game.tap(KeyCode::KeyE);
             assert!(game.run().expedition.opened, "drawer in {stop:?}");
-            let world = game.0.world_mut();
-            let mut guides = world.query::<&crate::expedition::guides::Guide>();
-            let guide = guides
-                .single(world)
-                .unwrap_or_else(|_| panic!("missing guide in {stop:?}"));
-            guide.check_route(world.resource::<Ground>(), stop);
 
             // The same swing must work even with no mouse or aim input.
             game.tap(KeyCode::KeyI);
@@ -482,7 +476,8 @@ fn whoever_is_stuck_gets_clearer_hints_until_they_get_on() {
     game.wait(10.0);
     assert_eq!(game.run().hint(), Hint::DrawsTheEye);
     game.wait(60.0);
-    assert_eq!(game.run().hinted(), Some(Action::Works(Works::Wheel)));
+    assert_eq!(game.run().hint(), Hint::Line);
+    assert_eq!(crate::goal::marked(&game.run(), false), None);
     game.run().station.let_the_wheel_be_found();
     game.frame();
     game.frame();

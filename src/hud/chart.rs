@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use super::{ACCENT, DIM, Font, Plate, TEXT, column, lettering, padded, placed, row};
 use crate::{
     art::{Art, icons::Icon, raster},
-    expedition::{Device, guides::Guide, kit},
+    expedition::{Device, kit},
     ground::Ground,
     interact::Action,
     iso::Pos,
@@ -135,7 +135,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         (Mark::Friend, "Crew"),
                         (Mark::Train, "Train"),
                         (Mark::Target, "Goal"),
-                        (Mark::Guide, "Guide"),
                         (Mark::Option, "Extra"),
                         (Mark::Door, "Shut"),
                         (Mark::Fire, "Heat"),
@@ -204,7 +203,6 @@ enum Mark {
     Friend,
     Train,
     Target,
-    Guide,
     Option,
     Door,
     Fire,
@@ -221,16 +219,6 @@ impl Mark {
             Self::Friend => (diamond <= 3, diamond == 2, CREW),
             Self::Train => (edge <= 3, edge <= 2, BRASS),
             Self::Target => (edge <= 4, edge == 3 || edge == 0, GOAL),
-            Self::Guide => {
-                let pole = offset.x == -2 && v.y <= 3;
-                let tip = 3 - (offset.y + 2).abs() - i32::from(pulse);
-                let flag = (-3..=0).contains(&offset.y) && (-1..=tip).contains(&offset.x);
-                (
-                    edge <= 4 && (offset.x < 0 || offset.y <= 1),
-                    pole || flag,
-                    0xffb0df,
-                )
-            }
             Self::Option => (
                 edge < 4 && v.min_element() <= 1,
                 edge < 3 && v.min_element() == 0,
@@ -336,27 +324,6 @@ impl Plan {
             for x in -half..=half {
                 self.dot(p + IVec2::new(x, y), ink);
             }
-        }
-    }
-
-    // Moving dashes point along the guide’s remaining walk. Draw the
-    // stops first-to-last, keeping the spacing across bends.
-    fn trail(&mut self, at: Vec2, guide: &Guide, now: f32) {
-        let mut start = self.project(at.floor().as_ivec2()).as_vec2();
-        let mut off = (now * 6.) % 4.;
-        for &there in guide.ahead() {
-            let end = self.project(there.floor().as_ivec2()).as_vec2();
-            let length = end.distance(start);
-            let dir = (end - start).normalize_or_zero();
-            while off < length {
-                let p = (start + dir * off).round().as_ivec2();
-                self.dot(p + IVec2::Y, 0x501d41);
-                self.dot(p, 0xffb0df);
-                self.dot((start + dir * (off + 1.)).round().as_ivec2(), 0xffecdf);
-                off += 4.;
-            }
-            off -= length;
-            start = end;
         }
     }
 
@@ -473,7 +440,7 @@ fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
         {
             return "Hold E at the blue crate to ship your load.";
         }
-        return crate::expedition::guides::directions(stop.land());
+        return "Case opened. Bring your haul aboard.";
     }
     if run.expedition.active {
         return "Follow the gold square to the case.";
@@ -581,12 +548,11 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    (foes, sites, tanks, freight, guides): (
+    (foes, sites, tanks, freight): (
         Query<(&crate::strangers::Stranger, &Pos)>,
         Query<(&crate::expedition::shelters::Burner, &Pos)>,
         Query<&Pos, With<crate::bosses::Tank>>,
         Query<&Pos, With<crate::expedition::freight::Carrier>>,
-        Query<(&Guide, &Pos)>,
     ),
     mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
@@ -657,8 +623,7 @@ pub fn update(
             &mut node,
             match symbol.0 {
                 Mark::Door => stop == Stop::Station,
-                Mark::Target => guides.is_empty(),
-                Mark::Guide => !guides.is_empty(),
+                Mark::Target => !run.expedition.opened,
                 Mark::Fire => !sites.is_empty(),
                 Mark::Freight => {
                     !freight.is_empty()
@@ -671,10 +636,6 @@ pub fn update(
     let mut plan = Plan::new(stop);
     plan.draw(&ground, stop, run.cars_open);
     let cell = |tile: Vec2| tile.floor().as_ivec2();
-    for (guide, pos) in &guides {
-        plan.trail(pos.tile, guide, now);
-        plan.mark(cell(pos.tile), Mark::Guide, now.fract() > 0.5);
-    }
     for (site, pos) in &sites {
         plan.mark(cell(pos.tile), Mark::Fire, site.lit);
     }
