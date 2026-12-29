@@ -156,20 +156,38 @@ pub(super) fn nursery() -> Model {
         for z in [32., (h + 31.) * 0.5, h - 8.] {
             m = m.cuboid([x - r - 2., -38., z], [x + r + 2., 38., z + 2.], COPPER);
         }
+    }
+    // The tall bay has the door and the seed cupboard above it. In the
+    // low bay, seedlings sit in a trough on top of the water coils.
+    m = service_door(m, -18., 39., SLATE);
+    m = m
+        .cuboid([1., 35., 3.], [39., 39., 28.], IRONWORK)
+        .cuboid([2., 36., 27.], [38., 43., 34.], OAK)
+        .cuboid([4., 38., 34.], [36., 42., 35.], plain(DARK_WOOD));
+    for i in 0..5 {
+        let x = 6. + i as f32 * 7.;
+        let tip = 41. + 3. * (i as f32).sin();
         m = m
-            .cuboid([x - 9., 37., 17.], [x + 9., 38., 44.], LIGHT)
-            .cuboid([x - 1., 37., 17.], [x + 1., 39., 44.], IRONWORK)
-            .cuboid([x - 12., 37., 44.], [x + 12., 46., 47.], SLATE);
+            .capsule([x, 40., 34.], [x, 40., tip], 1., NEEDLE)
+            .ellipsoid([x + 1.7, 40., tip], [2.8, 1.4, 1.6], plain(LEAF))
+            .ellipsoid([x - 1.6, 40., tip - 2.], [2.4, 1.4, 1.5], NEEDLE);
     }
-    for i in 0..9 {
-        let q = 3. + i as f32 * 4.;
-        m = m.capsule(
-            [q, 40., 17.],
-            [q, 41., 31. + 7. * (i as f32).sin()],
-            1.7,
-            NEEDLE,
-        );
+    for z in [8., 15., 22.] {
+        m = m.cylinder([5., 41., z], 0, 1.8, 30., COPPER);
     }
+    for x in [5., 35.] {
+        m = m
+            .cylinder([x, 41., 0.], 2, 2.2, 24., COPPER)
+            .cylinder([x, 41., 1.], 2, 3.4, 4., EDGE);
+    }
+    // A short flue outside the glass carries the boiler exhaust clear of the panes.
+    m = m.cylinder([38., 17., 7.], 2, 5., 94., IRONWORK).cylinder(
+        [38., 17., 99.],
+        2,
+        6.5,
+        5.,
+        EDGE,
+    );
     for (x, y, z) in [
         (-48., 0., 145.),
         (-9., 28., 142.),
