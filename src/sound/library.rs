@@ -99,7 +99,6 @@ impl Sound {
                 | Cue::LampsCatch
                 | Cue::CarOpens
                 | Cue::WheelTurns
-                | Cue::LiftBell
                 | Cue::ValveOpens
                 | Cue::BoilerWarns
                 | Cue::BoilerVents

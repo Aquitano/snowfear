@@ -2924,7 +2924,7 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
 }
 
 #[test]
-fn the_service_lift_only_takes_the_player_holding_the_switch() {
+fn a_second_player_holding_the_institute_switch_leaves_both_at_the_switch() {
     let mut pair = Group::playing();
     let stop = Stop::Laboratory;
     pair.on_all(|world| {
@@ -2940,17 +2940,13 @@ fn the_service_lift_only_takes_the_player_holding_the_switch() {
     pair.put(0, beside, 0., false);
     pair.put(1, beside, 0., false);
     pair.work(0, switch, 0., 0.2);
+    assert!(pair.run(0).expedition.active);
     pair.work(1, switch, 0., 0.8);
     pair.wait(2.6);
     pair.on_all(|world| {
         for (player, at) in world.query::<(&Player, &Pos)>().iter(world) {
-            let expected = if player.who == 0 {
-                beside
-            } else {
-                Vec2::new(5.5, crate::train::DOOR_Y)
-            };
             assert!(
-                at.tile.distance(expected) < 0.2,
+                at.tile.distance(beside) < 0.2,
                 "seat {} at {:?}",
                 player.who,
                 at.tile

@@ -733,18 +733,6 @@
   },
   {
    "sound": {
-    "Cue": "LiftBell"
-   },
-   "name": "lift_bell",
-   "files": [
-    "lift_bell_1.flac"
-   ],
-   "loop": false,
-   "volume": 0.218,
-   "heard": "The brake catches and the service bell rings once."
-  },
-  {
-   "sound": {
     "Cue": "WheelTurns"
    },
    "name": "wheel_turns",

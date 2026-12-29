@@ -298,8 +298,6 @@ pub enum Look {
     TramStop(u8),
     Handcar,
     SeedWindow(bool),
-    ServiceLift,
-    Counterweight,
     Airdrop,
     Strongbox(Stop, bool),
     Plant(reactor::Unit),

@@ -36,8 +36,6 @@ const CYCLE: f32 = 4.5;
 const WARNING: f32 = 1.2;
 const HANDCAR_SECONDS: f32 = 1.6;
 const CABLE_SECONDS: f32 = 1.;
-const LIFT_SECONDS: f32 = 2.4;
-const LIFT_HEIGHT: f32 = 84.;
 
 #[derive(Default, Debug)]
 pub struct Expedition {
@@ -62,9 +60,8 @@ pub struct Brittle;
 pub struct Supply;
 
 #[derive(Component)]
-pub struct Carriage {
+pub struct Handcar {
     rider: usize,
-    counterweight: bool,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -89,11 +86,11 @@ impl Device {
     }
 
     pub fn offered(self, run: &Run) -> bool {
-        let Journey::Docked(stop) = run.journey else {
+        if !run.is_docked() {
             return false;
-        };
+        }
         match self {
-            Self::Control => !run.expedition.active || stop.land() == Land::Institute,
+            Self::Control => !run.expedition.active,
             Self::Cache => !run.expedition.opened,
             Self::Freight => run.expedition.freight.available(run.turn()),
             Self::Tram { .. } => true,
@@ -106,9 +103,6 @@ impl Device {
             return Prompt::refused(key, "Wait for the train");
         };
         let label = match self {
-            Self::Control if stop.land() == Land::Institute && run.expedition.active => {
-                return Prompt::hold(key, "Ride the lift to the platform");
-            }
             Self::Control => operation(stop).0,
             Self::Cache if !run.expedition.active => {
                 return Prompt::refused(key, format!("{} first", operation(stop).0));
@@ -142,8 +136,7 @@ fn district(run: &Run) -> Option<Stop> {
     }
 }
 
-/// City cars follow a clear row. Institute cages lift out of the square
-/// before crossing above the buildings. Each seat has its own ride.
+/// Each player rides a separate handcar between the platform and the terminus.
 #[derive(Clone, Copy, Debug)]
 pub struct Ride {
     stop: Stop,
@@ -153,34 +146,19 @@ pub struct Ride {
 }
 
 impl Ride {
-    pub fn is_lift(&self) -> bool {
-        self.stop.land() == Land::Institute
-    }
-
     fn board(self, commands: &mut Commands, art: &Art, player: &mut Player) {
         player.shove = Vec2::ZERO;
         player.queued_dash = None;
         player.tram = Some(self);
         player.spared = 0.3;
-        let mut attach = |look, counterweight, height| {
-            commands.spawn((
-                AtStop,
-                Carriage {
-                    rider: player.who,
-                    counterweight,
-                },
-                Pos::at(self.from, height),
-                Layer::NearSide,
-                Nudge(-0.2),
-                art.sprite(look),
-            ));
-        };
-        if self.is_lift() {
-            attach(Look::ServiceLift, false, 0.);
-            attach(Look::Counterweight, true, 30.);
-        } else {
-            attach(Look::Handcar, false, 0.);
-        }
+        commands.spawn((
+            AtStop,
+            Handcar { rider: player.who },
+            Pos::at(self.from, 0.),
+            Layer::NearSide,
+            Nudge(-0.2),
+            art.sprite(Look::Handcar),
+        ));
     }
 
     pub fn advance(
@@ -191,12 +169,7 @@ impl Ride {
         dt: f32,
         cues: &mut MessageWriter<By>,
     ) -> bool {
-        let lift = self.is_lift();
         if player.aboard || run.journey != Journey::Docked(self.stop) || run.me.fallen.is_some() {
-            // A fallen passenger must be reachable by the rest of the crew.
-            if lift && !player.aboard && run.journey == Journey::Docked(self.stop) {
-                pos.tile = if self.time < 0.5 { self.from } else { self.to };
-            }
             pos.height = if player.aboard {
                 Side::Train.floor()
             } else {
@@ -204,9 +177,7 @@ impl Ride {
             };
             return false;
         }
-        let duration = if lift {
-            LIFT_SECONDS
-        } else if run.expedition.active {
+        let duration = if run.expedition.active {
             CABLE_SECONDS
         } else {
             HANDCAR_SECONDS
@@ -217,24 +188,13 @@ impl Ride {
         player.feet = player.facing;
         player.spared = 0.3;
         player.busy = true;
-        let ease = |x: f32| x * x * (3. - 2. * x);
-        // The first and last fifths are vertical. Stay at the landing
-        // until the cable has cleared the roofs.
-        let progress = if lift {
-            ((t - 0.2) / 0.6).clamp(0., 1.)
-        } else {
-            t
-        };
-        pos.tile = self.from.lerp(self.to, ease(progress));
-        pos.height = 7.;
-        if lift {
-            pos.height += LIFT_HEIGHT * ease((t.min(1. - t) * 5.).min(1.));
-        }
+        pos.tile = self.from.lerp(self.to, t * t * (3. - 2. * t));
         if t < 1. {
+            pos.height = 7.;
             player.tram = Some(self);
         } else {
             pos.height = 0.;
-            cues.write(by(if lift { Cue::LiftBell } else { Cue::Lands }));
+            cues.write(by(Cue::Lands));
         }
         true
     }
@@ -309,12 +269,6 @@ pub fn use_device(
         if !target.work(loading, time.delta_secs(), 0.55) {
             return;
         }
-    } else if device == Device::Control && run.expedition.active {
-        // The same key has just thrown the switch, maybe in the hand of somebody else.
-        let calling = allowed && key.held && (key.just || target.held > 0.);
-        if !target.work(calling, time.delta_secs(), 0.55) {
-            return;
-        }
     } else if !allowed || !key.just {
         return;
     }
@@ -378,16 +332,6 @@ pub fn use_device(
             } else {
                 "Three embers, ammunition, a flare and coal.".into()
             }));
-        }
-        Device::Control if run.expedition.active => {
-            Ride {
-                stop,
-                from: pos.tile,
-                to: Vec2::new(5.5, crate::train::DOOR_Y),
-                time: 0.,
-            }
-            .board(&mut commands, &art, &mut player);
-            cues.write(by(Cue::Winch));
         }
         Device::Control => {
             run.expedition.active = true;
@@ -468,7 +412,7 @@ pub fn use_device(
                 Land::Institute => (
                     Cue::LampsCatch,
                     operation(stop).1,
-                    "Hunters slow. Hold the switch for the lift.",
+                    "The field slows hunters. Find the gold case.",
                 ),
             };
             let hint = match stop {
@@ -480,7 +424,7 @@ pub fn use_device(
                 }
                 Stop::Post => "Walk in the moving light to get warm.",
                 Stop::Signals => "The green light stuns anything chasing you.",
-                Stop::Array => "Light slows hunters. Hold here for the lift.",
+                Stop::Array => "Light slows hunters. Find the gold case.",
                 _ => hint,
             };
             cues.write(by(sound));
@@ -562,9 +506,9 @@ pub fn live(
     mut people: Query<(&mut Player, &Pos), Without<Stranger>>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
     mut moving: Query<
-        (Entity, &mut Pos, Option<&Carriage>),
+        (Entity, &mut Pos, Option<&Handcar>),
         (
-            Or<(With<Carriage>, With<Supply>)>,
+            Or<(With<Handcar>, With<Supply>)>,
             Without<Player>,
             Without<Stranger>,
         ),
@@ -700,12 +644,6 @@ pub fn live(
                 .find(|(p, _)| p.who == car.rider && p.tram.is_some());
             if let Some((_, rider)) = riding {
                 at.tile = rider.tile;
-                let rise = (rider.height - 7.).max(0.);
-                at.height = if car.counterweight {
-                    30. + rise * 0.68
-                } else {
-                    rise
-                };
             } else {
                 commands.entity(entity).despawn();
             }
