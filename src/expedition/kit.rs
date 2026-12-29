@@ -8,7 +8,7 @@ use crate::{
     controls::{Button, Controls},
     effects::{Say, flash, ring, spray},
     ground::Ground,
-    iso::{Layer, Nudge, Pos, screen_to_tile_direction},
+    iso::{Layer, Nudge, Pos, project, screen_to_tile_direction},
     menu::Menu,
     mouse::Aim,
     natives::Harm,
@@ -65,6 +65,47 @@ impl Kit {
 pub struct Field {
     spent: [bool; SEATS],
     active: [Option<Cast>; SEATS],
+    lines: [RescueLine; SEATS],
+}
+
+#[derive(Default, Debug)]
+struct RescueLine {
+    /// From the anchor through the bends to the owner's feet.
+    points: Vec<Vec2>,
+    hauling: bool,
+}
+
+impl RescueLine {
+    /// Let out another length only when the old one catches a corner.
+    /// Walking back unwinds bends, including loops around the same building.
+    fn pay_out(&mut self, ground: &Ground, anchor: Vec2, here: Vec2) {
+        if self.points.last() == Some(&here) {
+            return;
+        }
+        if let Some(index) = self
+            .points
+            .iter()
+            .position(|&at| ground.can_walk_to(at, here, false))
+        {
+            self.points.truncate(index + 1);
+            self.points.push(here);
+        } else {
+            // Keep both ends of a disconnected cable. A closed gate shouldn't
+            // trigger a fresh map search every tick. C retries the route.
+            self.points = ground
+                .rescue_route(anchor, here)
+                .unwrap_or_else(|| vec![anchor, here]);
+        }
+    }
+
+    fn open(&self, ground: &Ground) -> bool {
+        self.points.len() >= 2
+            && ground.fits(self.points[0], false)
+            && self
+                .points
+                .array_windows()
+                .all(|&[start, end]| ground.can_walk_to(start, end, false))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +138,11 @@ impl Field {
         if self.active(who) == Some(Land::Waste) {
             self.active[who] = None;
         }
+        self.lines[who].hauling = false;
+    }
+
+    pub fn hauling(&self, who: usize) -> bool {
+        self.lines[who].hauling
     }
 
     pub fn remaining(&self, who: usize) -> Option<f32> {
@@ -124,7 +170,7 @@ pub fn guide(tool: Land) -> &'static str {
         Land::Waste => "Reel yourself toward the pointer.",
         Land::City => "Dash again. Faster recharge for 6s.",
         Land::Ice => "Aim to lay a slowing frost trap.",
-        Land::Institute => "Plant a beacon. Press C to return.",
+        Land::Institute => "Plant a beacon. Press C to reel in.",
     }
 }
 
@@ -145,7 +191,7 @@ fn endpoint(ground: &Ground, from: Vec2, step: Vec2) -> Vec2 {
 }
 
 pub fn use_tool(
-    controls: Res<Controls>,
+    mut controls: ResMut<Controls>,
     menu: Res<Menu>,
     aim: Res<Aim>,
     ground: Res<Ground>,
@@ -154,13 +200,13 @@ pub fn use_tool(
     mut commands: Commands,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &mut Pos)>,
+    player: Single<(&mut Player, &Pos)>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
 ) {
     if !controls.next_tool && !controls.use_tool {
         return;
     }
-    let (mut player, mut pos) = player.into_inner();
+    let (mut player, pos) = player.into_inner();
     let who = player.who;
     if menu.is_open() || run.me.fallen.is_some() || !run.is_docked() || run.ending.is_some() {
         return;
@@ -201,20 +247,23 @@ pub fn use_tool(
     }
     let here = pos.tile;
     if let Some(beacon) = run.expedition.field.active[who].filter(|c| c.tool == Land::Institute) {
-        if !ground.can_reach_on_foot(here, beacon.at) {
-            refuse("The route back to the beacon is sealed.");
-            return;
+        let line = &mut run.expedition.field.lines[who];
+        line.pay_out(&ground, beacon.at, here);
+        if !line.open(&ground) {
+            let Some(route) = ground.rescue_route(beacon.at, here) else {
+                refuse("The route back to the beacon is sealed.");
+                return;
+            };
+            line.points = route;
         }
+        line.hauling = true;
+        controls.lie_still();
         player.shove = Vec2::ZERO;
         player.queued_dash = None;
         player.spared = player.spared.max(0.5);
         player.busy = true;
-        pos.tile = beacon.at;
-        run.expedition.field.active[who] = None;
-        for at in [here, beacon.at] {
-            super::signal(&mut commands, &art, at, Land::Institute);
-        }
-        cues.write(by(Cue::LampsCatch));
+        super::signal(&mut commands, &art, here, Land::Institute);
+        cues.write(by(Cue::Winch));
         return;
     }
     if !run.expedition.field.ready(who) {
@@ -285,7 +334,7 @@ pub fn use_tool(
             (Cue::IceBreaks, 6.)
         }
         Land::Institute => {
-            if !ground.can_reach_on_foot(here, here) {
+            if !ground.fits(here, false) {
                 refuse("Place the beacon on open ground.");
                 return;
             }
@@ -330,6 +379,40 @@ pub fn tow(
     dt: f32,
 ) -> bool {
     let who = player.who;
+    if field.hauling(who) {
+        let line = &mut field.lines[who];
+        // Check the whole remaining cable before moving. A crewmate can
+        // close the gate during this very step, even far ahead of us.
+        if player.aboard
+            || player.dazed > 0.
+            || line.points.last() != Some(&pos.tile)
+            || !line.open(ground)
+        {
+            line.hauling = false;
+            return false;
+        }
+        line.points.pop();
+        let target = *line.points.last().unwrap();
+        let along = target - pos.tile;
+        let distance = WINCH_SPEED * dt;
+        let left = along.length();
+        player.feet = along.normalize_or_zero();
+        player.shove = Vec2::ZERO;
+        player.stride += left.min(distance);
+        // Follow the swept segment exactly. Sliding one axis at a time can
+        // catch a jamb even on a clear diagonal.
+        if left <= distance {
+            pos.tile = target;
+            if line.points.len() == 1 {
+                *line = RescueLine::default();
+                field.active[who] = None;
+            }
+        } else {
+            pos.tile += player.feet * distance;
+            line.points.push(pos.tile);
+        }
+        return true;
+    }
     let Some(cast) = field.active[who].filter(|c| c.tool == Land::Waste) else {
         return false;
     };
@@ -395,7 +478,19 @@ pub fn live(
                     }
                 }
             }
-            Land::Institute => continue,
+            Land::Institute => {
+                let Some((person, at)) = players.iter().find(|(p, _)| p.who == who) else {
+                    continue;
+                };
+                let fallen = run.person(who).is_none_or(|p| p.fallen.is_some());
+                let line = &mut run.expedition.field.lines[who];
+                if fallen || person.aboard || person.tram.is_some() || person.leap.is_some() {
+                    *line = RescueLine::default();
+                } else if !line.hauling {
+                    line.pay_out(&ground, cast.at, at.tile);
+                }
+                continue;
+            }
             Land::Works | Land::Waste => {}
         }
         cast.left -= dt;
@@ -445,14 +540,67 @@ fn deploy(commands: &mut Commands, art: &Art, owner: usize, tool: Land, at: Vec2
     }
 }
 
+#[derive(Component)]
+pub struct Cable(pub Vec2);
+
 pub fn show(
     mut commands: Commands,
     run: Res<Run>,
+    ground: Res<Ground>,
+    art: Res<Art>,
     time: Res<Time>,
     players: Query<(&Player, &Pos)>,
     mut deployed: Query<(Entity, &Deployed, &mut Pos, Option<&mut Glow>), Without<Player>>,
+    mut cable: Query<
+        (Entity, &mut Cable, &mut Pos, &mut Transform),
+        (Without<Player>, Without<Deployed>),
+    >,
 ) {
     let t = time.elapsed_secs();
+    // Share a pool of short lengths across seats. Each gets its own depth
+    // so the cable passes behind scenery as it crosses the map.
+    let mut lengths = cable.iter_mut();
+    for who in run.taken() {
+        let line = &run.expedition.field.lines[who];
+        if !line.open(&ground) {
+            continue;
+        }
+        for &[start, end] in line.points.array_windows() {
+            let count = start.distance(end).ceil() as usize;
+            if count == 0 {
+                continue;
+            }
+            let step = (end - start) / count as f32;
+            let way = project(step, 0.);
+            let width = if line.hauling { 3. } else { 2. };
+            let rotation = Quat::from_rotation_z(way.to_angle());
+            let scale = Vec3::new(way.length() + 1., width, 1.);
+            for index in 0..count {
+                let middle = Pos::at(start + step * (index as f32 + 0.5), 4.);
+                if let Some((_, mut cable, mut pos, mut transform)) = lengths.next() {
+                    cable.0 = step;
+                    *pos = middle;
+                    transform.rotation = rotation;
+                    transform.scale = scale;
+                } else {
+                    let (in_run, sprite, _) =
+                        crate::effects::speck(&art, super::tint(Land::Institute), 1.);
+                    commands.spawn((
+                        in_run,
+                        AtStop,
+                        Cable(step),
+                        middle,
+                        Layer::NearSide,
+                        sprite,
+                        Transform::from_rotation(rotation).with_scale(scale),
+                    ));
+                }
+            }
+        }
+    }
+    for (entity, ..) in lengths {
+        commands.entity(entity).despawn();
+    }
     for (entity, placed, mut pos, light) in &mut deployed {
         let Some(cast) = run.expedition.field.active[placed.owner] else {
             commands.entity(entity).despawn();

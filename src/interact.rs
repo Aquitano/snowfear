@@ -536,7 +536,8 @@ pub fn pick_target(
         && !opening.is_on()
         && player.placing.is_none()
         && player.leap.is_none()
-        && player.tram.is_none();
+        && player.tram.is_none()
+        && !run.expedition.field.hauling(player.who);
     target.just_hung = target.just_hung.filter(|&(id, pointer)| {
         let steady = match (pointer, aim.at) {
             (Some(from), Some(to)) => from.distance_squared(to) < 0.3 * 0.3,

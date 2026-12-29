@@ -146,9 +146,72 @@ fn the_beacon_waits_until_the_gate_is_open_again() {
     assert!(shut(&mut game, Door::Gate));
     game.tap(KeyCode::KeyC);
     assert_eq!(game.place(), inside);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
     game.click(gate);
     game.tap(KeyCode::KeyC);
+    assert!(game.place().y > inside.y && game.place().y < outside.y);
+    game.wait(0.4);
     assert_eq!(game.place(), outside);
+    assert_eq!(game.run().expedition.field.active(0), None);
+}
+
+#[test]
+fn a_friend_can_stop_a_rescue_line_by_closing_the_gate() {
+    let mut game = Game::with_so_many(2);
+    game.tap(KeyCode::Digit2);
+    game.wait_until(2., Game::is_in_control);
+    for seat in [1, 0] {
+        game.sit(seat);
+        game.skip_lessons();
+    }
+    game.arrive_late(Stop::Station);
+    game.clear_the_deck();
+    game.run().tries.is_unhurt = true;
+    game.run().kit.unlock(Land::Institute, 1);
+    game.work_in_there(Works::Wheel, Vec2::X * 1.2, 0.12);
+    game.work_in_there(Works::Door(Door::Gate), Vec2::Y * 2., 1.8);
+    let gate = game.part(Works::Door(Door::Gate));
+    let guard = game.place();
+    game.tap(KeyCode::KeyC);
+    game.sit(1);
+    let anchor = guard + Vec2::X;
+    game.put(anchor, 0., false);
+    game.tap(KeyCode::KeyC);
+    game.put(gate - Vec2::Y * 4., 0., false);
+    game.tap(KeyCode::KeyC);
+    assert!(game.run().expedition.field.hauling(1));
+
+    game.sit(0);
+    game.click(gate);
+    assert!(shut(&mut game, Door::Gate));
+    assert_eq!(game.place(), guard);
+    game.sit(1);
+    let stopped = game.place();
+    game.wait(0.5);
+    assert!(stopped.y < gate.y);
+    assert_eq!(game.place(), stopped);
+    assert!(!game.run().expedition.field.hauling(1));
+    game.sit(0);
+    game.click(gate);
+    game.sit(1);
+    game.tap(KeyCode::KeyC);
+    // E must not shut the gate as the winch pulls its owner into reach.
+    game.click(gate);
+    assert!(!shut(&mut game, Door::Gate));
+    game.wait(0.6);
+    assert_eq!(game.place(), anchor);
+    assert_eq!(game.run().expedition.field.active(1), None);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+
+    game.sit(0);
+    game.put(gate - Vec2::Y * 4., 0., false);
+    game.tap(KeyCode::KeyC);
+    assert!(game.run().expedition.field.hauling(0));
+    let fallen = game.place();
+    game.run().fall(Ending::Killed);
+    game.wait(0.5);
+    assert_eq!(game.place(), fallen);
+    assert!(!game.run().expedition.field.hauling(0));
 }
 
 #[test]
@@ -358,6 +421,7 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     game.tap(KeyCode::KeyJ);
     assert!(game.place().distance(cradle) < 0.3);
     game.tap(KeyCode::KeyC);
+    assert!(!game.run().expedition.field.hauling(0));
     assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
 }
 
