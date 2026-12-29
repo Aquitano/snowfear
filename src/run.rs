@@ -845,6 +845,7 @@ impl Run {
         let Some(person) = seat.and_then(|seat| seat.person) else {
             return;
         };
+        self.expedition.field.remove(who);
         // The crew has got that far, whoever is left. What one remembers of rounds alone is kept elsewhere.
         self.legacy.best_level = self.legacy.best_level.max(person.level);
         for loot in person.bag {

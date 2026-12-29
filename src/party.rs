@@ -1036,6 +1036,11 @@ impl Party {
                     continue;
                 };
                 if !guest.is_in {
+                    // This seat may have changed hands while the start was on its way.
+                    // Leave it empty this time so call_in can send the new guest's skills.
+                    if guest.progress != start.guests[seat - 1] {
+                        continue;
+                    }
                     let start = Start { you: seat, ..start };
                     host.link.send(guest.line, Note::Start(start));
                 }
