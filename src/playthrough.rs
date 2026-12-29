@@ -1391,6 +1391,22 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
 }
 
 #[test]
+fn moving_the_mouse_cannot_change_a_numbered_route() {
+    let mut game = Game::at_the_halt();
+    let second = game.run().forks[1].stop;
+    game.0
+        .world_mut()
+        .resource_mut::<Menu>()
+        .open(MenuKind::Routes);
+    game.0.insert_resource(Mouse {
+        row: Some(0),
+        ..default()
+    });
+    game.tap(KeyCode::Digit2);
+    assert!(matches!(game.run().journey, Journey::Leg { to, .. } if to == second));
+}
+
+#[test]
 fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     let mut game = Game::later_on();
     let mut run = game.run();
@@ -3115,8 +3131,6 @@ fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
 /// back before the cold bites, and on before anybody climbs in.
 struct Bot {
     game: Game,
-    /// For measuring retries, wait for a lesson and choose from the actual hand.
-    takes_cards: bool,
     /// Never leaves the first stop, and fights for it.
     stays: bool,
     /// Has been outside so many times at this stop.
@@ -3168,7 +3182,6 @@ impl Bot {
     fn sitting_at(game: Game, stays: bool) -> Self {
         Self {
             game,
-            takes_cards: false,
             stays,
             trips_out: 0,
             was_aboard: true,
@@ -3318,16 +3331,6 @@ impl Bot {
             run.scrap -= 1;
             run.me.rounds += 6;
         }
-    }
-
-    /// The page with the cards stops the world, wherever the bot is.
-    fn learn(&mut self) {
-        let mut run = self.game.run();
-        if run.me.lessons > 0 {
-            run.me.lessons -= 1;
-            run.me.perks.push(crate::learn::Perk::Skin);
-        }
-        *self.game.0.world_mut().resource_mut::<Menu>() = Menu::default();
     }
 
     /// Goes to something in the train and holds the left button on it.
@@ -3540,12 +3543,9 @@ impl Bot {
     fn think(&mut self) {
         self.let_go();
         self.since += THINKS;
-        if self.takes_cards && self.game.open_page() == Some(MenuKind::Learn) {
+        if self.game.open_page() == Some(MenuKind::Learn) {
             self.pick_skill();
             return;
-        }
-        if !self.takes_cards {
-            self.learn();
         }
         self.heap = None;
         let is_down = self.game.run().me.fallen.is_some();

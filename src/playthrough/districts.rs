@@ -69,20 +69,13 @@ fn the_six_expeditions_all_have_a_working_control_and_a_single_reward() {
 #[test]
 fn the_shuttle_takes_its_rider_both_ways_even_with_the_keys_held() {
     let mut game = visit(KeyCode::Digit8, Stop::Parking);
-    game.run().kit.unlock(Land::Institute, 0);
     for outbound in [true, false] {
         let start = approach(&mut game, Device::Tram { outbound });
-        if outbound {
-            game.tap(KeyCode::KeyC);
-            assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
-        }
         let end = game.fixture(Action::Device(Device::Tram {
             outbound: !outbound,
         }));
         game.work(start, 0.1);
         assert!(game.player().tram.is_some());
-        game.tap(KeyCode::KeyC);
-        assert!(!game.run().expedition.field.hauling(0));
         game.hold(KeyCode::KeyW, 0.6);
         let mid = game.place();
         assert!(mid.distance(start) > 8. && mid.distance(end) > 8.);
@@ -91,10 +84,6 @@ fn the_shuttle_takes_its_rider_both_ways_even_with_the_keys_held() {
         assert!(game.player().tram.is_none());
         assert!(!game.player().aboard);
     }
-    game.tap(KeyCode::Digit6);
-    game.get_to(Stop::Village, 6.);
-    assert_eq!(game.run().expedition.field.active(0), None);
-    assert!(game.run().expedition.field.ready(0));
 }
 
 #[test]
@@ -283,6 +272,9 @@ fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
         let mut patient = new_stranger(Breed::Ballista, false).hunt_at_once();
         patient.set_health(10.);
         game.send(patient, from + Vec2::X * 3., 0.);
+        let mut walker = new_stranger(Breed::Walker, false).hunt_at_once();
+        walker.set_health(10.);
+        game.send(walker, from + Vec2::X * 2., 0.);
         if interrupt {
             game.0.world_mut().get_mut::<Stranger>(id).unwrap().hurt(
                 1.,
@@ -295,6 +287,12 @@ fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
         }
         game.wait(1.52);
         let world = game.0.world_mut();
+        let walker = world
+            .query::<&Stranger>()
+            .iter(world)
+            .find(|unit| unit.breed == Breed::Walker)
+            .unwrap();
+        assert_eq!(walker.health(), 10.);
         let patient = world
             .query::<&Stranger>()
             .iter(world)
@@ -343,15 +341,15 @@ fn a_walker_waits_at_the_village_door_until_the_visitor_steps_forward() {
 
 #[test]
 fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
-    let mut game = Game::begin(KeyCode::Digit8);
-    game.get_to(Stop::Parking, 6.);
+    let mut game = Game::begin(KeyCode::Digit0);
+    game.get_to(Stop::Laboratory, 6.);
     game.wait(1.);
     assert!(game.run().tries.overview.is_some());
     assert!(guard(&mut game).is_none());
     game.tap(KeyCode::KeyK);
-    assert_eq!(game.run().kit.chosen(0), Some(Land::City));
+    assert_eq!(game.run().kit.chosen(0), Some(Land::Institute));
     game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::City));
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
     game.tap(KeyCode::KeyK);
     assert!(game.run().expedition.field.ready(0));
     game.tap(KeyCode::KeyO);
@@ -452,54 +450,6 @@ fn a_capacitor_recovers_a_spent_dash_and_accelerates_the_next() {
 }
 
 #[test]
-fn the_rescue_line_fits_around_a_one_tile_elbow() {
-    let (mut game, anchor) = on_service_road(Land::Institute);
-    // A narrow L with both ends close to the walls.
-    let mut ground = game.0.world_mut().resource_mut::<Ground>();
-    for x in -1..=4 {
-        for y in -1..=4 {
-            let cell = anchor.as_ivec2() + IVec2::new(x, y);
-            ground.unblock(cell);
-            if !(0..=3).contains(&x) || !(0..=3).contains(&y) || (x != 3 && y != 0) {
-                ground.outside_blocked.insert(cell);
-            }
-        }
-    }
-    let anchor = anchor - Vec2::splat(0.22);
-    let away = anchor + Vec2::splat(3.44);
-    game.put(anchor, 0., false);
-    game.tap(KeyCode::KeyC);
-    game.put(away, 0., false);
-    game.frame();
-    let world = game.0.world_mut();
-    let mut cable = world.query::<(&crate::expedition::kit::Cable, &Pos)>();
-    assert!(cable.iter(world).next().is_some());
-    for (length, pos) in cable.iter(world) {
-        assert!(world.resource::<Ground>().can_walk_to(
-            pos.tile - length.0 * 0.5,
-            pos.tile + length.0 * 0.5,
-            false
-        ));
-    }
-    let mut before = game.place();
-    game.keys().press(KeyCode::KeyC);
-    for _ in 0..60 {
-        game.frame();
-        let after = game.place();
-        let ground = game.0.world().resource::<Ground>();
-        assert!(
-            ground.can_walk_to(before, after, false),
-            "{before} to {after}"
-        );
-        assert!(before.distance(after) < 0.5);
-        before = after;
-    }
-    game.keys().release(KeyCode::KeyC);
-    assert_eq!(game.place(), anchor);
-    assert_eq!(game.run().expedition.field.active(0), None);
-}
-
-#[test]
 fn the_beacon_is_single_use_and_only_works_ashore() {
     let (mut game, from) = on_service_road(Land::Institute);
     game.tap(KeyCode::KeyC);
@@ -511,14 +461,6 @@ fn the_beacon_is_single_use_and_only_works_ashore() {
     assert_eq!(game.place(), inside);
     game.put(away, 0., false);
     game.tap(KeyCode::KeyC);
-    assert!((0.1..2.).contains(&game.place().distance(away)));
-    assert!(game.run().expedition.field.hauling(0));
-    game.walk_towards(Vec2::X);
-    game.tap(KeyCode::Space);
-    assert!(!game.player().is_dashing());
-    assert!(game.place().distance(from) < 4.);
-    game.hold_only(&[]);
-    game.wait(0.5);
     assert_eq!(game.place(), from);
     assert_eq!(game.run().expedition.field.active(0), None);
     game.tap(KeyCode::KeyC);

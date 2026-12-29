@@ -379,7 +379,7 @@ pub fn use_device(
                 Land::City => (
                     Cue::FrameRattles,
                     operation(stop).1,
-                    "Ride the fast handcar home.",
+                    "The cable pulls the handcar faster now.",
                 ),
                 Land::Ice => {
                     effects.jolt(5.);
@@ -413,7 +413,7 @@ pub fn use_device(
                 _ => hint,
             };
             cues.write(by(sound));
-            banner.show(headline, format!("Case unlocked. {hint}"));
+            banner.show(headline, hint);
         }
     }
 }
@@ -423,27 +423,27 @@ pub fn use_device(
 fn operation(stop: Stop) -> (&'static str, &'static str) {
     use Stop::*;
     match stop {
-        Halt => ("Vent heat to cool the grates", "Furnace quenched"),
-        ColdStore => ("Vent tanks to cool the grates", "Tanks vented"),
-        Yard => ("Brake rollers to cool the grates", "Mill stopped"),
-        Signals => ("Cut steam to cool the grates", "Line isolated"),
-        Pit => ("Flood pit to cool the grates", "Shaft cooled"),
-        Village => ("Start the boiler for heat", "Boiler lit"),
-        Glasshouse => ("Heat the seed beds and path", "Hot water flowing"),
-        Timber => ("Run the mill pump for heat", "Wheel turning"),
-        Lake => ("Fire the boiler to heat the dock", "Pipes warm"),
-        Camp => ("Call airship for supplies", "Airlift inbound"),
-        Post => ("Light mast for supply drop", "Cargo released"),
-        Express => ("Call plane for supplies", "Last delivery"),
-        Parking => ("Start cable for faster rides", "Line powered"),
-        Boulevard => ("Power projector and handcar", "Show time"),
-        TowerBlock => ("Power market and handcar", "Market lit"),
-        IceShelf => ("Drill a path to the case", "The ice splits"),
-        Caravan => ("Blast a path to the case", "The ridge opens"),
-        DrillCamp => ("Lower auger to clear the way", "Breakthrough"),
-        Laboratory => ("Reverse field to slow hunters", "Field reversed"),
-        Array => ("Tune dish to slow hunters", "Signal locked"),
-        Ward => ("Start engine to slow hunters", "Field reversed"),
+        Halt => ("Quench the furnace", "Furnace quenched"),
+        ColdStore => ("Vent the thawing tanks", "Tanks vented"),
+        Yard => ("Brake the rollers", "Mill stopped"),
+        Signals => ("Cut the steam feed", "Line isolated"),
+        Pit => ("Flood the pit", "Shaft cooled"),
+        Village => ("Prime the sap pump", "Sap flowing"),
+        Glasshouse => ("Heat the grafting beds", "Hot water flowing"),
+        Timber => ("Release the mill wheel", "Wheel turning"),
+        Lake => ("Start the ferry boiler", "Pipes warm"),
+        Camp => ("Signal the airship", "Airlift inbound"),
+        Post => ("Light the mooring mast", "Cargo released"),
+        Express => ("Call the mail plane", "Last delivery"),
+        Parking => ("Power the handcar cable", "Line powered"),
+        Boulevard => ("Light the marquee", "Show time"),
+        TowerBlock => ("Reconnect the market", "Market lit"),
+        IceShelf => ("Start the ice drill", "The ice splits"),
+        Caravan => ("Trip the ice charges", "The ridge opens"),
+        DrillCamp => ("Lower the auger", "Breakthrough"),
+        Laboratory => ("Reverse the stasis field", "Field reversed"),
+        Array => ("Retune the receiver", "Signal locked"),
+        Ward => ("Wake the sleep engine", "Field reversed"),
         _ => unreachable!("only a district has a control"),
     }
 }
