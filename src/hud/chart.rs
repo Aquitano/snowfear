@@ -576,7 +576,7 @@ pub fn equipment(
             ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
             ToolLabel::Short => format!("C  {name}"),
             ToolLabel::Guide if field.hauling(who) => "Reeling in the rescue line.".into(),
-            ToolLabel::Guide if recall => "C   Reel back to your beacon.".into(),
+            ToolLabel::Guide if recall => "C   Reel back to your reel.".into(),
             ToolLabel::Guide if !ready => match run.charging_car(who) {
                 Some(car) => format!("Recharge in car {} after use.", car + 1),
                 None => "Field tools recharge at the next stop.".into(),

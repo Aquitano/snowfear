@@ -756,6 +756,18 @@ pub fn indicators(
                     0.3
                 }
             }
+            Device::Tram { .. } if state.active => {
+                let frame = (t * 16.) as u8 % 8;
+                art.repaint(
+                    Look::TramStop(frame),
+                    sprite.color,
+                    &mut sprite,
+                    &mut anchor,
+                );
+                light.color = Vec3::new(1., 0.73, 0.39);
+                light.lift = 44.;
+                1.25
+            }
             Device::Freight if !state.freight.available(run.turn()) => 0.05,
             Device::Control if !device.offered(&run) => 0.22,
             _ => pulse,

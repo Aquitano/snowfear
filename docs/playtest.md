@@ -165,7 +165,7 @@ Every ordinary stop has a second district beyond the platform. The service road 
 - After opening the case, hold G to trace the walk home. Ship a bag, then check that the trail skips the office for you and still visits it for a friend with a ticket. Watch for the post to light when the load arrives.
 - Visit a land twice. A second case should still give three embers, ammunition, a flare and coal. Its tool appears only once in the collection.
 - Open a case with two players at once. There is one supply drop. Both can use the tool separately with C. X changes only your own selection.
-- Plant a beacon with C. Walk around a corner and check that the violet cable bends around the wall. Press C again. Only the owner should reel back. Have a friend shut the plant gate across the cable mid-pull. Reopen it and press C to finish the trip.
+- Set the rescue reel with C. Walk around a corner and check that the violet cable bends around the wall. Press C again. Only the owner should reel back. Have a friend shut the plant gate across the cable mid-pull. Reopen it and press C to finish the trip.
 - Spend a charge, board, step out and try again. Without a field charger you have to wait for the next stop.
 - In the solo tour, press U after arriving at a regular stop. Press Q away from the furniture, move between rows with W and S, then across the six wall patterns with A and D. Put one between two windows and finish it with E. Make sure the doorway stays clear.
 - Move the drying rack and brine coils to a different warm car. Recovery and the slowing effect should move with them. A cold car should leave them dark.

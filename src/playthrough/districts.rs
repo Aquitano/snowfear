@@ -341,15 +341,15 @@ fn a_walker_waits_at_the_village_door_until_the_visitor_steps_forward() {
 
 #[test]
 fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
-    let mut game = Game::begin(KeyCode::Digit8);
-    game.get_to(Stop::Parking, 6.);
+    let mut game = Game::begin(KeyCode::Digit0);
+    game.get_to(Stop::Laboratory, 6.);
     game.wait(1.);
     assert!(game.run().tries.overview.is_some());
     assert!(guard(&mut game).is_none());
     game.tap(KeyCode::KeyK);
-    assert_eq!(game.run().kit.chosen(0), Some(Land::City));
+    assert_eq!(game.run().kit.chosen(0), Some(Land::Institute));
     game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::City));
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
     game.tap(KeyCode::KeyK);
     assert!(game.run().expedition.field.ready(0));
     game.tap(KeyCode::KeyO);

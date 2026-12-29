@@ -159,7 +159,7 @@ pub fn name(tool: Land) -> &'static str {
         Land::Waste => "Grapnel",
         Land::City => "Surge cell",
         Land::Ice => "Frost trap",
-        Land::Institute => "Beacon",
+        Land::Institute => "Rescue line",
     }
 }
 
@@ -170,7 +170,7 @@ pub fn guide(tool: Land) -> &'static str {
         Land::Waste => "Reel yourself toward the pointer.",
         Land::City => "Dash again. Faster recharge for 6s.",
         Land::Ice => "Aim to lay a slowing frost trap.",
-        Land::Institute => "Plant a beacon. Press C to reel in.",
+        Land::Institute => "Set the reel. Press C to pull back.",
     }
 }
 
@@ -251,7 +251,7 @@ pub fn use_tool(
         line.pay_out(&ground, beacon.at, here);
         if !line.open(&ground) {
             let Some(route) = ground.rescue_route(beacon.at, here) else {
-                refuse("The route back to the beacon is sealed.");
+                refuse("The route back to the reel is sealed.");
                 return;
             };
             line.points = route;
@@ -335,7 +335,7 @@ pub fn use_tool(
         }
         Land::Institute => {
             if !ground.fits(here, false) {
-                refuse("Place the beacon on open ground.");
+                refuse("Place the reel on open ground.");
                 return;
             }
             (Cue::LampsCatch, 0.)

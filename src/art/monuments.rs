@@ -156,8 +156,10 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             );
         models.push((Look::Planet(index as u8), planet));
     }
+    for frame in 0..8 {
+        models.push((Look::TramStop(frame), tram_stop(frame)));
+    }
     models.extend([
-        (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
         (Look::SeedWindow(false), grove::seed_window(false)),
         (Look::SeedWindow(true), grove::seed_window(true)),
@@ -874,7 +876,8 @@ fn lens() -> Model {
     m
 }
 
-fn tram_stop() -> Model {
+fn tram_stop(frame: u8) -> Model {
+    let [x, z] = circle(frame as usize, 8);
     Model::new()
         .shadow([0., 0.], [10., 9.])
         .cuboid([-7., -7., 0.], [7., 7., 6.], SANDSTONE)
@@ -883,8 +886,9 @@ fn tram_stop() -> Model {
         .cuboid([-7., -6., 21.], [7., 6., 24.], LIGHT)
         .cylinder([0., -3., 44.], 1, 10., 6., PAINT)
         .cylinder([0., -3.5, 44.], 1, 8., 7., LIGHT)
-        .cuboid([-5., -4., 45.], [5., 4., 47.], IRONWORK)
-        .cuboid([-1., -4., 38.], [1., 4., 46.], IRONWORK)
+        .cylinder([0., 0., 44.], 1, 7., 6., IRONWORK)
+        .capsule([0., 6., 44.], [x * 6., 6., 44. + z * 6.], 1.6, COPPER)
+        .cylinder([x * 6., 6., 44. + z * 6.], 1, 1.8, 2., LIGHT)
 }
 
 fn controls(land: Land) -> Model {
@@ -1013,11 +1017,12 @@ fn field_tool(land: Land) -> Model {
             stove
         }
         Land::Institute => base
-            .cuboid([-3., -3., 5.], [3., 3., 17.], SLATE)
-            .cuboid([-2., -2., 17.], [2., 2., 24.], light)
-            .cuboid([-4., -4., 24.], [4., 4., 26.], EDGE)
-            .capsule([-7., 0., 8.], [-7., 0., 22.], 1.2, COPPER)
-            .capsule([7., 0., 8.], [7., 0., 22.], 1.2, COPPER),
+            .cylinder([0., -5., 11.], 1, 5., 10., COPPER)
+            .cylinder([0., -6., 11.], 1, 7., 2., FRAME)
+            .cylinder([0., 4., 11.], 1, 7., 2., FRAME)
+            .cylinder([0., 6., 11.], 1, 2., 2., light)
+            .capsule([0., 8., 11.], [4., 8., 14.], 1.2, EDGE)
+            .cylinder([4., 8., 14.], 1, 1.4, 4., OAK),
         Land::Ice => {
             let mut trap = base.cylinder([0., 0., 4.], 2, 5., 5., CRYSTAL);
             for i in 0..6 {
