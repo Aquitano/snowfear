@@ -15,7 +15,7 @@ const SNOWCAP: Material = textured(SNOW, Texture::Snow);
 const BLUE: Material = textured(AZURE, Texture::Glowing);
 const COLD: Material = textured(COLD_LIGHT, Texture::Glowing);
 const PALM: Material = textured(JADE, Texture::Glowing);
-const ROSE: Material = textured(FLARE, Texture::Glowing);
+const NEON: Material = textured(AMBER, Texture::Glowing);
 const PALE_METAL: Material = textured(PALE, Texture::Flaking(IRON)).snowed(0.65);
 const TAR: Material = textured(DARK_WOOD, Texture::Planks(2, 4.)).snowed(0.5);
 

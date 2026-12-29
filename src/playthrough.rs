@@ -31,7 +31,7 @@ use crate::{
     lying_fire::{LyingFire, OfTheFire},
     menu::{Menu, MenuKind, Mouse},
     mouse::Aim,
-    player::Player,
+    player::{DASH_RESTS, Player},
     rime::Crystal,
     rival::{Phase, Rival},
     room::{Shown, When},
@@ -53,6 +53,7 @@ use crate::{
 
 mod city;
 mod districts;
+mod fights;
 mod ice;
 mod institute;
 mod legacy;
@@ -833,7 +834,7 @@ fn a_second_dodge_can_be_tapped_just_before_the_first_recovers() {
     game.frame();
     let dash = game.player().dash.expect("the tap should still count");
     assert_eq!(dash.way, screen_to_tile_direction(Vec2::NEG_X));
-    game.wait(0.9);
+    game.wait(DASH_RESTS + 0.1);
     assert_eq!(game.player().rests, 0.0);
 }
 

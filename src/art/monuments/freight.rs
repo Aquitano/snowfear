@@ -420,7 +420,7 @@ fn mail(mut m: Model, stop: Stop) -> Model {
 /// fold round the two projecting corners of the tall, stepped marquee.
 fn cinema(mut m: Model, stop: Stop) -> Model {
     let neon = textured(
-        if stop == Stop::Parking { AZURE } else { FLARE },
+        if stop == Stop::Parking { AZURE } else { AMBER },
         Texture::Glowing,
     );
     let extra = match stop {

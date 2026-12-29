@@ -819,7 +819,12 @@ impl OwnHands {
         }
         self.stings = (self.stings - dt).max(0.0);
         let gun = sight.gun().map(|held| held.gun);
-        let (freeze, goes_on) = (sight.effects.freeze, sight.goes_on_striking());
+        // The more play, the faster it runs out, see `steps`.
+        let freeze = sight
+            .effects
+            .freeze
+            .div_ceil(sight.run.players().max(1) as u32);
+        let goes_on = sight.goes_on_striking();
         (self.swing).go_on(player.swing, freeze, goes_on, gun.is_some(), dt);
         if sight.bounces {
             self.swing.bounce();

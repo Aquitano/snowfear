@@ -44,7 +44,7 @@ pub(super) fn cinema() -> Model {
     }
     for i in 0..15 {
         let x = -49. + 7. * i as f32;
-        m = m.cuboid([x, 23., 58.], [x + 3., 25., 61.], ROSE);
+        m = m.cuboid([x, 23., 58.], [x + 3., 25., 61.], NEON);
     }
     for (x, paint, back) in [(-27., PAINT, plain(PAPER)), (23., PALE_METAL, SLATE)] {
         m = m
@@ -60,14 +60,14 @@ pub(super) fn cinema() -> Model {
         .cuboid([-40., -2., 104.], [40., 10., 133.], DARK)
         .cuboid([-36., 10., 108.], [36., 11., 110.], COPPER)
         .cuboid([-36., 10., 128.], [36., 11., 130.], COPPER);
-    m = typeface(m, "CINEMA", [0., 11., 112.], 2.65, ROSE);
+    m = typeface(m, "CINEMA", [0., 11., 112.], 2.65, NEON);
     for (n, x) in [(-1., -46.), (1., 46.)] {
         for j in 0..3 {
             let at = x - n * 4. * j as f32;
             m = m.cuboid(
                 [at - 1., 9., 66.],
                 [at + 1., 12., 119. - j as f32 * 6.],
-                ROSE,
+                NEON,
             );
         }
     }

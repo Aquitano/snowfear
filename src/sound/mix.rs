@@ -16,8 +16,6 @@ use crate::{
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
 const HEARING: f32 = 10.0;
-/// Where a stranger reaches for the player, in tiles.
-const ARMS_LENGTH: f32 = 1.05;
 /// Half of a wide picture and how far it leans, in its own pixels. Who is further away cannot be seen.
 const PICTURE: Vec2 = Vec2::new(320.0 + LEANS_UP_TO.x, 180.0 + LEANS_UP_TO.y);
 /// How far away something can lurk, in tiles, and the seconds between two such moments.
@@ -69,6 +67,10 @@ pub struct Walker {
     /// Where it stands, so that its steps can be counted.
     pub tile: Vec2,
     pub hunting: bool,
+    /// Its blow is about to come, and this is the moment to hit it.
+    pub reaches: bool,
+    /// It cannot show an opening, but is close enough to reach the player.
+    pub at_arms_length: bool,
     /// Has not noticed the player.
     pub lurking: bool,
 }
@@ -79,6 +81,7 @@ struct Trail {
     tile: Vec2,
     walked: f32,
     hunting: bool,
+    reaches: bool,
     present: bool,
     /// Seconds until it may make the same noise again.
     quiet: f32,
@@ -485,8 +488,11 @@ impl Director {
                 let step = self.stranger_level(scene, walker, gain * close, rate);
                 self.play(sound, step, speaker);
             }
-            let at_arms_length = walker.hunting && walker.away.length() < ARMS_LENGTH;
-            if trail.quiet == 0.0 && at_arms_length {
+            if walker.reaches && !trail.reaches {
+                let level = Level::new(0.8 * close, side, rate);
+                self.play(Sound::StrangerReaches, level, speaker);
+                trail.quiet = 1.4;
+            } else if walker.at_arms_length && trail.quiet == 0.0 {
                 self.play(Sound::StrangerReaches, Level::new(0.8, side, rate), speaker);
                 trail.quiet = 1.4;
             } else if trail.quiet == 0.0 && walker.hunting && !trail.hunting {
@@ -497,7 +503,7 @@ impl Director {
                 );
                 trail.quiet = 3.0;
             }
-            trail.hunting = walker.hunting;
+            (trail.hunting, trail.reaches) = (walker.hunting, walker.reaches);
         }
         // Keep only walkers heard this frame, then clear the mark for the next one.
         trails.retain(|_, trail| std::mem::take(&mut trail.present));
@@ -548,6 +554,8 @@ mod tests {
             away,
             tile: Vec2::splat(12.5) + away,
             hunting: true,
+            reaches: false,
+            at_arms_length: false,
             lurking: false,
         }
     }

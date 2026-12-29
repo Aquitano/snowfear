@@ -354,7 +354,7 @@ fn gate() -> Model {
 // a plant and a single chair are visible between the blue panes.
 fn passage() -> Model {
     let steel = textured(DENIM, Texture::Plates(10., 15.)).snowed(0.38);
-    let rose = textured(FLARE, Texture::Glowing);
+    let neon = textured(AMBER, Texture::Glowing);
     let mut m = Model::new();
     for x in [-104., 104.] {
         m = m
@@ -362,9 +362,9 @@ fn passage() -> Model {
             .cuboid([x - 12., -12., 56.], [x + 12., 12., 139.], SANDSTONE)
             .cuboid([x - 15., -15., 140.], [x + 15., 15., 147.], EDGE)
             .cuboid([x - 4., -4., 147.], [x + 4., 4., 173.], STEEL)
-            .cuboid([x - 2., -2., 173.], [x + 2., 2., 185.], rose)
+            .cuboid([x - 2., -2., 173.], [x + 2., 2., 185.], neon)
             .cuboid([x - 3., 6., 6.], [x + 3., 7., 56.], COLD)
-            .cuboid([x - 11., 12., 59.], [x - 9., 13., 137.], rose);
+            .cuboid([x - 11., 12., 59.], [x - 9., 13., 137.], neon);
         for z in [74., 84., 113., 123.] {
             m = m.cuboid([x - 7., 12., z], [x + 8., 13., z + 6.], LIGHT);
         }
@@ -378,7 +378,7 @@ fn passage() -> Model {
                 plain(GLASS),
             )
             .cuboid([-94., -11., level + 30.], [94., 11., level + 35.], TRIM)
-            .cuboid([-96., 11., level + 2.], [96., 12., level + 4.], rose);
+            .cuboid([-96., 11., level + 2.], [96., 12., level + 4.], neon);
         for i in 0..12 {
             let x = -90. + i as f32 * 15.;
             m = m

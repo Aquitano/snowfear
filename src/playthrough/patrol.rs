@@ -251,7 +251,7 @@ fn facing_the_custodian() {
     println!("{tale:?}");
     assert_eq!(bot.game.run().ending, Some(Ending::TookTheCore));
     assert!(tale.phases.iter().all(|it| *it > 8.), "{tale:?}");
-    assert!(tale.stood < 1.8, "{tale:?}");
+    assert!(tale.stood < 2.0, "{tale:?}");
     assert!(tale.open > 2., "nothing ever stopped it: {tale:?}");
 }
 

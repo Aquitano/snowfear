@@ -38,7 +38,7 @@ To play again without sending a code, the host and each interested guest choose 
 | + or - | Make the cursor larger or smaller. You can also click these keys on the Controls page. |
 | E | Use what the pointer is on, or what you stand beside: search, break open, throw in coal or pieces, open, shut, pull. Hold it to go on. In lists it takes the row. |
 | Left button | The weapon in your hand. While you place something, put it down. |
-| Right button | Strike with the bar. While you place something, take it back. |
+| Right button | Strike with the bar. Click when somebody flashes to throw them off their feet. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer. Land it by a red burner to heat a shelter. |
 | V | Switch between the overhead view and first person. In a browser, click the game to capture the mouse when prompted. |

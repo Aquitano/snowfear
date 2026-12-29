@@ -1,11 +1,12 @@
 //! After the Custodian falls, the railway brings the light back to town.
-//! This small side view is drawn straight into the results page. It has
-//! no simulation state and never delays a replay or a return to the title.
+//! This side view has the screen to itself first, until somebody presses a
+//! key. Then the results slide in below it. It has no simulation state.
 
 use super::landscape::{Scene, dimensions, hash, mix};
 use crate::{
     art::raster,
     run::{Ending, Run, Screen},
+    sound::{By, Cue, by},
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 
@@ -28,18 +29,42 @@ pub fn vista(parent: &mut ChildSpawnerCommands, images: &mut Assets<Image>) {
     ));
 }
 
-#[derive(Default)]
+/// Seconds until the train stands, and until the page comes. The picture has the screen to itself before that.
+const ARRIVES: f32 = 8.;
+const NIGHT: u32 = 0x0c1430;
+pub const FILM: f32 = 10.;
+
+/// Seconds in which the page slides in.
+pub const SLIDES: f32 = 0.9;
+const FADES_IN: f32 = 1.2;
+
+#[derive(Resource, Default)]
 pub struct Reel {
     seconds: f32,
     next: f32,
 }
 
+impl Reel {
+    /// Straight to the page.
+    pub fn cut(&mut self) {
+        self.seconds = self.seconds.max(FILM);
+    }
+
+    /// How far the page has come in, 0 to 1.
+    fn page(&self) -> f32 {
+        let share = ((self.seconds - FILM) / SLIDES).clamp(0., 1.);
+        share * share * (3. - 2. * share)
+    }
+}
+
 pub fn show(
     run: Res<Run>,
     screen: Res<State<Screen>>,
+    reel: Res<Reel>,
     mut view: Single<&mut Node, With<Vista>>,
-    mut paper: Single<&mut Node, (With<Ticket>, Without<Vista>)>,
+    paper: Single<(&mut Node, &mut UiTransform), (With<Ticket>, Without<Vista>)>,
 ) {
+    let (mut paper, mut place) = paper.into_inner();
     let won = *screen.get() == Screen::Over && run.ending == Some(Ending::TookTheCore);
     if won && view.display == Display::None {
         view.display = Display::Flex;
@@ -50,6 +75,11 @@ pub fn show(
         paper.align_self = AlignSelf::Auto;
         paper.margin.bottom = px(0);
     }
+    let below = if won { 1. - reel.page() } else { 0. };
+    let wanted = Val2::percent(0., 120. * below);
+    if place.translation != wanted {
+        place.translation = wanted;
+    }
 }
 
 /// Layout has to finish first, even on the first frame. Otherwise the rails
@@ -59,17 +89,27 @@ pub fn draw(
     scale: Res<UiScale>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Assets<Image>>,
-    view: Single<(&ImageNode, &Node), With<Vista>>,
+    view: Single<(&mut ImageNode, &Node), With<Vista>>,
     paper: Single<&ComputedNode, With<Ticket>>,
-    moment: Res<super::moment::Moment>,
-    mut reel: Local<Reel>,
+    mut reel: ResMut<Reel>,
+    mut cues: MessageWriter<By>,
 ) {
-    // The large word hides the page at first.
-    if view.1.display == Display::None || moment.is_on() {
-        *reel = default();
+    let (mut picture, node) = view.into_inner();
+    if node.display == Display::None {
+        if reel.seconds > 0. {
+            *reel = default();
+        }
         return;
     }
+    let before = reel.seconds;
     reel.seconds += time.delta_secs().min(0.1);
+    if before < 1. && reel.seconds >= 1. {
+        cues.write(by(Cue::Whistle));
+    }
+    let light = (reel.seconds / FADES_IN).min(1.);
+    if picture.color.alpha() != light {
+        picture.color.set_alpha(light);
+    }
     if reel.seconds < reel.next {
         return;
     }
@@ -79,23 +119,36 @@ pub fn draw(
     let pixel = scale.0 * window.scale_factor();
     let size = dimensions(&window, &scale);
     let ticket = (paper.size().y / pixel).ceil() as i32;
-    let track = (size.y - ticket - 24).clamp(66, size.y * 52 / 100);
-    if let Some(mut texture) = pictures.get_mut(&view.0.image) {
+    let above = (size.y - ticket - 24).clamp(66, size.y * 52 / 100);
+    let alone = size.y * 3 / 5;
+    let track = alone + ((above - alone) as f32 * reel.page()).round() as i32;
+    if let Some(mut texture) = pictures.get_mut(&picture.image) {
         landscape(size, track, reel.seconds).paint(&mut texture);
     }
 }
 
 fn landscape(size: IVec2, y: i32, t: f32) -> Scene {
     let mut scene = Scene::new(size);
-    // Ease to a stop beside the last lit house. Three different scroll
-    // speeds keep the firs, chimneys and distant ridge apart.
-    let f = (t / 9.).clamp(0., 1.);
+    // The town lies dark for a moment. Then the train comes in and eases to
+    // a stop at the platform. Three different scroll speeds keep the firs,
+    // chimneys and distant ridge apart.
+    let f = ((t - 1.) / (ARRIVES - 1.)).clamp(0., 1.);
     let glide = f * (2. - f);
-    let engine = ((0.29 + glide * 0.49) * size.x as f32).round() as i32;
+    let engine = ((glide * 0.93 - 0.15) * size.x as f32).round() as i32;
     let scroll = (glide * 131.).round() as i32;
-    sky(&mut scene, y, t, scroll);
-    valley(&mut scene, y, scroll, engine);
-    viaduct(&mut scene, y, scroll);
+    // The sun waits until the town has its light back.
+    let dawn = ((t - 5.) / (FILM - 5.)).clamp(0., 1.);
+    let night = (1. - dawn * (2. - dawn)) * 0.8;
+    sky(&mut scene, y, t, scroll, night);
+    for row in 0..y {
+        for x in 0..size.x {
+            scene.tint(x, row, NIGHT, night);
+        }
+    }
+    // The houses behind the platform come last, when the train stands.
+    let power = engine + ((t - ARRIVES + 0.8).max(0.) * 110.) as i32;
+    valley(&mut scene, y, scroll, power, night);
+    viaduct(&mut scene, y, scroll, power, night);
     train(&mut scene, engine, y, t, glide);
     welcome(&mut scene, y, t, scroll);
     winter(&mut scene, y, t, scroll);
@@ -104,9 +157,10 @@ fn landscape(size: IVec2, y: i32, t: f32) -> Scene {
 
 // Drift the clouds separately from the mountain so the sun appears through
 // their gaps. The long ridges are fixed in the landscape, including the snow.
-fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32) {
+fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32, night: f32) {
     let sun = scene.width * 59 / 100 - scroll / 14;
     let eye = rail * 41 / 100;
+    let low = eye + (night * rail as f32 * 0.4) as i32;
     for row in 0..rail {
         let f = row as f32 / rail as f32;
         let hue = if f < 0.32 {
@@ -126,12 +180,12 @@ fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32) {
             (0.68 + (i as f32 * 15. + t * 1.6).cos() * 0.32) * (1. - y as f32 / eye as f32),
         );
     }
-    scene.light(sun, eye, rail * 4 / 5, 0xff9269, 0.65);
-    scene.light(sun, eye, rail / 3, 0xffcd79, 0.82);
+    scene.light(sun, low, rail * 4 / 5, 0xff9269, 0.65);
+    scene.light(sun, low, rail / 3, 0xffcd79, 0.82);
     let r = rail / 12;
     for y in -r..=r {
         let half = ((r * r - y * y) as f32).sqrt().round() as i32;
-        scene.bar(sun - half, eye + y, half * 2 + 1, 1, 0xfffce4);
+        scene.bar(sun - half, low + y, half * 2 + 1, 1, 0xfffce4);
     }
     for i in 0..scene.width / 8 {
         let world = scene.width + 121;
@@ -142,7 +196,7 @@ fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32) {
         for dx in 0..len {
             let frac = dx as f32 / len as f32;
             let density = 4. * frac * (1. - frac);
-            let behind = (sun - (start + dx)).abs() < r && (y - eye).abs() < r;
+            let behind = (sun - (start + dx)).abs() < r && (y - low).abs() < r;
             scene.tint(
                 start + dx,
                 y,
@@ -151,7 +205,7 @@ fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32) {
                 } else if glow {
                     0xffd69a
                 } else {
-                    0xe69aad
+                    0xe8b088
                 },
                 density * 0.68,
             );
@@ -203,18 +257,19 @@ fn sky(scene: &mut Scene, rail: i32, t: f32, scroll: i32) {
     }
 }
 
-fn valley(scene: &mut Scene, rail: i32, scroll: i32, engine: i32) {
+fn valley(scene: &mut Scene, rail: i32, scroll: i32, power: i32, night: f32) {
+    let dim = |colour: u32| mix(colour, NIGHT, night);
     scene.bar(0, rail, scene.width, scene.height - rail, 0x373958);
     for layer in 0..3 {
         let offset = scroll * (layer + 1) / 4;
         let step = 3 + layer * 2;
-        let colour = [0x554266, 0x2d3357, 0x192644][layer as usize];
+        let colour = dim([0x554266, 0x2d3357, 0x192644][layer as usize]);
         for i in -3..(scene.width + offset) / step + 4 {
             let x = i * step - offset;
             let slope = (((x + offset) as f32 * 0.021 + layer as f32 * 2.).sin() * 7.) as i32;
             let foot = rail + slope + (layer - 2) * rail / 12 + layer * 7;
             scene.bar(x, foot, step, scene.height - foot, colour);
-            let rim = mix(colour, 0xdfaac6, 0.32);
+            let rim = mix(colour, dim(0xdfaac6), 0.32);
             scene.pine(
                 x,
                 foot + 3,
@@ -243,37 +298,38 @@ fn valley(scene: &mut Scene, rail: i32, scroll: i32, engine: i32) {
                 base,
                 spacing + 3,
                 rail - base + 2,
-                if scale == 1 { 0x353351 } else { 0x232844 },
+                dim(if scale == 1 { 0x353351 } else { 0x232844 }),
             );
             scene.bar(
                 x - 1,
                 base,
                 spacing + 3,
                 1,
-                if scale == 1 { 0x695a7d } else { 0x847898 },
+                dim(if scale == 1 { 0x695a7d } else { 0x847898 }),
             );
             let seed = hash(i + scale * 83);
-            let light = ((engine + 64 - x + seed % 14) as f32 / 18.).clamp(0., 1.);
-            cottage(scene, x, base, scale, seed, light);
+            let light = ((power + 64 - x + seed % 14) as f32 / 18.).clamp(0., 1.);
+            cottage(scene, x, base, scale, seed, light, night);
         }
     }
 }
 
-fn cottage(scene: &mut Scene, x: i32, y: i32, s: i32, seed: i32, power: f32) {
+fn cottage(scene: &mut Scene, x: i32, y: i32, s: i32, seed: i32, power: f32, night: f32) {
+    let dim = |colour: u32| mix(colour, NIGHT, night);
     let w = 6 + seed % 5;
     let h = 5 + seed % 4;
     let far = s == 1;
-    let wall = if far {
+    let wall = dim(if far {
         0x463d5d
     } else {
         [0x303454, 0x5e394f, 0x48324b][(seed % 3) as usize]
-    };
+    });
     let eaves = y - h * s;
-    let roof = if far { 0xae8296 } else { 0xa699be };
+    let roof = dim(if far { 0xae8296 } else { 0xa699be });
     scene.bar(x, eaves, w * s, h * s, wall);
-    scene.bar(x + w * s, eaves, 4 * s, h * s, 0x21233d);
+    scene.bar(x + w * s, eaves, 4 * s, h * s, dim(0x21233d));
     scene.bar(x + 2 * s, eaves - 6 * s, 2 * s, 4 * s, wall);
-    scene.bar(x + 2 * s, eaves - 6 * s, 2 * s, 1, 0xffcca8);
+    scene.bar(x + 2 * s, eaves - 6 * s, 2 * s, 1, dim(0xffcca8));
     for row in 0..4 {
         scene.bar(
             x + (3 - row) * s,
@@ -282,11 +338,23 @@ fn cottage(scene: &mut Scene, x: i32, y: i32, s: i32, seed: i32, power: f32) {
             s,
             roof,
         );
-        scene.bar(x + w * s, eaves + (row - 4) * s, (row + 1) * s, s, 0x302a49);
-        scene.bar(x + (3 - row) * s, eaves + (row - 4) * s, s, s, 0xffc9ae);
+        scene.bar(
+            x + w * s,
+            eaves + (row - 4) * s,
+            (row + 1) * s,
+            s,
+            dim(0x302a49),
+        );
+        scene.bar(
+            x + (3 - row) * s,
+            eaves + (row - 4) * s,
+            s,
+            s,
+            dim(0xffc9ae),
+        );
     }
-    scene.bar(x - 1, eaves, (w + 5) * s, 1, 0x171933);
-    let lit = mix(0x262940, 0xffd477, power);
+    scene.bar(x - 1, eaves, (w + 5) * s, 1, dim(0x171933));
+    let lit = mix(dim(0x262940), 0xffd477, power);
     for dx in (1..w - 1).step_by(3) {
         let px = x + dx * s;
         scene.light(px, eaves + 3 * s, 4 * s, 0xff8e47, power * 0.49);
@@ -299,17 +367,23 @@ fn cottage(scene: &mut Scene, x: i32, y: i32, s: i32, seed: i32, power: f32) {
     scene.bar(x + (w + 1) * s, eaves + 2 * s, s, 2 * s, lit);
 }
 
-fn viaduct(scene: &mut Scene, rail: i32, scroll: i32) {
+fn viaduct(scene: &mut Scene, rail: i32, scroll: i32, power: i32, night: f32) {
     // The girders sit on top of a row of stone arches. Reflections below
     // are broken up by the frozen river in the distance.
     for y in rail + 24..scene.height {
         let f = (y - rail - 24) as f32 / (scene.height - rail - 24) as f32;
-        let colour = mix(0x474674, 0x121c37, f);
+        let colour = mix(mix(0x474674, 0x121c37, f), NIGHT, night * 0.6);
         scene.bar(0, y, scene.width, 1, colour);
         for i in 0..scene.width / 28 {
             let streak = hash(y * 1000 + i);
             let x = streak % scene.width;
-            scene.bar(x, y, streak % 13, 1, mix(0x94708b, colour, 0.64 + f * 0.4));
+            scene.bar(
+                x,
+                y,
+                streak % 13,
+                1,
+                mix(0x94708b, colour, 0.64 + f * 0.4 + night * 0.3),
+            );
         }
     }
     for i in 0..(scene.width + scroll) / 60 + 2 {
@@ -341,9 +415,11 @@ fn viaduct(scene: &mut Scene, rail: i32, scroll: i32) {
         scene.bar(pier - 9, rail + 33, 18, 3, 0x111931);
         scene.bar(pier - 8, rail + 33, 13, 1, 0x59618d);
         scene.bar(pier - 3, rail + 10, 6, 16, 0x191a35);
-        scene.bar(pier - 1, rail + 13, 2, 6, 0xffac55);
-        scene.light(pier, rail + 15, 14, 0xff742a, 0.48);
-        scene.bar(pier - 1, rail + 14, 2, 3, 0xffefa4);
+        // They hang on the same line as the town.
+        let power = ((power + 30 - pier) as f32 / 18.).clamp(0., 1.);
+        scene.bar(pier - 1, rail + 13, 2, 6, mix(0x262940, 0xffac55, power));
+        scene.light(pier, rail + 15, 14, 0xff742a, 0.48 * power);
+        scene.bar(pier - 1, rail + 14, 2, 3, mix(0x262940, 0xffefa4, power));
     }
     scene.bar(0, rail, scene.width, 10, 0x0b1124);
     scene.bar(0, rail + 4, scene.width, 1, 0x534260);

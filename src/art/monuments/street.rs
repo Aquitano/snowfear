@@ -53,18 +53,17 @@ impl Street {
     pub fn fitting(self) -> (Vec3, f32, f32) {
         use Street::*;
         let amber = Vec3::new(1., 0.55, 0.22);
-        let rose = Vec3::new(1., 0.18, 0.21);
         match self {
             Floodlight => (Vec3::new(1., 0.79, 0.54), 65., 111.),
             Brazier => (Vec3::new(1., 0.29, 0.07), 23., 66.),
             Resin => (amber, 38., 84.),
             Runway => (amber, 25., 63.),
             Deco => (Vec3::new(1., 0.69, 0.54), 52., 93.),
-            Marquee => (rose, 46., 74.),
+            Marquee => (amber, 46., 74.),
             Survey => (amber, 31., 73.),
             Ultraviolet => (Vec3::new(0.56, 0.68, 1.), 55., 92.),
             Ticket => (amber, 31., 63.),
-            Subway => (rose, 41., 72.),
+            Subway => (amber, 41., 72.),
             Pharmacy => (Vec3::new(0.31, 1., 0.72), 36., 68.),
             Steam => (Vec3::new(1., 0.29, 0.08), 33., 52.),
             Relay => (Vec3::new(0.52, 0.31, 1.), 39., 61.),
@@ -115,7 +114,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
 pub(in crate::art) fn lantern(part: Street) -> Option<Model> {
     let (z, glass) = match part {
         Street::Deco => (52., LIGHT),
-        Street::Marquee => (46., textured(FLARE, Texture::Glowing)),
+        Street::Marquee => (46., textured(AMBER, Texture::Glowing)),
         _ => return None,
     };
     let iron = plain(TEAL).rusty(0.24);
@@ -280,7 +279,7 @@ fn lamp(part: Street) -> Model {
 
 fn sign(part: Street) -> Model {
     let gold = textured(LEMON, Texture::Glowing);
-    let rose = textured(FLARE, Texture::Glowing);
+    let neon = textured(AMBER, Texture::Glowing);
     let cross = textured(JADE, Texture::Glowing);
     let mut m = Model::new()
         .shadow([0., 0.], [8., 8.])
@@ -325,11 +324,11 @@ fn sign(part: Street) -> Model {
                 .cuboid([-9., -5., 29.], [9., 5., 53.], SLATE)
                 .cuboid([-10., -6., 53.], [10., 6., 55.], EDGE)
                 .cuboid([-9., -6., 32.], [9., 6., 34.], LIGHT)
-                .cuboid([-9., -6., 49.], [9., 6., 51.], rose)
-                .cuboid([8., -3., 38.], [10., 3., 46.], rose);
+                .cuboid([-9., -6., 49.], [9., 6., 51.], neon)
+                .cuboid([8., -3., 38.], [10., 3., 46.], neon);
             for h in [42., 47.] {
                 for r in [-1., 1.] {
-                    m = m.capsule([0., 6., h], [r * 5., 6., h - 4.], 1.15, rose);
+                    m = m.capsule([0., 6., h], [r * 5., 6., h - 4.], 1.15, neon);
                 }
             }
         }

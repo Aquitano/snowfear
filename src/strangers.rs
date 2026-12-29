@@ -604,6 +604,14 @@ pub struct Stranger {
     stares: f32,
     /// What it wants to take apart in the train, by its number.
     prey: Option<u32>,
+    /// A blow has met it too early in its warning, so this one opens no gap.
+    is_braced: bool,
+    /// A move of its own lands within `OPENS_FOR`. The ordinary hunt counts that by itself.
+    pub is_about_to_land: bool,
+    /// Its last blow has missed, so the next one goes where they are walking to.
+    leads: bool,
+    /// Seconds for which it sees the next blow of the bar coming.
+    wary: f32,
     /// It has made up its mind about that.
     has_chosen: bool,
     /// Which of five places beside the train it runs to, so that they do not all jump in one.
@@ -731,6 +739,24 @@ const JERKS_BACK: f32 = 4.0;
 const STANDS_AFTER: f32 = 0.1;
 /// From the middle of the player to where something meets them, in tiles.
 const PLAYER_GIRTH: f32 = 0.4;
+/// The last seconds of a warning. It no longer turns, and a blow that comes now throws it off its feet.
+pub const OPENS_FOR: f32 = 0.3;
+/// The cosine of the angle beside its look in which its blow still meets somebody, and closer than this it
+/// meets them anyway.
+const AHEAD: f32 = 0.85;
+const ON_TOP: f32 = 0.5;
+/// So many go for one person at the same time. The others circle this far beyond their reach, and slower.
+const AT_ONCE: usize = 2;
+const WAITS_BEYOND: f32 = 0.4;
+const CIRCLES_AT: f32 = 0.7;
+/// For how long a shot stops the light ones.
+const STAGGERS: f32 = 0.16;
+/// After a blow it watches the bar for so long, and hops aside from the next one this fast.
+const WARY_FOR: f32 = 1.5;
+const HOPS: f32 = 10.0;
+const HOPS_FOR: f32 = 0.18;
+/// Only a little red while it stands open, so that one still sees what its arms do.
+const OPEN: Color = Color::linear_rgb(3.4, 1.7, 1.5);
 /// Seconds before a charge in which it no longer turns, so that there is a way past it.
 const HEADS_DOWN: f32 = 0.45;
 /// The share of its width with which it runs somebody over.
@@ -869,10 +895,83 @@ impl Stranger {
 
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
-        // The blind one winds up in a move of its own.
-        let winds = self.breed == Breed::Listener && self.performs > 0.0;
-        let winds = winds && self.poses == Some(Act::Wind);
-        winds || matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
+        let is_time = match self.mood {
+            _ if self.performs > 0.0 => self.is_about_to_land,
+            Mood::Winding(left) => left <= OPENS_FOR,
+            // Out of the air.
+            Mood::Rushing(..) => matches!(self.breed, Breed::Crawler | Breed::Stalker),
+            _ => false,
+        };
+        is_time && !self.is_braced && self.can_open()
+    }
+
+    /// The others never show a gap. The big ones have their own.
+    pub fn can_open(&self) -> bool {
+        self.breed != Breed::Double && !self.is_boss() && !self.is_facility_guardian()
+    }
+
+    /// Whether it winds up for a blow. The blind one does so in a move of its own.
+    fn warns(&self) -> bool {
+        match self.performs > 0.0 {
+            true => self.breed == Breed::Listener && self.poses == Some(Act::Wind),
+            false => matches!(self.mood, Mood::Winding(_)),
+        }
+    }
+
+    /// Its arm is not all the way up yet.
+    fn holds_back(&self) -> bool {
+        match self.mood {
+            _ if self.performs > 0.0 => self.warns() && !self.is_about_to_land,
+            Mood::Winding(left) => left > OPENS_FOR,
+            _ => false,
+        }
+    }
+
+    /// The light that says so, in the step in which the gap opens.
+    pub fn shows_the_gap(&self, commands: &mut Commands, at: Pos) {
+        if !self.is_braced && self.can_open() {
+            let chest = Pos::at(at.tile, at.height + self.chest());
+            flash(commands, chest, Vec3::new(1.0, 0.7, 0.55), 70.0, 0.7, 0.1);
+        }
+    }
+
+    /// The bar meets it. Says whether that throws it off its feet: only a button that has just gone down
+    /// does, and only in the right moment. Too early, and it braces for the rest of its warning.
+    /// A swing that counters somebody else spoils nothing.
+    pub fn is_countered(&mut self, is_fresh: bool, counters_another: bool) -> bool {
+        let is_countered = is_fresh && self.is_open();
+        self.is_braced |= !is_countered && !counters_another && self.warns();
+        is_countered
+    }
+
+    /// Has just been hit, and hops past the next blow to the side from which the bar has further to go. Not
+    /// in the middle of its own.
+    pub fn dodges(&mut self, away: Vec2, facing: Vec2) -> bool {
+        let is_able = matches!(self.mood, Mood::Hunting | Mood::Circling(_));
+        if self.wary <= 0.0 || !is_able || self.performs > 0.0 || self.leap.is_some() {
+            return false;
+        }
+        self.wary = 0.0;
+        let side = if facing.perp_dot(away) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        self.shove = away.perp() * side * HOPS;
+        self.perform_as(Act::Leap, HOPS_FOR);
+        true
+    }
+
+    /// An ordinary blow of the bar stops nobody but the drifter, whose aim it spoils. From the first hard stop on the light ones also learn from
+    /// it. The blind one sees nothing coming.
+    pub fn takes_a_blow(&mut self, learns: bool) {
+        let staggers = matches!(self.mood, Mood::Reeling(left) if left == STAGGERS);
+        if staggers && self.breed != Breed::Drifter {
+            self.mood = Mood::Hunting;
+        }
+        if learns && self.breed.traits().light >= 1.0 && self.breed != Breed::Listener {
+            self.wary = WARY_FOR;
+        }
     }
 
     pub fn girth(&self) -> f32 {
@@ -962,6 +1061,12 @@ impl Stranger {
 
     pub fn come_up(&mut self) {
         self.is_under = false;
+    }
+
+    /// Whether everybody sees that it is there, and what it is.
+    pub fn is_plain(&self) -> bool {
+        let is_secret = self.is_under || self.is_hidden || self.is_asleep();
+        !is_secret && self.breed != Breed::Double && self.solid > 0.5
     }
 
     pub fn is_under(&self) -> bool {
@@ -1123,7 +1228,7 @@ impl Stranger {
             self.mood = Mood::Hunting;
         } else if traits.light >= 1.0 && matches!(self.mood, Mood::Hunting | Mood::Circling(_)) {
             // The light ones stagger from anything.
-            self.mood = Mood::Reeling(0.16);
+            self.mood = Mood::Reeling(STAGGERS);
         }
     }
 }
@@ -1453,6 +1558,24 @@ pub fn hunt(
         .sort_by::<(&Pos, &Born)>(by_turn)
         .map(|(entity, other, pos, _, born)| (entity, *born, other.aboard, pos.tile))
         .collect();
+    for &(entity, ..) in &crowd {
+        let Ok((_, mut other, pos, ..)) = strangers.get_mut(entity) else {
+            continue;
+        };
+        other.quarry = other.closest(pos.tile, &people);
+    }
+    // How many are about to strike each of the players, or run at them.
+    let mut attackers = [0; SEATS];
+    for (_, other, ..) in &strangers {
+        let strikes = matches!(other.mood, Mood::Winding(_) | Mood::Rushing(..))
+            && !matches!(other.breed, Breed::Shooter | Breed::Driver);
+        let is_there = |&&(who, aboard, _): &&(usize, bool, Pos)| {
+            other.quarry == Some(who) && other.aboard == aboard
+        };
+        if let Some((who, ..)) = people.iter().find(is_there).filter(|_| strikes) {
+            attackers[*who] += 1;
+        }
+    }
     let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
     flares.sort_by(|a, b| by_place(&a.0, &b.0));
     let mut calls = 0;
@@ -1462,7 +1585,6 @@ pub fn hunt(
         let Ok((_, mut other, mut pos, mut layer, _)) = strangers.get_mut(entity) else {
             continue;
         };
-        other.quarry = other.closest(pos.tile, &people);
         let who = other.quarry.unwrap_or(turn);
         let prey = players.iter_mut().find(|(player, _)| player.who == who);
         let Some((mut player, at)) = prey else {
@@ -1545,6 +1667,8 @@ pub fn hunt(
         }
         other.flinch = (other.flinch - dt).max(0.0);
         other.follows_through = (other.follows_through - dt).max(0.0);
+        other.wary = (other.wary - dt).max(0.0);
+        other.is_braced &= other.warns();
         if other.shove.length() > 0.2 {
             pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
             let slows = ops::exp(-9.0 * dt);
@@ -1703,9 +1827,20 @@ pub fn hunt(
                 Mood::Idle(0.6)
             }
             Mood::Winding(left) if left > 0.0 => {
-                let turns = !other.charges || left > HEADS_DOWN;
-                if turns && (!is_ranged || is_clear()) {
-                    other.facing = towards;
+                let commits = match other.breed {
+                    Breed::Double => 0.0,
+                    _ if is_ranged => 0.0,
+                    _ if other.charges => HEADS_DOWN,
+                    _ => OPENS_FOR,
+                };
+                if left > commits && (!is_ranged || is_clear()) {
+                    let goes = player.feet * run.walking_speed() * commits;
+                    let is_led = other.leads && player.stride > 0.0 && !is_ranged;
+                    let ahead = if is_led { goes } else { Vec2::ZERO };
+                    other.facing = (away + ahead).normalize_or(towards);
+                }
+                if left > OPENS_FOR && left - dt <= OPENS_FOR {
+                    other.shows_the_gap(&mut commands, *pos);
                 }
                 Mood::Winding(left - dt)
             }
@@ -1748,9 +1883,15 @@ pub fn hunt(
                     let more = if other.health_share() < 0.5 { 9 } else { 5 };
                     Mood::Firing(0.0, more)
                 }
-                Breed::Crawler | Breed::Stalker => Mood::Rushing(0.34, towards),
+                Breed::Crawler | Breed::Stalker => Mood::Rushing(0.34, other.facing),
                 Breed::Brute if other.charges => Mood::Rushing(0.9, other.facing),
-                _ if distance < traits.reach + 0.35 && is_clear() => {
+                _ if distance < traits.reach + 0.35
+                    && (other.breed == Breed::Double
+                        || distance < ON_TOP
+                        || towards.dot(other.facing.normalize_or_zero()) > AHEAD)
+                    && is_clear() =>
+                {
+                    other.leads = false;
                     other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
@@ -1777,6 +1918,7 @@ pub fn hunt(
                 // Whoever steps aside in time gets a moment to hit it.
                 _ => {
                     other.follows_through = BLOW_SECONDS;
+                    other.leads = true;
                     Mood::Reeling(0.55)
                 }
             },
@@ -1790,6 +1932,7 @@ pub fn hunt(
                 let is_met = distance < traits.girth * RUNS_OVER + PLAYER_GIRTH
                     && ground.is_clear(pos.tile, at.tile);
                 if is_met && !player.is_dashing() {
+                    other.leads = false;
                     other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
@@ -1812,7 +1955,10 @@ pub fn hunt(
                     Mood::Rushing(left - dt, way)
                 }
             }
-            Mood::Rushing(..) => Mood::Reeling(0.3),
+            Mood::Rushing(..) => {
+                other.leads = true;
+                Mood::Reeling(0.3)
+            }
             Mood::Firing(wait, left) if wait > 0.0 => {
                 if is_clear() {
                     other.facing = towards;
@@ -1993,7 +2139,30 @@ pub fn hunt(
                     Mood::Hunting
                 }
             }
+            // Its turn has not come. It goes around to the back of whoever is busy with the others.
+            Mood::Hunting
+                if other.breed != Breed::Double
+                    && attackers[who] >= AT_ONCE
+                    && distance < reach.max(1.8) + WAITS_BEYOND * 2.0
+                    && is_clear() =>
+            {
+                let (from, back) = (-towards, -player.facing.normalize_or(Vec2::Y));
+                let side = if from.perp_dot(back) < 0.0 { -0.6 } else { 0.6 };
+                let turn = if from.dot(back) > 0.8 { 0.0 } else { side };
+                let far = reach.max(1.8) + WAITS_BEYOND;
+                let way = at.tile + Vec2::from_angle(turn).rotate(from) * far - pos.tile;
+                let ahead = way.clamp_length_max(1.0);
+                let (room, aboard) = (traits.girth + 0.2, other.aboard);
+                let steer = in_a_crowd(ahead, pos.tile, room, born, aboard, &crowd);
+                let before = pos.tile;
+                let step = steer * traits.speed * CIRCLES_AT * dt;
+                pos.tile = ground.slide(before, step, aboard);
+                other.facing = towards;
+                other.stride += before.distance(pos.tile);
+                Mood::Hunting
+            }
             Mood::Hunting if distance < reach && is_clear() => {
+                attackers[who] += 1;
                 other.charges = false;
                 if other.breed == Breed::Stalker {
                     // Nobody sees this one coming, so they hear it.
@@ -2002,8 +2171,12 @@ pub fn hunt(
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting
-                if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) && is_clear() =>
+                if other.breed == Breed::Brute
+                    && attackers[who] < AT_ONCE
+                    && (3.0..5.5).contains(&distance)
+                    && is_clear() =>
             {
+                attackers[who] += 1;
                 cues_there.write(Cue::Roars.at(pos.tile));
                 other.charges = true;
                 Mood::Winding(traits.winds)
@@ -2246,6 +2419,7 @@ pub fn pose_strangers(
                 Color::linear_rgb(1. + 2.8 * t, 1. + 0.97 * t, 1. + 0.25 * t)
             }
             _ if other.flinch > 0.0 => STRUCK,
+            _ if other.is_open() => OPEN,
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
@@ -2283,7 +2457,16 @@ pub fn pose_strangers(
         if let Some(who) = other.breed.creature() {
             let look = Look::Creature {
                 who,
-                frame: creatures.frame(who, act, other.acts_for, other.stride),
+                // The arm only goes all the way up when the blow is about to come.
+                frame: creatures.frame(
+                    who,
+                    act,
+                    match other.holds_back() {
+                        true => 0.0,
+                        false => other.acts_for,
+                    },
+                    other.stride,
+                ),
                 direction: direction_index(other.facing),
             };
             let solid = if other.is_under { 0.0 } else { other.solid };
@@ -2639,8 +2822,17 @@ mod tests {
     fn a_blow_in_the_right_moment_throws_it_off() {
         let mut other = new_stranger(Breed::Walker, false).hunt_at_once();
         assert!(!other.is_open());
-        other.mood = Mood::Winding(0.3);
-        assert!(other.is_open());
+        other.mood = Mood::Winding(OPENS_FOR + 0.1);
+        assert!(!other.is_countered(true, false), "too early");
+        other.mood = Mood::Winding(OPENS_FOR);
+        assert!(!other.is_countered(true, false), "it has braced");
+        other.is_braced = false;
+        assert!(
+            !other.is_countered(false, false),
+            "the button was still down"
+        );
+        other.is_braced = false;
+        assert!(other.is_countered(true, false));
         other.hurt(3.0, Vec2::X, true, None);
         assert!(matches!(other.mood, Mood::Reeling(left) if left > 1.0));
         assert_eq!(other.health(), Stranger::most_health(Breed::Walker) - 3.0);
