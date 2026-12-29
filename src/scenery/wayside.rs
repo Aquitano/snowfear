@@ -30,13 +30,14 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
         Works => (-6., 15., 49.),
         Woods => (-7.5, 17., 90.),
         Waste => (-6., 14., 21.),
-        City => (-5.75, 16., 33.),
+        City => (-5.75, 16., 0.),
         Ice => (-6., 18., 46.),
         Institute => (-5.5, 16., 58.),
     };
     let tint = colour(land);
     things.0.push(Thing {
-        glow: Some(
+        // The street lamp at its corner lights the diner.
+        glow: (land != City).then(|| {
             Glow::new(
                 tint.lerp(Vec3::ONE, 0.12),
                 144.,
@@ -44,8 +45,8 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
             )
             .lifted(z)
             .flickers(0.055)
-            .halo(25., 0.34, z),
-        ),
+            .halo(25., 0.34, z)
+        }),
         ..Thing::new(Look::Wayside(land), x, y)
     });
     let moving = |dx: f32, dy: f32, h: f32| Thing {
@@ -104,6 +105,10 @@ pub(super) fn fill(land: Land, things: &mut Things) -> f32 {
             things.put(Look::Bus, -6.5, 25.);
             things.row(Look::JunctionBox(land), -4.25, [5., 22.]);
             things.row(Look::StreetLamp, -4.7, [5.75, 26.5]);
+            things.0.push(Thing {
+                glow: Some(Glow::new(tint, 152., 1.4).lifted(70.).halo(23., 0.34, 84.)),
+                ..Thing::new(Look::StreetLamp, -4.1, 20.4)
+            });
         }
         Ice => {
             things.0.push(moving(0., -10., 100.));

@@ -303,11 +303,9 @@ fn blades(n: u8) -> Model {
     m
 }
 
-// The night diner. Every third bulb around the sign over the counter seats
-// still burns.
+// The night diner, with a row of counter seats out in the snow.
 fn diner() -> Model {
     let teal = textured(TEAL, Texture::Plates(12., 8.)).rusty(0.1);
-    let dark = textured(HULL, Texture::Folds(2.)).grimy(0.7);
     let mut m = Model::new()
         .cuboid([-32., -61., 0.], [29., 62., 8.], GRAVEL)
         .cuboid([-29., -55., 8.], [20., 56., 42.], teal)
@@ -317,34 +315,9 @@ fn diner() -> Model {
         .cuboid([20., -55., 17.], [27., 53., 20.], PAINT)
         .cuboid([-24., 56., 20.], [17., 57., 38.], LIGHT)
         .cuboid([-35., -61., 41.], [32., 61., 47.], PAINT)
-        .cuboid([-33., -60., 47.], [32., 61., 50.], PALE_RAIL)
-        .cuboid([-8., -52., 61.], [5., 53., 115.], IRONWORK)
-        .cuboid([5., -49., 64.], [6., 50., 112.], dark)
-        .cuboid([-9., -54., 114.], [8., 55., 119.], PALE_RAIL);
-    for side in [-1., 1.] {
-        let y = side * 37.;
-        m = m
-            .cuboid([-5., y - 2., 49.], [1., y + 2., 63.], EDGE)
-            .capsule([-28., y, 48.], [-5., y, 91.], 2., RUSTED)
-            .cuboid(
-                [-4. + side * 9., 57., 18.],
-                [-1. + side * 9., 58., 39.],
-                EDGE,
-            );
-        for i in 0..13 {
-            let at = [7., -47. + i as f32 * 8., 87.5 + side * 22.];
-            m = m.cylinder(
-                at,
-                0,
-                1.4,
-                1.6,
-                if (i + (side > 0.) as usize).is_multiple_of(3) {
-                    LIGHT
-                } else {
-                    COAL
-                },
-            );
-        }
+        .cuboid([-33., -60., 47.], [32., 61., 50.], PALE_RAIL);
+    for x in [-13., 5.] {
+        m = m.cuboid([x, 57., 18.], [x + 3., 58., 39.], EDGE);
     }
     for i in 0..6 {
         let y = -48. + i as f32 * 12.;
