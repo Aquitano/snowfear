@@ -475,7 +475,7 @@ fn lay_out_steps(app: &mut App) {
                         pit::roll,
                     )
                         .chain(),
-                    spots::bear_weight,
+                    spots::bear_weight.run_if(not(tryout::is_flying)),
                     stops::warn_observatory_gust,
                     stops::announce_bosses,
                     spots::sleep_lightly,
@@ -830,6 +830,7 @@ fn start_run(
     }
     if let Some(stop) = tour {
         tryout::visit(&mut run, stop);
+        run.tries.flying = keys.just_pressed(KeyCode::KeyP);
     } else if !is_new && digit == Some(0) {
         run.depart(Stop::Pit);
         run.journey = run::Journey::leg(Stop::Pit, journey::ARRIVING);

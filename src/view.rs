@@ -500,7 +500,11 @@ pub fn zoom(window: UVec2) -> f32 {
 
 /// Pixels of the world that a window shows. An even canvas keeps the world camera on whole pixels.
 pub fn canvas_size(window: UVec2) -> UVec2 {
-    (window.as_vec2() / zoom(window) / 2.0).ceil().as_uvec2() * 2
+    canvas_at(window, zoom(window))
+}
+
+fn canvas_at(window: UVec2, zoom: f32) -> UVec2 {
+    (window.as_vec2() / zoom / 2.0).ceil().as_uvec2() * 2
 }
 
 /// The share of the way to the pointer that the picture moves outside, and how far at most, in pixels
@@ -541,7 +545,7 @@ pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
 
 fn fit_canvas(
     window: Single<&Window, With<PrimaryWindow>>,
-    (eyes, gaze, route_table): (Res<Eyes>, Res<Gaze>, Res<ShownTable>),
+    (eyes, gaze, route_table, run): (Res<Eyes>, Res<Gaze>, Res<ShownTable>, Res<Run>),
     mut world_camera: Single<(&mut RenderTarget, &mut Projection, &mut Camera), With<WorldCamera>>,
     mut deep_camera: Single<
         (&mut RenderTarget, &mut Camera),
@@ -614,12 +618,16 @@ fn fit_canvas(
         ResMut<Assets<EnlargeMaterial>>,
     ),
     (mut fitted, mut deep_fitted, mut frosted): (
-        Local<(UVec2, f32, Eyes, bool)>,
+        Local<(UVec2, f32, Eyes, bool, f32)>,
         Local<UVec2>,
         Local<UVec2>,
     ),
 ) {
     let physical = window.physical_size();
+    let zoom = match run.tries.flying && run.tries.wide {
+        true => (zoom(physical) / 3.0).round().max(1.0),
+        false => zoom(physical),
+    };
     let deep_zoom = deep_zoom(physical);
     let deep_size = physical.map(|side| side.div_ceil(deep_zoom).next_multiple_of(2));
     // It draws before anybody sees it, see `WARMS_UP`.
@@ -634,13 +642,13 @@ fn fit_canvas(
         *deep_fitted = physical;
         **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
     }
-    let wanted = (physical, window.scale_factor(), *eyes, has_table);
+    let wanted = (physical, window.scale_factor(), *eyes, has_table, zoom);
     if wanted == *fitted || physical.min_element() == 0 {
         return;
     }
     *fitted = wanted;
     let is_deep = *eyes == Eyes::Own && !has_table;
-    let size = canvas_size(physical);
+    let size = canvas_at(physical, zoom);
     let (target, lens, camera) = &mut *world_camera;
     let world = images.add(canvas_image(size));
     **target = RenderTarget::Image(world.clone().into());
@@ -649,7 +657,7 @@ fn fit_canvas(
     camera.is_active = !is_deep && !has_table;
     let (seen, lit_size, zoom) = match &**deep_target {
         RenderTarget::Image(seen) if is_deep => (seen.handle.clone(), deep_size, deep_zoom as f32),
-        _ => (world, size, zoom(physical)),
+        _ => (world, size, zoom),
     };
     let lit = images.add(canvas_image(lit_size));
     let (target, lens) = &mut *light_camera;

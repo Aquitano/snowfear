@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     expedition::{Device, Supply, kit::LANDS},
     stops::districts::point,
+    tryout,
 };
 
 fn visit(key: KeyCode, stop: Stop) -> Game {
@@ -644,4 +645,32 @@ fn the_solo_tour_can_start_each_of_the_forty_two_workshops_with_a_flare() {
         }
     }
     assert_eq!(visits, 42);
+}
+
+#[test]
+fn somebody_can_fly_over_every_map_and_land_on_open_ground() {
+    let mut game = Game::begin(KeyCode::KeyP);
+    let maps = tryout::every_map();
+    for (number, &stop) in maps.iter().enumerate() {
+        game.get_to(stop, 6.);
+        game.wait(0.2);
+        let map = crate::stops::bounds(stop).as_rect();
+        // The far corner is behind walls on every one of them.
+        game.keys().press(KeyCode::KeyS);
+        game.wait(12.);
+        game.keys().release(KeyCode::KeyS);
+        assert_eq!(game.place(), map.max, "{stop:?}");
+        assert_eq!(game.run().journey, Journey::Docked(stop));
+        assert_eq!(game.run().warmth_share(), 100., "{stop:?}");
+        game.tap(KeyCode::KeyP);
+        let here = game.place().floor().as_ivec2();
+        let ground = game.0.world().resource::<Ground>();
+        assert!(ground.is_open(here, false), "{stop:?}");
+        game.tap(KeyCode::KeyP);
+        assert_eq!(tryout::flight(&game.run()), Some((number + 1, stop)));
+        game.tap(KeyCode::KeyE);
+    }
+    game.get_to(maps[0], 6.);
+    game.tap(KeyCode::KeyQ);
+    game.get_to(maps[maps.len() - 1], 6.);
 }

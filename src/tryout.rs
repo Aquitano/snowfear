@@ -23,7 +23,7 @@ use crate::{
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
-    stops::{AtStop, BossKind, Stop, boss_kind, districts},
+    stops::{AtStop, BossKind, Stop, boss_kind, bounds, districts},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
     upgrades::Upgrade,
@@ -60,6 +60,8 @@ pub enum Try {
     Night,
     ChangeLight,
     Photograph,
+    Fly,
+    Wide,
     SideStreet,
     Entrance,
     FieldTools,
@@ -103,6 +105,8 @@ impl Try {
             Try::Night => "Night falls",
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
+            Try::Fly => "Fly over the map",
+            Try::Wide => "See more of the map",
             Try::SideStreet => "Visit a side street",
             Try::Entrance => "Street, gold case or equipment",
             Try::FieldTools => "Field tools",
@@ -178,6 +182,10 @@ pub struct Tries {
     /// Only a visit started from the tour board can jump between landmarks.
     pub touring: bool,
     pub photograph: bool,
+    /// Passes through walls while everything else out there stands still.
+    pub flying: bool,
+    /// Shows about three times as much of the map to somebody who flies.
+    pub wide: bool,
     /// Until the tester leaves this spot or works the lever, the guards wait.
     pub overview: Option<Vec2>,
     street: usize,
@@ -204,7 +212,40 @@ pub const TOUR: [(KeyCode, &str, Stop); 7] = [
 ];
 
 pub fn from_title(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
-    destination(keys).or_else(|| keys.just_pressed(KeyCode::KeyB).then_some(Stop::Foundry))
+    destination(keys)
+        .or_else(|| keys.just_pressed(KeyCode::KeyB).then_some(Stop::Foundry))
+        .or_else(|| keys.just_pressed(KeyCode::KeyP).then(|| every_map()[0]))
+}
+
+/// Every map there is, land by land.
+pub fn every_map() -> Vec<Stop> {
+    let mut all = Stop::ALL.to_vec();
+    all.sort_by_key(|stop| stop.land());
+    all
+}
+
+/// The number of the map one flies over, and its name.
+pub fn flight(run: &Run) -> Option<(usize, Stop)> {
+    let stop = match run.journey {
+        Journey::Docked(stop) | Journey::Leg { to: stop, .. } => stop,
+        Journey::Rolling => return None,
+    };
+    let number = every_map().iter().position(|it| *it == stop)? + 1;
+    (IS_IN && run.tries.flying).then_some((number, stop))
+}
+
+pub fn is_flying(run: Res<Run>) -> bool {
+    IS_IN && run.tries.flying
+}
+
+/// Over everything, and never off the map.
+pub fn fly(player: &mut Player, pos: &mut Pos, stop: Stop, way: Vec2, dt: f32) {
+    const SPEED: f32 = 14.;
+    let map = bounds(stop).as_rect();
+    let to = (pos.tile + way * SPEED * dt).clamp(map.min, map.max);
+    player.aboard = false;
+    player.facing = way.try_normalize().unwrap_or(player.facing);
+    *pos = Pos::at(to, 0.);
 }
 
 fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
@@ -264,7 +305,7 @@ pub fn watching_boss(run: &Run) -> bool {
 }
 
 pub fn in_motion(run: Res<Run>) -> bool {
-    !looking_around(&run)
+    !looking_around(&run) && !(IS_IN && run.tries.flying)
 }
 
 fn vantage(stop: Stop, ground: &Ground) -> Option<Vec2> {
@@ -338,6 +379,23 @@ pub fn take_key(
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
     if is_free && menu.kind.is_none() && run.tries.touring {
+        if keys.just_pressed(KeyCode::KeyP) {
+            tries.write(Try::Fly);
+            return;
+        }
+        if let Some((number, _)) = flight(&run) {
+            let maps = every_map();
+            for (key, steps) in [(KeyCode::KeyE, 0), (KeyCode::KeyQ, maps.len() - 2)] {
+                if keys.just_pressed(key) {
+                    tries.write(Try::Tour(maps[(number + steps) % maps.len()]));
+                    return;
+                }
+            }
+            if keys.just_pressed(KeyCode::KeyF) {
+                tries.write(Try::Wide);
+                return;
+            }
+        }
         if keys.just_pressed(KeyCode::KeyN) {
             tries.write(Try::ChangeLight);
             return;
@@ -523,7 +581,7 @@ pub fn try_out(
             run.me.is_out = true;
             player.aboard = false;
             *pos = Pos::at(here, 0.);
-            run.tries.overview = Some(here);
+            run.tries.overview = (!run.tries.flying).then_some(here);
         }
     }
     if looking_around(&run)
@@ -907,6 +965,25 @@ pub fn try_out(
                 }
             }
             Try::Photograph => run.tries.photograph = !run.tries.photograph,
+            Try::Wide => run.tries.wide = !run.tries.wide,
+            Try::Fly => {
+                run.tries.flying = !run.tries.flying;
+                run.tries.overview = None;
+                if run.tries.flying {
+                    (player.tram, player.dash, player.leap) = (None, None, None);
+                } else if let Journey::Docked(stop) = run.journey {
+                    // Not inside a wall.
+                    let map = bounds(stop);
+                    let from = pos.tile.floor().as_ivec2();
+                    let place = (map.min.x..=map.max.x)
+                        .flat_map(|x| (map.min.y..=map.max.y).map(move |y| IVec2::new(x, y)))
+                        .filter(|cell| ground.is_open(*cell, false))
+                        .min_by_key(|cell| cell.distance_squared(from));
+                    if let Some(cell) = place {
+                        *pos = Pos::at(cell.as_vec2() + 0.5, 0.);
+                    }
+                }
+            }
             Try::ChangeLight => {
                 run.tries.light = (run.tries.light + 1) % LIGHTS.len();
                 run.hour = LIGHTS[run.tries.light];

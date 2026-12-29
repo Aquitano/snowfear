@@ -616,6 +616,20 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                     entry.spawn(ink(font, "Bosses", ACCENT));
                 });
             });
+        panel
+            .spawn((
+                Presses(Some(KeyCode::KeyP)),
+                Plate::Row { lit: false }.node(),
+                Node {
+                    padding: UiRect::horizontal(px(3)),
+                    height: px(17),
+                    ..row(4.)
+                },
+            ))
+            .with_children(|entry| {
+                cap(entry, font, "P");
+                entry.spawn(ink(font, "Fly over every map", ACCENT));
+            });
     });
 }
 
