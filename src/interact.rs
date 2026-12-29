@@ -329,18 +329,7 @@ pub fn prompts(target: &Target, run: &Run, motion: &Motion, player: &Player) -> 
             }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
-            Action::Mains => {
-                let label = if run.journey == Journey::Docked(crate::stops::Stop::Flooded) {
-                    if run.flooded.powered {
-                        "Cut pumps, raise water"
-                    } else {
-                        "Start pumps, lower water"
-                    }
-                } else {
-                    "Light the yard, wake the hunters"
-                };
-                Some(Prompt::hold(key, label))
-            }
+            Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
             Action::Winch => Some(Prompt::hold(key, "Start the log winch")),
             Action::Brazier if !run.me.bag.contains(&Loot::Coal) => {
                 Some(Prompt::refused(key, "It needs a coal out of your bag"))
@@ -547,8 +536,7 @@ pub fn pick_target(
         && !opening.is_on()
         && player.placing.is_none()
         && player.leap.is_none()
-        && player.tram.is_none()
-        && !run.expedition.field.hauling(player.who);
+        && player.tram.is_none();
     target.just_hung = target.just_hung.filter(|&(id, pointer)| {
         let steady = match (pointer, aim.at) {
             (Some(from), Some(to)) => from.distance_squared(to) < 0.3 * 0.3,
@@ -562,7 +550,7 @@ pub fn pick_target(
             })
     });
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
-    target.crossing = if is_able {
+    target.crossing = if !menu.is_open() && !opening.is_on() {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
     } else {
         None

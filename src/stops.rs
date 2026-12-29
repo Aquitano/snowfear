@@ -2488,7 +2488,7 @@ pub fn spawn_stop(
                     b'!' => Look::Activator(land),
                     b'?' => Look::Strongbox(stop, false),
                     b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
-                    _ => Look::TramStop(0),
+                    _ => Look::TramStop,
                 };
                 let entity = put(look);
                 if symbol == b'}' {

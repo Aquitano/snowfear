@@ -33,9 +33,9 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Works | Red kiln, thawing plant, rolling mill, signal works, smelting pit | Watch the grates heat up and cross after the blast. Shut off the pressure and use the escaping steam against pursuers. |
 | Woods | Sapworks, grafting beds, frozen mill, beached ferry | Green resin holds your feet. Restart the flow and stand in it to get warm. |
 | Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
-| City | High station, Lux cinema, terminal market | The handcar runs both ways in a blackout. Restore power to engage the cable and ride faster. |
+| City | High station, Lux cinema, terminal market | Ride the handcar in either direction. Restore the power, then carry a dash through the red strips and dash again. |
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
-| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then hold **E** at the switch to take the service lift to the platform. Each player rides separately. |
+| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
 
 ### The yellow stripes
 
@@ -73,7 +73,7 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 | Grapnel | Waste | Aim down a clear lane and reel yourself forward up to seven tiles. A blocked throw keeps your charge. |
 | Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
 | Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
-| Rescue line | Institute | Plant it at a safe spot. A rescue line pays out as you walk. Press **C** again to reel back along the cable. If a door cuts you off, reopen it and press **C** again. The core takes both hands. |
+| Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
 
 ## Between the windows
 
@@ -86,11 +86,11 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 | Waste | Flare rack | 2 / 3 | Enter this car with no flares to take a spare. Each player gets one per stop. |
 | City | Launch coil | 1 / 3 | Hang it by your usual exit. Crossing that car’s step on the way out readies your dash. |
 | Ice | Brine coils | 2 / 3 | Boarders slow down when they enter this car. The chill follows them for four seconds. |
-| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. Reel in any rescue line first. |
+| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. A planted beacon must be recalled first. |
 
 ## The watch
 
-The woods have no mechanical patrols. Institute **Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair. It can only repair other machines.
+**Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
 
 ## Eight branch lines
 

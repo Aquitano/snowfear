@@ -446,12 +446,12 @@ pub fn gather(
             streak.0 = 0;
         }
     }
-    // A rider crossing above the rooftops cannot reach the ground.
+    // Whoever lies there gets nothing.
     let mut people: Vec<(&Player, &Pos)> = players.iter().collect();
     people.sort_by_key(|(player, _)| player.who);
     people.retain(|(player, _)| {
         run.turn_to(player.who);
-        run.me.fallen.is_none() && !player.tram.is_some_and(|ride| ride.is_lift())
+        run.me.fallen.is_none()
     });
     let in_order = drops.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
     for (entity, mut drop, mut pos, _, earned_by) in in_order {

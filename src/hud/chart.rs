@@ -567,16 +567,14 @@ pub fn equipment(
         let recall = field.active(who) == Some(Land::Institute);
         let busy = field.remaining(who);
         let line = match label {
-            ToolLabel::Short if field.hauling(who) => "Reeling in".into(),
-            ToolLabel::Short if recall => "C  Reel in".to_string(),
+            ToolLabel::Short if recall => "C  Return".to_string(),
             ToolLabel::Short if busy.is_some() => {
                 format!("{name}  {}s", busy.unwrap_or_default().ceil() as i32)
             }
             ToolLabel::Short if !ready => "Tool spent".into(),
             ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
             ToolLabel::Short => format!("C  {name}"),
-            ToolLabel::Guide if field.hauling(who) => "Reeling in the rescue line.".into(),
-            ToolLabel::Guide if recall => "C   Pull back to the anchor.".into(),
+            ToolLabel::Guide if recall => "C   Return to your beacon.".into(),
             ToolLabel::Guide if !ready => match run.charging_car(who) {
                 Some(car) => format!("Recharge in car {} after use.", car + 1),
                 None => "Field tools recharge at the next stop.".into(),

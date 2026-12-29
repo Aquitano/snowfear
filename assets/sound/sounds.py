@@ -301,11 +301,6 @@ def counts():
     finish("counts", -24, *takes)
 
 
-def lift_bell():
-    bell = strike([(764, 0.22, 1), (1540, 0.14, 0.42), (2152, 0.06, 0.25)])
-    finish("lift_bell", -23, layer((0, 0.48, pawl(67)), (0.065, 1, bell)))
-
-
 def alarm():
     # One long call of a tired horn, which nobody has heard for years.
     t = clock(1.7)
@@ -391,5 +386,5 @@ def lying_fire():
 
 
 if __name__ == "__main__":
-    for make in (workshop, hurt, bag, ice, radiator, rest, counts, lift_bell, alarm, power_dies, throat, rider, window, lying_fire):
+    for make in (workshop, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider, window, lying_fire):
         make()

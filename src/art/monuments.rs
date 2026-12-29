@@ -125,16 +125,9 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for wet in [false, true] {
         models.push((Look::MineCage(wet), works::cage(wet)));
     }
-    // The repaired spoke is unique, so the mill needs a full turn.
-    for frame in 0..32 {
-        models.push((
-            Look::Rotor(Stop::Timber, frame),
-            works::flywheel(Stop::Timber, frame),
-        ));
-    }
     for frame in 0..8 {
         models.push((Look::Rotor(Stop::DrillCamp, frame), ice::screw(frame)));
-        for stop in [Stop::ColdStore, Stop::Yard, Stop::Express] {
+        for stop in [Stop::ColdStore, Stop::Yard, Stop::Timber, Stop::Express] {
             let rotating = if stop == Stop::Express {
                 air_mail::propeller(frame)
             } else {
@@ -156,20 +149,9 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             );
         models.push((Look::Planet(index as u8), planet));
     }
-    for frame in 0..8 {
-        models.push((Look::TramStop(frame), tram_stop(frame)));
-    }
     models.extend([
+        (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
-        (Look::SeedWindow(false), grove::seed_window(false)),
-        (Look::SeedWindow(true), grove::seed_window(true)),
-        (Look::ServiceLift, service_lift()),
-        (
-            Look::Counterweight,
-            Model::new()
-                .cuboid([-20., -10., 2.], [-13., 0., 18.], IRONWORK)
-                .cuboid([-21., -11., 8.], [-12., 1., 12.], PAINT),
-        ),
         (Look::Airdrop, airdrop()),
     ]);
 }
@@ -876,8 +858,7 @@ fn lens() -> Model {
     m
 }
 
-fn tram_stop(frame: u8) -> Model {
-    let [x, z] = circle(frame as usize, 8);
+fn tram_stop() -> Model {
     Model::new()
         .shadow([0., 0.], [10., 9.])
         .cuboid([-7., -7., 0.], [7., 7., 6.], SANDSTONE)
@@ -886,9 +867,8 @@ fn tram_stop(frame: u8) -> Model {
         .cuboid([-7., -6., 21.], [7., 6., 24.], LIGHT)
         .cylinder([0., -3., 44.], 1, 10., 6., PAINT)
         .cylinder([0., -3.5, 44.], 1, 8., 7., LIGHT)
-        .cylinder([0., 0., 44.], 1, 7., 6., IRONWORK)
-        .capsule([0., 6., 44.], [x * 6., 6., 44. + z * 6.], 1.6, COPPER)
-        .cylinder([x * 6., 6., 44. + z * 6.], 1, 1.8, 2., LIGHT)
+        .cuboid([-5., -4., 45.], [5., 4., 47.], IRONWORK)
+        .cuboid([-1., -4., 38.], [1., 4., 46.], IRONWORK)
 }
 
 fn controls(land: Land) -> Model {
@@ -947,30 +927,6 @@ fn handcar() -> Model {
     m
 }
 
-// A travelling hoist with the weight sliding in the left guide.
-fn service_lift() -> Model {
-    let mut m = Model::new()
-        .cuboid([-13., -11., 2.], [13., 11., 7.], FRAME)
-        .cuboid([-13., -11., 6.], [13., 11., 7.], OAK)
-        .cuboid([-13., -11., 38.], [13., 11., 41.], PAINT)
-        .cuboid([-7., -12., 35.], [7., -11., 38.], LIGHT)
-        .cylinder([-16., -6., 55.], 1, 6., 4., COPPER)
-        .cylinder([0., -6., 55.], 1, 6., 4., COPPER)
-        .capsule([-16., -4., 61.], [0., -4., 61.], 1., EDGE);
-    for x in [-12., 12.] {
-        m = m
-            .cylinder([x, -10., 7.], 2, 1.4, 32., IRONWORK)
-            .capsule([x, -5., 41.], [0., -5., 55.], 1.2, EDGE)
-            .capsule([x, -9., 20.], [x, 9., 20.], 1., COPPER)
-            .cylinder([x, 9., 6.], 2, 1., 15., IRONWORK);
-    }
-    m.cylinder([-16., -5., 3.], 2, 0.95, 52., EDGE).cuboid(
-        [-20., -8., 2.],
-        [-11., -3., 5.],
-        IRONWORK,
-    )
-}
-
 fn airdrop() -> Model {
     let mut m = Model::new()
         .cuboid([-7., -7., 0.], [7., 7., 12.], OAK)
@@ -1017,12 +973,11 @@ fn field_tool(land: Land) -> Model {
             stove
         }
         Land::Institute => base
-            .cylinder([0., -5., 11.], 1, 5., 10., COPPER)
-            .cylinder([0., -6., 11.], 1, 7., 2., FRAME)
-            .cylinder([0., 4., 11.], 1, 7., 2., FRAME)
-            .cylinder([0., 6., 11.], 1, 2., 2., light)
-            .capsule([0., 8., 11.], [4., 8., 14.], 1.2, EDGE)
-            .cylinder([4., 8., 14.], 1, 1.4, 4., OAK),
+            .cuboid([-3., -3., 5.], [3., 3., 17.], SLATE)
+            .cuboid([-2., -2., 17.], [2., 2., 24.], light)
+            .cuboid([-4., -4., 24.], [4., 4., 26.], EDGE)
+            .capsule([-7., 0., 8.], [-7., 0., 22.], 1.2, COPPER)
+            .capsule([7., 0., 8.], [7., 0., 22.], 1.2, COPPER),
         Land::Ice => {
             let mut trap = base.cylinder([0., 0., 4.], 2, 5., 5., CRYSTAL);
             for i in 0..6 {
