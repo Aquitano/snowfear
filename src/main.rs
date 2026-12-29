@@ -611,6 +611,7 @@ fn lay_out_steps(app: &mut App) {
                 )
                     .chain(),
                 (
+                    snow::plough,
                     effects::move_particles,
                     effects::fade_clouds,
                     effects::fade_lights,
