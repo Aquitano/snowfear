@@ -477,7 +477,7 @@ fn spawn_title(room: &mut ChildSpawnerCommands, font: &Font, choices: &[Choice],
             });
         hanger
             .spawn((
-                Plate::Board.node(),
+                Plate::Page.node(),
                 Node {
                     min_height: px(0),
                     padding: UiRect::all(px(8)),
