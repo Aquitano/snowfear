@@ -203,15 +203,7 @@ pub fn free_hands(
         // Takes everything out of the hands, and closes what is open.
         player.dazed = 0.2;
     }
-    if run.expedition.field.hauling(player.who) {
-        if run.is_down() || run.carries_the_core() || player.tram.is_some() || !run.is_docked() {
-            run.expedition.field.stop_tow(player.who);
-        } else {
-            controls.lie_still();
-        }
-    }
-    player.busy = run.expedition.field.hauling(player.who)
-        || run.expedition.field.active(player.who) == Some(crate::stops::Land::Waste);
+    player.busy = run.expedition.field.active(player.who) == Some(crate::stops::Land::Waste);
     player.is_breaking &= controls.of(Button::Use).held;
 }
 

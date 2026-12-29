@@ -536,8 +536,7 @@ pub fn pick_target(
         && !opening.is_on()
         && player.placing.is_none()
         && player.leap.is_none()
-        && player.tram.is_none()
-        && !run.expedition.field.hauling(player.who);
+        && player.tram.is_none();
     target.just_hung = target.just_hung.filter(|&(id, pointer)| {
         let steady = match (pointer, aim.at) {
             (Some(from), Some(to)) => from.distance_squared(to) < 0.3 * 0.3,
@@ -551,7 +550,7 @@ pub fn pick_target(
             })
     });
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
-    target.crossing = if is_able {
+    target.crossing = if !menu.is_open() && !opening.is_on() {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
     } else {
         None

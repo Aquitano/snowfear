@@ -393,6 +393,7 @@ pub enum Look {
         level: u8,
         turn: u8,
     },
+    TitleWheels(u8),
     /// Before a window seen from inside, bent this far, and the sheet over them.
     Bars(u8),
     Plates,
@@ -1010,8 +1011,14 @@ fn all_upgrades() -> impl Iterator<Item = (Look, Model)> {
     let wheels = (0..=LEVELS).flat_map(|level| {
         (0..upgrades::TURNS).map(move |turn| {
             let look = Look::Wheels { level, turn };
-            (look, upgrades::wheels(level, turn))
+            (look, upgrades::wheels(level, turn, upgrades::TURNS))
         })
+    });
+    let title = (0..upgrades::TITLE_TURNS).map(|turn| {
+        (
+            Look::TitleWheels(turn),
+            upgrades::wheels(1, turn, upgrades::TITLE_TURNS),
+        )
     });
     let bars = (0..=upgrades::BENDS).map(|bend| (Look::Bars(bend), upgrades::bars(bend)));
     let guard = |size: [u8; 2], is_a_stove| {
@@ -1019,7 +1026,7 @@ fn all_upgrades() -> impl Iterator<Item = (Look, Model)> {
         (Look::Guard { size, is_a_stove }, model)
     };
     let guards = [[1, 1], [1, 2], [2, 1], [2, 2]].map(|size| guard(size, false));
-    wheels.chain(bars).chain(guards).chain([
+    wheels.chain(title).chain(bars).chain(guards).chain([
         guard([2, 1], true),
         (Look::Plates, upgrades::plate()),
         (Look::HullBars, upgrades::hull_bars()),
@@ -1037,6 +1044,7 @@ fn casts_nothing(look: Look) -> bool {
     matches!(
         look,
         Look::Wheels { .. }
+            | Look::TitleWheels(_)
             | Look::Bars(_)
             | Look::Plates
             | Look::HullBars

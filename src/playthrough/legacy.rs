@@ -73,9 +73,6 @@ impl Bot {
 
 fn play_round(players: usize, seed: u64, saved: Legacy, limit: f32) -> (Band, f32) {
     let mut crew = Band::with_legacy(players, seed, saved);
-    for bot in &mut crew.bots {
-        bot.takes_cards = true;
-    }
     let seconds = crew.play(u32::MAX, limit);
     (crew, seconds)
 }
