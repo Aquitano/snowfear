@@ -300,29 +300,6 @@ fn workshops(game: &mut Game) {
     assert_eq!(seen.len(), 11, "{seen:?}");
 }
 
-/// Check the route home on the map in each land.
-fn guides(game: &mut Game) {
-    use KeyCode::*;
-    for (key, _, stop) in crate::tryout::TOUR.into_iter().skip(1) {
-        tap(game, key);
-        game.get_to(stop, 6.);
-        advance(game, 4);
-        tap(game, KeyE);
-        assert!(game.run().expedition.active, "switch at {stop:?}");
-        tap(game, KeyI);
-        tap(game, KeyI);
-        advance(game, 9);
-        tap(game, KeyE);
-        assert!(game.run().expedition.opened, "drawer at {stop:?}");
-        game.keys().press(KeyG);
-        advance(game, 6);
-        take_picture(&mut game.0, format!("guide-{stop:?}"));
-        game.frame();
-        game.keys().release(KeyG);
-        game.frame();
-    }
-}
-
 /// Keep the aperture, projection and position of the traveller fixed when
 /// comparing a dark carriage in a storm with the same one under power.
 fn coaches(game: &mut Game) {
@@ -814,7 +791,6 @@ fn shoot(name: &str, stride: usize) {
             | "passing"
             | "ambush"
             | "helmet"
-            | "guides"
             | "freight"
             | "parcel"
             | "workshop"
@@ -828,7 +804,6 @@ fn shoot(name: &str, stride: usize) {
             "album" => book(&mut game),
             "table" | "stops" => route_table(&mut game, name),
             "helmet" => helmet(&mut game, stride),
-            "guides" => guides(&mut game),
             "shelters" => workshops(&mut game),
             "coaches" => coaches(&mut game),
             "boarding" => boarding(&mut game, stride),

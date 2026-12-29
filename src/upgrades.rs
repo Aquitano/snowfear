@@ -7,7 +7,7 @@ use crate::{
     art::{
         Art, Look, Planned, RAIL_HEIGHT, TO_RAIL,
         models::FLOOR,
-        upgrades::{AROUND, BENDS, TURNS},
+        upgrades::{AROUND, BENDS, TITLE_TURNS, TURNS},
     },
     dread::Face,
     effects::{Effects, flash, spray},
@@ -18,7 +18,7 @@ use crate::{
     journey::Motion,
     loot::Trembles,
     room::{Rimes, Shown, When, leans},
-    run::{Belonging, Run, Socket},
+    run::{Belonging, Journey, Run, Socket},
     sound::{Cue, CueAt},
     train::{CARS, Cost, Kind, Place, WINDOWS, car_at, car_start},
 };
@@ -483,9 +483,16 @@ pub fn turn_the_wheels(
             wheels.tries = (wheels.tries - time.delta_secs() / TRIAL_SECONDS).max(0.0);
         }
         let turns = motion.odometer / AROUND - TRIAL_TURNS * wheels.tries * wheels.tries;
-        let look = Look::Wheels {
-            level: run.level_of(Upgrade::Wheels),
-            turn: (turns.rem_euclid(1.0) * f32::from(TURNS)) as u8 % TURNS,
+        let look = match run.journey {
+            // The coupled wheels have the ten-pixel radius used by AROUND.
+            Journey::Rolling => {
+                let frame = (turns.rem_euclid(1.0) * f32::from(TITLE_TURNS)).round();
+                Look::TitleWheels(frame as u8 % TITLE_TURNS)
+            }
+            _ => Look::Wheels {
+                level: run.level_of(Upgrade::Wheels),
+                turn: (turns.rem_euclid(1.0) * f32::from(TURNS)) as u8 % TURNS,
+            },
         };
         art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
     }

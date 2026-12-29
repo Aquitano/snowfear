@@ -165,7 +165,7 @@ pub fn spawn_book(
                         Pick(index),
                         Plate::Row { lit: false }.node(),
                         Node {
-                            width: px(158),
+                            width: px(144),
                             height: px(15),
                             padding: UiRect::horizontal(px(6)),
                             ..row(4.0)

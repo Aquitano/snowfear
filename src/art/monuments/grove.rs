@@ -12,13 +12,17 @@ const SAP: Material = textured(JADE, Texture::Glowing);
 pub(super) fn woodmill() -> Model {
     let mut m = Model::new()
         .shadow([0., 0.], [56., 53.])
-        .cuboid([-41., -36., 0.], [41., 36., 8.], SANDSTONE)
+        .cuboid([-41., -36., 0.], [24., 36., 8.], SANDSTONE)
         .cuboid([-43., -36., 3.], [20., 34., 71.], OAK)
         .cuboid([-40., -37., 48.], [21., 35., 65.], LIGHT)
         .cuboid([-46., -40., 66.], [24., 38., 72.], SLATE)
         .cuboid([-40., -28., 72.], [-3., 0., 105.], OAK)
         .cuboid([-38., -26., 84.], [-2., 1., 98.], LIGHT)
-        .cuboid([25., -52., 1.], [47., 51., 5.], CRYSTAL)
+        .cuboid(
+            [25., -52., 1.],
+            [47., 51., 10.],
+            textured(TEAL, Texture::Pane(3)),
+        )
         .cuboid([24., -52., 5.], [26., 51., 12.], EDGE)
         .cuboid([46., -52., 5.], [49., 51., 12.], EDGE)
         .cylinder([-30., -20., 95.], 2, 5., 51., IRONWORK)

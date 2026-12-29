@@ -327,26 +327,6 @@ impl Plan {
         }
     }
 
-    // Keep the spacing between dashes across bends.
-    fn trail(&mut self, at: Vec2, route: &[Vec2], now: f32) {
-        let mut start = self.project(at.floor().as_ivec2()).as_vec2();
-        let mut off = (now * 6.) % 4.;
-        for &there in route {
-            let end = self.project(there.floor().as_ivec2()).as_vec2();
-            let length = end.distance(start);
-            let dir = (end - start).normalize_or_zero();
-            while off < length {
-                let p = (start + dir * off).round().as_ivec2();
-                self.dot(p + IVec2::Y, 0x501d41);
-                self.dot(p, 0xffb0df);
-                self.dot((start + dir * (off + 1.)).round().as_ivec2(), 0xffecdf);
-                off += 4.;
-            }
-            off -= length;
-            start = end;
-        }
-    }
-
     fn above_train(&self, car: usize) -> IVec2 {
         self.project(doorstep(car)) - self.pitch * 4 - IVec2::new(1, 6)
     }
@@ -419,44 +399,6 @@ impl Plan {
             self.mark(doorstep(car), Mark::Train, false);
         }
     }
-}
-
-pub(crate) fn home_route(
-    ground: &Ground,
-    stop: Stop,
-    from: Vec2,
-    can_ship: bool,
-) -> Option<Vec<Vec2>> {
-    const DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 1.5, crate::train::DOOR_Y);
-    let origin = from.floor().as_ivec2();
-    let safe = |tile| ground.is_open(tile, false) && !ground.ice.contains(&tile);
-    // Someone tucked up against a post can be standing on a
-    // partially blocked tile. Start in the open beside them.
-    let start = if safe(origin) {
-        origin.as_vec2() + 0.5
-    } else {
-        (-1..=1)
-            .flat_map(|x| (-1..=1).map(move |y| origin + IVec2::new(x, y)))
-            .filter(|&tile| safe(tile))
-            .map(|tile| tile.as_vec2() + 0.5)
-            .filter(|&at| ground.is_clear(from, at))
-            .min_by(|a, b| {
-                a.distance_squared(from)
-                    .total_cmp(&b.distance_squared(from))
-            })?
-    };
-
-    // Don't send somebody who has passed the desk back across the road.
-    if can_ship
-        && let Some(office) = districts::point(stop, b'}').map(|desk| desk + Vec2::Y)
-        && start.x >= office.x
-        && let Some(mut route) = ground.trail(start, office)
-        && let Some(back) = ground.trail(office, DOOR)
-    {
-        route.extend(back);
-        return Some(route);
-    }
-    ground.trail(start, DOOR)
 }
 
 fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
@@ -565,16 +507,14 @@ pub fn equipment(
         let recall = field.active(who) == Some(Land::Institute);
         let busy = field.remaining(who);
         let line = match label {
-            ToolLabel::Short if field.hauling(who) => "Reeling in".into(),
-            ToolLabel::Short if recall => "C  Reel in".to_string(),
+            ToolLabel::Short if recall => "C  Return".to_string(),
             ToolLabel::Short if busy.is_some() => {
                 format!("{name}  {}s", busy.unwrap_or_default().ceil() as i32)
             }
             ToolLabel::Short if !ready => "Tool spent".into(),
             ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
             ToolLabel::Short => format!("C  {name}"),
-            ToolLabel::Guide if field.hauling(who) => "Reeling in the rescue line.".into(),
-            ToolLabel::Guide if recall => "C   Pull back to the anchor.".into(),
+            ToolLabel::Guide if recall => "C   Return to your beacon.".into(),
             ToolLabel::Guide if !ready => match run.charging_car(who) {
                 Some(car) => format!("Recharge in car {} after use.", car + 1),
                 None => "Field tools recharge at the next stop.".into(),
@@ -694,12 +634,6 @@ pub fn update(
     let mut plan = Plan::new(stop);
     plan.draw(&ground, stop, run.cars_open);
     let cell = |tile: Vec2| tile.floor().as_ivec2();
-    if run.expedition.opened
-        && !own.player.aboard
-        && let Some(route) = home_route(&ground, stop, own.tile, Device::Freight.offered(&run))
-    {
-        plan.trail(own.tile, &route, now);
-    }
     for (site, pos) in &sites {
         plan.mark(cell(pos.tile), Mark::Fire, site.lit);
     }
@@ -732,24 +666,6 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_spent_ticket_or_a_passed_desk_means_a_direct_walk_home() {
-        let stop = Stop::Village;
-        let ground = Ground {
-            stop: Some(stop),
-            ..default()
-        };
-        let office = districts::point(stop, b'}').unwrap() + Vec2::Y;
-        let from = office + Vec2::new(5., -10.);
-        let path = home_route(&ground, stop, from, true).unwrap();
-        assert!(path.contains(&office));
-        let direct = home_route(&ground, stop, from, false).unwrap();
-        assert!(!direct.contains(&office));
-        assert_eq!(path.last(), direct.last());
-        let past = home_route(&ground, stop, office - Vec2::X * 5., true).unwrap();
-        assert!(!past.contains(&office));
-    }
 
     #[test]
     fn every_stop_and_car_fits_the_same_sheet_including_the_player_marker() {
