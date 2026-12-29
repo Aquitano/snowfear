@@ -292,8 +292,6 @@ pub struct Message {
     lines: Vec<(Say, f32)>,
     /// What somebody has earned and nobody has read yet.
     earned: VecDeque<Say>,
-    /// Seconds without the large words over a boss.
-    quiet: f32,
 }
 
 impl Message {
@@ -1435,37 +1433,24 @@ pub fn soften(
     }
 }
 
-/// Seconds without the large words over a boss until what somebody has earned gets its line. They only come
-/// some frames after the last blow.
-const EARNED_WAITS: f32 = 0.4;
-
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it. What somebody has
-/// earned waits until the large words over a boss are gone, and comes one after the other.
+/// earned comes one after the other.
 pub fn hear(
     time: Res<Time>,
     opening: Res<Opening>,
-    moment: Res<Moment>,
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
 ) {
     let is_earned = |say: &Say| matches!(say.speaker, Some("STAMP" | "TROPHY" | "ACHIEVED"));
-    let Message {
-        lines,
-        earned,
-        quiet,
-    } = &mut *message;
+    let Message { lines, earned } = &mut *message;
     // Nobody can read them before the opening is over.
     for (_, left) in lines.iter_mut().filter(|_| !opening.is_on()) {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
     let (new, others): (Vec<Say>, Vec<Say>) = said.read().cloned().partition(is_earned);
-    if moment.is_slain() || !new.is_empty() {
-        *quiet = 0.0;
-    }
-    *quiet += time.delta_secs();
     earned.extend(new);
-    let has_room = *quiet > EARNED_WAITS && !lines.iter().any(|(say, _)| is_earned(say));
+    let has_room = !lines.iter().any(|(say, _)| is_earned(say));
     let next = has_room.then(|| earned.pop_front()).flatten();
     for say in others.into_iter().chain(next) {
         lines.retain(|(other, _)| *other != say);
@@ -2077,11 +2062,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_earned_waits_for_the_words_over_a_boss_and_comes_one_by_one() {
+    fn what_is_earned_comes_one_by_one() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<Opening>()
-            .init_resource::<Moment>()
             .init_resource::<Message>()
             .add_message::<Say>()
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -2100,15 +2084,7 @@ mod tests {
 
         app.world_mut().write_message(earned("one"));
         app.world_mut().write_message(earned("two"));
-        app.update();
-        app.world_mut()
-            .resource_mut::<Moment>()
-            .slain("THE SMELTER", String::new());
-        wait(&mut app, 40);
-        assert!(shown(&app).is_empty(), "the large words are there");
-
-        *app.world_mut().resource_mut::<Moment>() = Moment::default();
-        wait(&mut app, 12);
+        wait(&mut app, 2);
         assert_eq!(shown(&app), ["one"]);
         wait(&mut app, 60);
         assert_eq!(shown(&app), ["two"]);

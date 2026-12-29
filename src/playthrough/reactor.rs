@@ -465,25 +465,6 @@ fn either_mouse_button_sets_down_the_core_and_the_next_click_can_fire() {
     assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
 }
 
-#[test]
-fn whoever_is_stuck_gets_clearer_hints_until_they_get_on() {
-    use crate::hints::Hint;
-    let mut game = plant();
-    let wheel = game.part(Works::Wheel);
-    game.put(wheel + Vec2::new(4.0, 0.0), 0.0, false);
-    game.wait(30.0);
-    assert_eq!(game.run().hint(), Hint::World);
-    game.wait(10.0);
-    assert_eq!(game.run().hint(), Hint::DrawsTheEye);
-    game.wait(60.0);
-    assert_eq!(game.run().hint(), Hint::Line);
-    assert_eq!(crate::goal::marked(&game.run(), false), None);
-    game.run().station.let_the_wheel_be_found();
-    game.frame();
-    game.frame();
-    assert_eq!(game.run().hint(), Hint::World);
-}
-
 /// At the route table with the plant among the ways, and the key that marks it.
 fn before_the_plant() -> (Game, usize, KeyCode) {
     let mut game = Game::at_the_halt();

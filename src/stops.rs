@@ -1163,29 +1163,11 @@ impl BossKind {
             Self::Vault => "Specimen Nine",
         }
     }
-
-    pub fn clue(self) -> &'static str {
-        match self {
-            Self::Foundry => "Make it charge into something solid.",
-            Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
-            Self::Observatory => "Get under a roof. A gust spoils its aim.",
-            Self::Breakwater => "Let it stamp on the ice until it falls in.",
-            Self::Flooded => {
-                "Leave the marked water. The pumps strand it, until it gets to the switch."
-            }
-            Self::Skyline => "Dash out of its light or get behind a wall.",
-            Self::Crevasse => {
-                "It is blind to rock. Let it come up there, or give it a flare to bite."
-            }
-            Self::Vault => "It heals in the tanks. Break the glass first.",
-        }
-    }
 }
 
 #[derive(Component)]
 pub struct BossRule {
     pub kind: BossKind,
-    announced: bool,
     /// Quarters of its health that it has lost.
     lost: u8,
 }
@@ -1221,25 +1203,17 @@ pub fn boss_breed(kind: BossKind) -> Breed {
 /// what they bring, nobody has to finish it with an empty gun.
 const ROUNDS_PER_QUARTER: usize = 3;
 
-/// What a boss says of itself: its clue as soon as the train stands, and when it is half dead. All that
-/// it does is in `bosses`.
+/// What a boss loses while it is fought. All that it does is in `bosses`.
 pub fn announce_bosses(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
     mut chance: ResMut<Chance>,
     mut bosses: Query<(&Stranger, &Pos, &mut BossRule)>,
-    mut say: MessageWriter<crate::effects::Say>,
 ) {
     for (boss, at, mut rule) in &mut bosses {
         if boss.health() <= 0.0 {
             continue;
-        }
-        let title = rule.kind.title();
-        if run.is_docked() && !rule.announced {
-            rule.announced = true;
-            let clue = rule.kind.clue();
-            say.write(crate::effects::Say::new(format!("{title}: {clue}")));
         }
         while boss.health_share() <= 1.0 - 0.25 * f32::from(rule.lost + 1) {
             rule.lost += 1;
@@ -1253,9 +1227,6 @@ pub fn announce_bosses(
                     at.tile,
                     side,
                 );
-            }
-            if rule.lost == 2 {
-                say.write(crate::effects::Say::new(format!("{title} is wounded.")));
             }
         }
     }
@@ -1278,9 +1249,9 @@ pub fn warn_observatory_gust(
     if gusting != run.observatory_gust {
         run.observatory_gust = gusting;
         say.write(crate::effects::Say::new(if gusting {
-            "The observatory wind rises and spoils its aim. It is bitterly cold outside."
+            "The wind rises."
         } else {
-            "The observatory wind falls. Cross the open ground."
+            "The wind falls."
         }));
     }
 }
@@ -2629,11 +2600,7 @@ pub fn spawn_stop(
                     let boss = new_stranger(breed, false).hunt_at_once().branch_boss(run);
                     spawn_stranger(commands, art, tile + Vec2::Y * offset, 0.0, boss).insert((
                         AtStop,
-                        BossRule {
-                            kind,
-                            announced: false,
-                            lost: 0,
-                        },
+                        BossRule { kind, lost: 0 },
                         crate::bosses::Bout::default(),
                     ));
                 }

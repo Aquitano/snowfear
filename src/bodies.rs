@@ -15,7 +15,6 @@ use crate::{
     effects::{Banner, Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
-    hud::moment::SLAIN_LASTS,
     iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
@@ -109,7 +108,6 @@ pub fn begin_to_fall(
         // Optional branch bosses pay the crew in shared scrap and give every surviving player a
         // personal ember. The facility guardian keeps its separate ending reward above.
         run.scrap += BOSS_SCRAP;
-        banner.hold(SLAIN_LASTS);
         if let Journey::Docked(stop) = run.journey
             && let Some(kind) = boss_kind(stop)
             && !run.bosses_beaten.contains(&kind)

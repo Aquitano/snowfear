@@ -11,7 +11,7 @@ use crate::{
     art::{Art, Frozen, Look, Mine},
     bodies::Flung,
     controls::{Button, Controls},
-    effects::{Banner, Effects, Say, flash, spray},
+    effects::{Effects, Say, flash, spray},
     fire::{Notch, steam},
     ground::{Ground, Side},
     interact::{Action, Prompt, Target},
@@ -332,8 +332,8 @@ pub fn work(
                 .insert(Action::Pit(Handle::Steam(to)));
             cues.write(by(Cue::WheelTurns));
             say.write(Say::new(match to {
-                Track::Home => "To the train. Open the red valve to send the coal home.",
-                Track::Spur => "To the boards. Open the red valve to break through.",
+                Track::Home => "The points lead to the train.",
+                Track::Spur => "The points lead to the boards.",
             }));
         }
         Handle::Steam(to) => {
@@ -372,7 +372,6 @@ pub fn work(
                 HISS,
             );
             cues.write(by(Cue::ValveOpens));
-            say.write(Say::new("Draw them onto the rails!"));
         }
         Handle::Drill => {
             run.drill = Drill::Mounted {
@@ -386,9 +385,7 @@ pub fn work(
                 art.sprite(Look::IceDrill),
             ));
             cues.write(by(Cue::Built));
-            say.write(Say::new(
-                "Ice drill fitted. Turn the fire to full at the ice cut.",
-            ));
+            say.write(Say::new("Ice drill fitted."));
         }
     }
 }
@@ -477,9 +474,7 @@ pub fn roll(
                 .insert(UnderTheHill);
             }
             effects.freeze(6);
-            say.write(Say::new(
-                "Most coal is gone. Take the drill past the broken boards.",
-            ));
+            say.write(Say::new("Most coal is gone."));
         }
     }
 }
@@ -495,25 +490,16 @@ impl Drill {
         matches!(self, Self::Mounted { ready_on } if trip >= ready_on)
     }
 
-    pub fn meet_ice(&mut self, banner: &mut Banner) {
+    pub fn meet_ice(&mut self) {
         *self = Self::IceAhead;
-        banner.show(
-            "Ice ahead",
-            format!("Full fire at the ridge opens a shortcut worth {SCRAP} scrap."),
-        );
     }
 
     pub fn sign(run: &Run, left: f32, speed: f32) -> String {
         if !run.fire.turns_wheels() {
-            return "ICE AHEAD   STOKE THE FIRE".into();
+            return "ICE AHEAD".into();
         }
         let seconds = ((left - AT_ICE) * TOP_SPEED / speed.max(1.0)).ceil();
-        let action = if run.fire.notch == Notch::Full {
-            "DRILL READY"
-        } else {
-            "GO FULL"
-        };
-        format!("ICE IN {seconds:.0} S   {action}")
+        format!("ICE IN {seconds:.0} S")
     }
 }
 
@@ -527,7 +513,7 @@ pub fn cut(
     art: Res<Art>,
     mut run: ResMut<Run>,
     motion: Res<Motion>,
-    mut banner: ResMut<Banner>,
+    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut effects: ResMut<Effects>,
     mut ice: Query<(Entity, &mut Pos), With<Ice>>,
@@ -600,10 +586,7 @@ pub fn cut(
     };
     let Some((to, left)) = approach else { return };
     if !breaks_through {
-        banner.show(
-            "Around the ice",
-            "The drill will be ready after the next ride.",
-        );
+        say.write(Say::new("The train goes around the ice."));
         return;
     }
     run.journey = Journey::Leg {
@@ -623,8 +606,5 @@ pub fn cut(
     );
     effects.jolt(9.0);
     cues.write(by(Cue::IceBreaks));
-    banner.show(
-        "Through the ice",
-        format!("Shortcut taken. {SCRAP} scrap in the stores."),
-    );
+    say.write(Say::new(format!("Through the ice. {SCRAP} scrap more.")));
 }

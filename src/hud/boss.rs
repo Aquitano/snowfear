@@ -3,18 +3,16 @@
 
 use bevy::{ecs::query::Allow, prelude::*};
 
-use super::{Font, TEXT, column, enamel::Plate, lettering, moment::Moment, placed, put, show};
+use super::{Font, TEXT, column, enamel::Plate, lettering, placed, put, show};
 use crate::{
-    bodies::{BOSS_EMBERS, BOSS_SCRAP, Body, Falling},
+    bodies::{Body, Falling},
     bosses::{Bout, phases},
     iso::Pos,
     menu::Menu,
-    own::Own,
     player::Player,
     run::Run,
     stops::{BossKind, boss_breed},
     strangers::{Breed, Stranger},
-    trophies::{PRIZE_ROUNDS, prize},
     turns::Away,
 };
 
@@ -32,10 +30,6 @@ const A_HIT: f32 = 0.004;
 const MOST_PHASES: usize = 2;
 
 const BLOOD: Color = Color::srgb(0.80, 0.17, 0.13);
-/// It stands open, and a hit takes more.
-const OPEN: Color = Color::srgb(1.0, 0.62, 0.14);
-/// Hits do little, or nothing gets to it.
-const STEEL: Color = Color::srgb(0.43, 0.52, 0.60);
 const LOST: Color = Color::srgb(0.96, 0.90, 0.76);
 const MARK: Color = Color::srgb(0.95, 0.92, 0.84);
 
@@ -52,7 +46,6 @@ struct Foe {
     pale: f32,
     /// A phase does not come back when it heals.
     lowest: f32,
-    color: Color,
     since_hit: f32,
     shown_for: f32,
     /// Seconds for which the bar still shows.
@@ -73,7 +66,6 @@ impl Foe {
             share,
             pale: share,
             lowest: share,
-            color: BLOOD,
             since_hit: 0.0,
             shown_for: 0.0,
             left: 0.0,
@@ -100,30 +92,15 @@ fn kind_of(breed: Breed) -> Option<BossKind> {
     kinds.find(|kind| boss_breed(*kind) == breed)
 }
 
-/// What the player at this computer has got for it.
-fn worth(breed: Breed, has_prize: bool, stands: bool) -> String {
-    let prize = kind_of(breed).filter(|_| has_prize).map(prize);
-    let prize = prize.map(|it| format!("{}   {PRIZE_ROUNDS} rounds", it.name()));
-    let embers = stands.then(|| format!("{BOSS_EMBERS} embers"));
-    let all = [prize, Some(format!("{BOSS_SCRAP} scrap")), embers];
-    all.into_iter().flatten().collect::<Vec<_>>().join("   ")
-}
-
 pub fn watch_the_fight(
     time: Res<Time<Real>>,
     run: Res<Run>,
-    own: Res<Own>,
     mut fight: ResMut<Fight>,
-    mut moment: ResMut<Moment>,
     strangers: Query<(Entity, &Stranger, &Pos, Option<&Bout>)>,
     fallen: Query<(), Or<(With<Falling>, With<Body>)>>,
     players: Query<(&Player, &Pos), Allow<Away>>,
-    mut deeds: Local<usize>,
 ) {
     let dt = time.delta_secs();
-    let me = run.person(own.player.who);
-    let done = me.map_or(0, |it| it.feats.deeds.len());
-    let has_prize = done > std::mem::replace(&mut *deeds, done);
     let boss = strangers
         .iter()
         .find(|(_, it, ..)| it.is_boss() || it.is_facility_guardian());
@@ -137,11 +114,6 @@ pub fn watch_the_fight(
             }
             foe.has_fallen = true;
             foe.left = LINGERS;
-            // The end of the round has a sign of its own.
-            if run.ending.is_none() {
-                let stands = me.is_some_and(|it| it.fallen.is_none());
-                moment.slain(&foe.name, worth(foe.breed, has_prize, stands));
-            }
         }
         foe.take(0.0, dt);
         foe.left -= dt;
@@ -155,11 +127,6 @@ pub fn watch_the_fight(
         other => other.insert(Foe::new(entity, boss)),
     };
     foe.take(boss.health_share(), dt);
-    foe.color = match boss.boss_resistance() {
-        _ if boss.is_under() => STEEL,
-        more if more > 1.0 => OPEN,
-        _ => BLOOD,
-    };
     let is_there = players.iter().any(|(player, place)| {
         let stands = run.person(player.who).is_some_and(|it| it.fallen.is_none());
         stands && !player.aboard && place.tile.distance(at.tile) < FAR
@@ -236,16 +203,11 @@ pub fn spawn_boss(column_below: &mut ChildSpawnerCommands, font: &Font) {
 pub fn show_boss(
     fight: Res<Fight>,
     menu: Res<Menu>,
-    mut parts: Query<(
-        &BossPart,
-        &mut Node,
-        Option<&mut Text>,
-        Option<&mut BackgroundColor>,
-    )>,
+    mut parts: Query<(&BossPart, &mut Node, Option<&mut Text>)>,
 ) {
     let foe = fight.0.as_ref().filter(|foe| foe.left > 0.0);
     let foe = foe.filter(|_| !menu.stops_the_world());
-    for (part, mut node, text, color) in &mut parts {
+    for (part, mut node, text) in &mut parts {
         if let BossPart::Whole = part {
             show(&mut node, foe.is_some());
         }
@@ -266,12 +228,7 @@ pub fn show_boss(
                 }
             }
             BossPart::Pale => reach(foe.pale),
-            BossPart::Health => {
-                reach(foe.share);
-                if let Some(mut color) = color {
-                    color.set_if_neq(BackgroundColor(foe.color));
-                }
-            }
+            BossPart::Health => reach(foe.share),
             BossPart::Mark(phase) => {
                 let at = phases(foe.breed).get(*phase).copied();
                 let at = at.filter(|at| *at <= foe.lowest);
@@ -298,7 +255,6 @@ mod tests {
         world.init_resource::<Time<Real>>();
         world.init_resource::<Own>();
         world.init_resource::<Fight>();
-        world.init_resource::<Moment>();
         let at = Pos::at(Vec2::new(12.0, 6.0), 0.0);
         let boss = world.spawn((boss.wait(), at, Bout::default())).id();
         let outside = Player {
@@ -347,24 +303,6 @@ mod tests {
             );
             world.get_mut::<Player>(player).unwrap().aboard = false;
             assert_eq!(look(&mut world, 0.1), Some(name));
-        }
-    }
-
-    #[test]
-    fn only_a_boss_that_falls_is_slain() {
-        for falls in [true, false] {
-            for (boss, name) in all(&Run::new(1, Legacy::default())) {
-                let (mut world, boss, _) = before(boss);
-                look(&mut world, 0.1);
-                if falls {
-                    world.entity_mut(boss).remove::<Stranger>().insert(Body);
-                } else {
-                    world.despawn(boss);
-                }
-                look(&mut world, 0.1);
-                let title = world.resource::<Moment>().title().map(str::to_owned);
-                assert_eq!(title, falls.then(|| format!("{name} IS SLAIN")));
-            }
         }
     }
 }

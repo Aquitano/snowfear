@@ -109,7 +109,7 @@ pub(super) fn act(
         ring(&mut commands, &art, *at, *layer, color, 1.3);
         cues.write(Cue::IceCracks.at(at.tile));
         if !std::mem::replace(&mut is_known, true) {
-            say.write(Say::new(format!("{line} Hit it with something else.")));
+            say.write(Say::new(line));
         }
     }
 }

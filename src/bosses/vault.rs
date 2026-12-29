@@ -24,7 +24,7 @@ use crate::{
         creatures::{Act, Creature, Creatures},
         institute::{Piece, Vat},
     },
-    effects::{Cloud, Effects, Particle, Say, chunks, ring, speck, spray},
+    effects::{Cloud, Effects, Particle, chunks, ring, speck, spray},
     ground::Ground,
     iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
@@ -256,7 +256,6 @@ fn go_on(
     ground: Res<Ground>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
-    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     players: Query<(&Player, &Pos), Without<Stranger>>,
     gas: Query<(&Gas, &Pos), Without<Stranger>>,
@@ -338,12 +337,10 @@ fn go_on(
         let pale = Color::srgb(0.6, 1.5, 1.2);
         ring(&mut commands, &art, *pos, Layer::NearSide, pale, 3.0);
         if bout.phase == 2 {
-            say.write(Say::new("It splits. The small ones do the same."));
             for side in [1.0, -1.0] {
                 split_off(&mut commands, &art, *pos, side);
             }
         } else {
-            say.write(Say::new("It will not go back into the glass."));
             let raw = Vec3::new(1.0, 0.3, 0.25);
             surround(&mut commands, &art, (entity, *pos), raw, (8, 1.1, 14.0));
         }
@@ -366,7 +363,6 @@ fn go_on(
                 kept.tank = glass.tile;
                 bout.step = FLEES;
                 cues.write(Cue::Roars.at(here));
-                say.write(Say::new("It goes for a tank. Break the glass."));
                 boss.perform_over(0.2, Act::Idle, 0.0);
                 return;
             }
@@ -494,9 +490,6 @@ fn go_on(
                 .iter_mut()
                 .find(|(_, at, ..)| (at.tile - ahead).abs().max_element() < TANK + 0.2);
             let hits_glass = glass.map(|(mut tank, ..)| tank.left = 0.0).is_some();
-            if hits_glass {
-                say.write(Say::new("It has run into the glass."));
-            }
             rest(&mut bout, &mut kept, hits_glass.then_some(IN_THE_GLASS));
         }
         SWEEPS => {
@@ -520,7 +513,6 @@ fn go_on(
         FLEES => {
             let glass = tanks.iter_mut().find(|(_, at, ..)| at.tile == kept.tank);
             let Some((_, _, mut sprite, mut anchor)) = glass else {
-                say.write(Say::new("It has nowhere to go."));
                 rest(&mut bout, &mut kept, Some(IN_THE_GLASS));
                 return;
             };

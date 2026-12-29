@@ -1037,10 +1037,6 @@ impl Stranger {
         self.boss_resistance = resistance.clamp(0.35, 2.0);
     }
 
-    pub fn boss_resistance(&self) -> f32 {
-        self.boss_resistance
-    }
-
     pub fn is_facility_guardian(&self) -> bool {
         self.is_facility_guardian
     }

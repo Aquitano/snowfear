@@ -1067,7 +1067,7 @@ pub fn sleep_lightly(
                 cues.write(Cue::Grabbed.at(at.tile));
                 if is_hunter && !std::mem::replace(&mut *has_explained, true) {
                     *has_warned = true;
-                    say.write(Say::new("It goes where the noise is. Walk away quietly."));
+                    say.write(Say::new("It is awake."));
                 }
                 continue;
             }
@@ -1079,7 +1079,7 @@ pub fn sleep_lightly(
             commands.entity(entity).insert(Trembles(0.2));
             breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
             if !std::mem::replace(&mut *has_warned, true) {
-                say.write(Say::new("Somebody breathes in here. Quiet."));
+                say.write(Say::new("Somebody breathes in here."));
             }
         }
     }
@@ -1107,7 +1107,6 @@ pub fn engage_winch(
     time: Res<Time>,
     menu: Res<Menu>,
     controls: Res<Controls>,
-    mut say: MessageWriter<Say>,
     player: Single<(&mut Player, &mut Target)>,
     mut winches: Query<(Entity, &mut Winch, &Pos)>,
     mut strangers: Query<&mut Stranger>,
@@ -1129,7 +1128,6 @@ pub fn engage_winch(
         next_pull: 0.0,
     };
     commands.entity(entity).remove::<Action>();
-    say.write(Say::new("The winch will draw them here. Move!"));
     for mut other in &mut strangers {
         if !other.aboard {
             other.call_to(at.tile, WINCH_DRAWS);

@@ -12,7 +12,7 @@ use crate::{
     },
     controls::{Button, Controls},
     country::hardship,
-    effects::{Banner, Cloud, Effects, Particle, Say, chunks, ring, spray},
+    effects::{Cloud, Effects, Particle, Say, chunks, ring, spray},
     furnish::{Placing, What},
     ground::{Ground, Latch, Side},
     interact::{Action, Prompt, Target},
@@ -321,17 +321,6 @@ impl Station {
             Core::Carried(who) => Some(who),
             _ => None,
         }
-    }
-
-    #[cfg(test)]
-    pub fn let_the_wheel_be_found(&mut self) {
-        self.has_wheel = true;
-    }
-
-    /// Rises with everything that brings the crew nearer to the core.
-    pub fn progress(&self) -> usize {
-        let doors = self.doors.iter().filter(|door| door.is_known).count();
-        usize::from(self.has_wheel) + usize::from(self.coal) + doors + self.cooling()
     }
 
     /// What to look for next on the survey. A dropped case follows its carrier.
@@ -897,7 +886,6 @@ pub fn work(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
-    mut banner: ResMut<Banner>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &mut Target)>,
@@ -1053,12 +1041,6 @@ pub fn work(
             }
             cues.write(by(Cue::BoilerVents));
             effects.jolt(3.0);
-            let line = if run.station.cooling() == 1 {
-                "Less radiation. The west hatch is open."
-            } else {
-                "Both pumps run. Water for the hall."
-            };
-            banner.show("Emergency cooling", line);
         }
         Works::Core => {
             run.take_the_core(&mut player);
@@ -1076,12 +1058,6 @@ pub fn work(
                 Color::srgb(0.5, 0.8, 1.6),
                 3.2,
             );
-            // The carrier has a separate prompt that follows the case if
-            // it changes hands. This warning goes to the whole crew.
-            banner.warn("Kill the Custodian", "");
-            if let Some(line) = run.guardian_fears() {
-                say.write(Say::new(line));
-            }
             let guardian = new_stranger(Breed::Custodian, false)
                 .hunt_at_once()
                 .facility_guardian(&run);
@@ -1104,7 +1080,6 @@ pub fn carry(
     mut controls: ResMut<Controls>,
     mut run: ResMut<Run>,
     ground: Res<Ground>,
-    mut banner: ResMut<Banner>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &Target)>,
 ) {
@@ -1117,7 +1092,6 @@ pub fn carry(
         run.unpacked.push(Kind::Core);
         player.placing = Some(Placing::new(What::Unpacked(Kind::Core)));
         cues.write(by(Cue::Found));
-        banner.show("The core", Kind::Core.make().about);
         return;
     }
     let wants = |button: Button| controls.of(button).just;

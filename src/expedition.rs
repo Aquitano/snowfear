@@ -101,9 +101,9 @@ impl Device {
             return Prompt::refused(key, "Wait for the train");
         };
         let label = match self {
-            Self::Control => operation(stop).0,
+            Self::Control => operation(stop),
             Self::Cache if !run.expedition.active => {
-                return Prompt::refused(key, format!("{} first", operation(stop).0));
+                return Prompt::refused(key, format!("{} first", operation(stop)));
             }
             Self::Cache => "Take the expedition supplies",
             Self::Freight if run.me.bag.is_empty() => {
@@ -220,7 +220,6 @@ pub fn use_device(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
-    mut banner: ResMut<Banner>,
     mut cues: MessageWriter<By>,
     mut say: MessageWriter<Say>,
     player: Single<(&mut Player, &Pos, &mut Target)>,
@@ -349,15 +348,11 @@ pub fn use_device(
                     Land::Institute => other.stagger(2.),
                 }
             }
-            let (sound, headline, hint) = match land {
-                Land::Works => (Cue::BoilerVents, operation(stop).1, "The grates are cool."),
+            let sound = match land {
+                Land::Works => Cue::BoilerVents,
                 Land::Woods => {
                     cues.write(by(Cue::HitsIron));
-                    (
-                        Cue::ValveOpens,
-                        operation(stop).1,
-                        "Stand on steaming grates for heat.",
-                    )
+                    Cue::ValveOpens
                 }
                 Land::Waste => {
                     let free = |cell| ground.is_open(cell, false);
@@ -374,13 +369,9 @@ pub fn use_device(
                         art.sprite(Look::Airdrop),
                         Glow::new(districts::colour(land), 87., 1.),
                     ));
-                    (Cue::FlareLit, operation(stop).1, "Look for the parachute.")
+                    Cue::FlareLit
                 }
-                Land::City => (
-                    Cue::FrameRattles,
-                    operation(stop).1,
-                    "The cable pulls the handcar faster now.",
-                ),
+                Land::City => Cue::FrameRattles,
                 Land::Ice => {
                     effects.jolt(5.);
                     for (piece, at) in &brittle {
@@ -388,91 +379,47 @@ pub fn use_device(
                         commands.entity(piece).despawn();
                         spray(&mut commands, &art, *at, Layer::NearSide, tint(land), 7);
                     }
-                    (
-                        Cue::IceBreaks,
-                        operation(stop).1,
-                        "Follow the break in the ice.",
-                    )
+                    Cue::IceBreaks
                 }
-                Land::Institute => (
-                    Cue::LampsCatch,
-                    operation(stop).1,
-                    "The field slows hunters.",
-                ),
+                Land::Institute => Cue::LampsCatch,
             };
-            let hint = match stop {
-                Stop::Boulevard => {
-                    let center = districts::square(stop).unwrap();
-                    let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
-                    searchlight::start_film(&mut commands, &art, center, beam);
-                    "Film draws hunters off the road."
-                }
-                Stop::Post => "Walk in the light for heat.",
-                Stop::Signals => "Green light stuns hunters.",
-                Stop::Array => "Light slows hunters.",
-                _ => hint,
-            };
+            if stop == Stop::Boulevard {
+                let center = districts::square(stop).unwrap();
+                let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
+                searchlight::start_film(&mut commands, &art, center, beam);
+            }
             cues.write(by(sound));
-            banner.show(headline, hint);
         }
     }
 }
 
 /// What the player does here and the response they hear from the site.
 /// Keep the language local to the machinery in front of them.
-fn operation(stop: Stop) -> (&'static str, &'static str) {
+fn operation(stop: Stop) -> &'static str {
     use Stop::*;
     match stop {
-        Halt => ("Quench the furnace", "Furnace quenched"),
-        ColdStore => ("Vent the thawing tanks", "Tanks vented"),
-        Yard => ("Brake the rollers", "Mill stopped"),
-        Signals => ("Cut the steam feed", "Line isolated"),
-        Pit => ("Flood the pit", "Shaft cooled"),
-        Village => ("Prime the sap pump", "Sap flowing"),
-        Glasshouse => ("Heat the grafting beds", "Hot water flowing"),
-        Timber => ("Release the mill wheel", "Wheel turning"),
-        Lake => ("Start the ferry boiler", "Pipes warm"),
-        Camp => ("Signal the airship", "Airlift inbound"),
-        Post => ("Light the mooring mast", "Cargo released"),
-        Express => ("Call the mail plane", "Last delivery"),
-        Parking => ("Power the handcar cable", "Line powered"),
-        Boulevard => ("Light the marquee", "Show time"),
-        TowerBlock => ("Reconnect the market", "Market lit"),
-        IceShelf => ("Start the ice drill", "The ice splits"),
-        Caravan => ("Trip the ice charges", "The ridge opens"),
-        DrillCamp => ("Lower the auger", "Breakthrough"),
-        Laboratory => ("Reverse the stasis field", "Field reversed"),
-        Array => ("Retune the receiver", "Signal locked"),
-        Ward => ("Wake the sleep engine", "Field reversed"),
+        Halt => "Quench the furnace",
+        ColdStore => "Vent the thawing tanks",
+        Yard => "Brake the rollers",
+        Signals => "Cut the steam feed",
+        Pit => "Flood the pit",
+        Village => "Prime the sap pump",
+        Glasshouse => "Heat the grafting beds",
+        Timber => "Release the mill wheel",
+        Lake => "Start the ferry boiler",
+        Camp => "Signal the airship",
+        Post => "Light the mooring mast",
+        Express => "Call the mail plane",
+        Parking => "Power the handcar cable",
+        Boulevard => "Light the marquee",
+        TowerBlock => "Reconnect the market",
+        IceShelf => "Start the ice drill",
+        Caravan => "Trip the ice charges",
+        DrillCamp => "Lower the auger",
+        Laboratory => "Reverse the stasis field",
+        Array => "Retune the receiver",
+        Ward => "Wake the sleep engine",
         _ => unreachable!("only a district has a control"),
-    }
-}
-
-pub fn discovery(stop: Stop) -> &'static str {
-    match stop {
-        Stop::ColdStore => "The white vents scald. Wait for them to cool.",
-        Stop::Yard => "A pressure valve still feeds the mill.",
-        Stop::Pit => "Douse the shaft to cool the iron grates.",
-        Stop::Signals => "Trace the switches back to the pressure valve.",
-        Stop::Timber => "The wheel pumps heat from the sawdust boiler.",
-        Stop::Glasshouse => "Hot pipes run from the seed beds under the path.",
-        Stop::Lake => "The ferry boiler still feeds the dock heaters.",
-        Stop::Express => "The mail plane brings supplies through the gale.",
-        Stop::Post => "Light the mast to guide the next airlift.",
-        Stop::Boulevard => "The cinema and handcar share a power line.",
-        Stop::TowerBlock => "Market power drives the handcar cable.",
-        Stop::Caravan => "The charges will break the walls of ice.",
-        Stop::DrillCamp => "Use the blue auger to cut through the ice.",
-        Stop::Array => "Tune the dish to turn the field against them.",
-        Stop::Ward => "The engine can turn the field against them.",
-        _ => match stop.land() {
-            Land::Works => "Cross the grates between blasts. Find the valve.",
-            Land::Woods => "The sap boiler feeds the heating grates.",
-            Land::Waste => "Dash through the crosswind to reach the signal.",
-            Land::City => "The handcar cable runs back to the train.",
-            Land::Ice => "Cross cracks fast. Drill through the blue seams.",
-            Land::Institute => "The violet rings slow you until you switch them.",
-        },
     }
 }
 
@@ -580,7 +527,7 @@ pub fn live(
     if at_square && !run.expedition.discovered {
         run.expedition.discovered = true;
         if !run.tries.touring {
-            banner.show(districts::name(stop).unwrap(), discovery(stop));
+            banner.name_place(districts::name(stop).unwrap(), "");
         }
     }
     if at_square && !active && matches!(land, Land::Works | Land::Ice) {

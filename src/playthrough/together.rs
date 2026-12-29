@@ -2116,7 +2116,6 @@ fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
     pair.on_all(|world| {
         let mut banner = world.resource_mut::<Banner>();
         *banner = Banner::default();
-        banner.hold(1.0);
         banner.say_learnt(0, "Level 2", "");
         banner.hand(0, Recipe::Scattergun);
         banner.hand(1, Recipe::Longarm);
@@ -2126,12 +2125,6 @@ fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
         let banner = pair.computers[who].world().resource::<Banner>();
         banner.of(who).map(|notice| notice.title.clone())
     };
-    assert_eq!(
-        reads(&pair, 0),
-        None,
-        "the boss has the picture for itself first"
-    );
-    pair.wait(1.2);
     assert_eq!(reads(&pair, 0).unwrap(), "SCATTERGUN");
     assert_eq!(reads(&pair, 1).unwrap(), "LONGARM");
     pair.wait(Banner::PRIZE_LASTS + 0.3);
