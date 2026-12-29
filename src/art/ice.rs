@@ -80,7 +80,7 @@ impl Frozen {
 
     pub fn model(self) -> Model {
         match self {
-            Frozen::Dune { large } => dune(large),
+            Frozen::Dune { large } => dune(large, false),
             Frozen::Ridge(kind) => ridge(kind),
             Frozen::Spire(kind) => spire(kind),
             Frozen::Arch => arch(),
@@ -95,7 +95,7 @@ impl Frozen {
 }
 
 /// A long back towards the wind, and a steep side with a sharp edge behind it.
-fn dune(large: bool) -> Model {
+pub(super) fn dune(large: bool, close: bool) -> Model {
     let size: f32 = if large { 2.2 } else { 1.0 };
     let mut model = Model::new();
     for (index, (x, y, share)) in [(0.0, 0.0, 1.0), (-12.0, -20.0, 0.7), (-9.0, 21.0, 0.78)]
@@ -107,6 +107,28 @@ fn dune(large: bool) -> Model {
         let high = 13.0 * size.sqrt() * share;
         // Its crest lies closer to the lee, and runs down to both ends.
         let crest = [at.x + deep * 0.35, at.y, high];
+        if close {
+            // A long shallow slope runs up to the lip. The next wave of
+            // snow curls around its foot, lower and a little further on.
+            let snow = DUNE.stained_from(index as f32 * 37.);
+            model = model
+                .ellipsoid(
+                    [at.x, at.y, -high * 0.74],
+                    [deep * 1.13, long * 1.1, high * 1.51],
+                    snow,
+                )
+                .ellipsoid(
+                    [crest[0], at.y - long * 0.13, -high * 0.22],
+                    [deep * 0.52, long * 0.81, high * 1.2],
+                    snow,
+                )
+                .ellipsoid(
+                    [at.x + deep * 0.4, at.y + long * 0.48, -high * 0.32],
+                    [deep * 0.61, long * 0.54, high * 0.77],
+                    snow,
+                );
+            continue;
+        }
         model = model.carved(
             [at.x - deep, at.y - long, 0.0],
             [at.x + deep, at.y + long, high],

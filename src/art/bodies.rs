@@ -1440,6 +1440,98 @@ stktks
 gssssg
 g.gg.g";
 
+/// The fire is painted into the coat. The iron that stands in front
+/// casts a shadow across it as the body turns.
+fn fire_door(mut chest: Model, x: f32, z: f32, r: f32) -> Model {
+    let edge = plain(IRON).rusty(0.23);
+    let pivot = plain(BRASS).rusty(0.15);
+    let at = |i: i32| {
+        let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_8).sin_cos();
+        [x - 0.8 * s * s, s * r, z + r * c]
+    };
+    for i in 0..16 {
+        chest = chest.capsule(at(i), at(i + 1), r * 0.12, edge);
+        if i % 4 == 2 {
+            let [a, b, c] = at(i);
+            chest = chest.cylinder([a, b, c], 0, r * 0.079, r * 0.165, pivot);
+        }
+    }
+    for i in [-1., 0., 1.] {
+        let half = r * (0.97 - 0.14 * i * i);
+        let h = z + r * (i * 0.49 + 0.07);
+        chest = chest.bent(
+            &[[x - 0.62, -half, h], [x + 0.43, 0., h], [x - 0.62, half, h]],
+            r * 0.074,
+            edge,
+        );
+    }
+    chest
+}
+
+/// Deep-set eyes under a shelved brow. The lower jaw has frozen open,
+/// with a few teeth left beside the icicles.
+fn hollow(mut head: Model) -> Model {
+    let shadow = plain(INK);
+    head = head
+        .ellipsoid([4.75, 0., -2.22], [0.61, 2.4, 2.86], shadow)
+        .turned(
+            [5.67, 0., 2.8],
+            &[[0.58, 0.84, -0.73], [0.79, 0.79, -0.22], [0.22, 0.3, 1.56]],
+            dead_skin(),
+        )
+        .ellipsoid(
+            [5.14, 0., -4.92],
+            [0.74, 2.13, 0.66],
+            dead_skin().frosted(0.14),
+        );
+    for s in [-1., 1.] {
+        head = head
+            .ellipsoid([5.03, s * 1.74, 4.29], [0.68, 1.41, 1.28], shadow)
+            .ellipsoid(
+                [5.74, s * 1.64, 4.07],
+                [0.2, 0.24, 0.23],
+                textured(FIRE, Texture::Glowing),
+            )
+            .capsule(
+                [5.48, 0.42 * s, 5.08],
+                [4.43, 2.83 * s, 5.48],
+                0.57,
+                pale_skin(),
+            )
+            .capsule(
+                [4.1, s * 2.99, 3.8],
+                [5.01, s * 2.18, 2.44],
+                0.67,
+                dead_skin(),
+            )
+            .bent(
+                &[
+                    [4.14, s * 3.13, 2.68],
+                    [4.94, s * 2.58, -0.42],
+                    [4.8, s * 2.24, -3.93],
+                ],
+                0.41,
+                dead_skin(),
+            )
+            .capsule(
+                [5.1, 1.59 * s, 1.41],
+                [5.36, 1.34 * s, 0.14],
+                0.49,
+                pale_skin(),
+            )
+            .capsule(
+                [5.11, s * 1.45, -4.74],
+                [5.52, s * 1.21, -3.82],
+                0.3,
+                plain(BONE),
+            );
+    }
+    for (y, l) in [(-1.51, 0.79), (-0.74, 0.57), (0.52, 0.49), (1.2, 1.08)] {
+        head = head.capsule([5.37, y, 0.46], [5.47, y, 0.36 - l], 0.31, plain(BONE));
+    }
+    head
+}
+
 /// A stoker who froze at his work and went on. Too tall, arms down to his shins, spikes for fingers, a jaw that
 /// hangs to his chest, and the fire of the boiler where his heart was.
 fn walker() -> Limbs {
@@ -1495,6 +1587,32 @@ fn walker() -> Limbs {
             iron(0.45).frosted(0.46),
         )
         .capsule([0.6, 0.0, 19.0], [3.4, 0.0, 22.8], 1.9, blood());
+    let mut trunk = fire_door(trunk, 4.86, 12.64, 4.26)
+        .cuboid([3.79, -1.61, 4.26], [4.64, 1.61, 6.69], plain(BRASS))
+        .cuboid([4.62, -1.16, 4.65], [4.87, 1.16, 6.31], plain(LEATHER));
+    for s in [-1., 1.] {
+        trunk = trunk
+            .bent(
+                &[
+                    [1.21, s * 4.68, 19.86],
+                    [3.32, s * 4.23, 16.91],
+                    [3.46, s * 4.58, 10.96],
+                    [2.5, s * 3.62, 6.31],
+                ],
+                0.69,
+                plain(LEATHER),
+            )
+            .turned(
+                [0., 6.92 * s, 17.4],
+                &[
+                    [3.71, 3.62, -1.27],
+                    [3.87, 3.78, -0.88],
+                    [3.83, 3.77, -0.37],
+                ],
+                plain(STEEL).rusty(0.22),
+            )
+            .cylinder([3.6, s * 6.92, 16.72], 0, 0.41, 0.57, plain(BRASS));
+    }
     let scalp = textured(DARK, Texture::Shaggy);
     let head = Model::body()
         .turned(
@@ -1522,7 +1640,7 @@ fn walker() -> Limbs {
         )
         .patched([2.0, 0.0, -5.6], [4.0, 4.0, 1.6], blood())
         .drawn(AHEAD, (0.0, 0.4), HANGING_JAW, ink);
-    let head = icicle(head, [4.0, 1.4, -5.6], 2.6);
+    let head = icicle(hollow(head), [4.0, 1.4, -5.6], 2.6);
     let head = icicle(head, [3.8, -1.6, -5.6], 1.8);
     Limbs {
         bones: Bones {
@@ -2006,6 +2124,30 @@ fn brute() -> Limbs {
             &[[5.4, 5.2, 0.0], [5.9, 5.7, 1.2], [5.2, 5.0, 2.6]],
             textured(CANVAS, Texture::Folds(1.8)),
         );
+    let mut trunk = fire_door(trunk, 10.63, 12.86, 5.68)
+        .turned(
+            [0.; 3],
+            &[[8.97, 10.62, 1.25], [9.36, 10.68, 3.82]],
+            leather,
+        )
+        .cuboid([9.22, -2.16, 1.06], [10.23, 2.16, 4.09], plain(BRASS))
+        .cuboid([10.19, -1.66, 1.72], [10.53, 1.66, 3.52], plain(APRON));
+    for s in [-1., 1.] {
+        trunk = trunk
+            .bent(
+                &[
+                    [2.16, 8.48 * s, 24.13],
+                    [7.38, 7.23 * s, 19.83],
+                    [8.46, 7.56 * s, 13.43],
+                    [8., 6.44 * s, 5.28],
+                    [7.67, 5.89 * s, 2.94],
+                ],
+                1.18,
+                leather,
+            )
+            .cylinder([8., 7.53 * s, 13.93], 0, 0.61, 1.92, plain(BRASS))
+            .cylinder([8., 6.78 * s, 7.3], 0, 0.49, 1.46, plain(BRASS));
+    }
     let sack = textured(WRAP, Texture::Creased).grimy(0.6);
     let head = Model::body()
         .turned(
@@ -2036,6 +2178,16 @@ fn brute() -> Limbs {
             let to = [ahead + x * 1.1, aside + y * 1.1, up];
             head.capsule([ahead, aside, up], to, 0.95, plain(IRON).grimy(0.1))
         });
+    let mut head = head;
+    for z in [1.32, 2.94, 4.61, 6.29, 8.13, 9.52] {
+        let x = 7.21 - 0.047 * (z - 5.3) * (z - 5.3);
+        head = head.capsule(
+            [x, -1., z + 0.06],
+            [x + 0.18, 1., z - 0.42],
+            0.24,
+            plain(CANVAS),
+        );
+    }
     Limbs {
         bones: Bones {
             hip: 25.0,
@@ -2129,6 +2281,14 @@ fn hammer() -> Model {
             ],
             plain(IRON).grimy(0.8),
         )
+        .limb(
+            &[(-14.65, 5.48), (-12.2, 5.55), (-11.82, 4.67)],
+            plain(STEEL).rusty(0.23),
+        )
+        .limb(&[(-11.85, 4.4), (-10.87, 4.44)], plain(BRASS))
+        .cylinder([6.94, 0., -21.7], 0, 2.23, 1.21, plain(INK))
+        .cylinder([8.1, 0., -21.7], 0, 1.71, 0.59, plain(BRASS))
+        .cuboid([8.42, -1.36, -22.01], [8.82, 1.36, -21.38], plain(INK))
 }
 
 fn iron_shod(hip: f32) -> Model {

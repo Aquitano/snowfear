@@ -1,8 +1,10 @@
 //! Turns a model into sides with few corners and a picture that is painted on them, for the view
-//! through one's own eyes. It is the same paint as in the flat pictures, one texel to each pixel of model space.
+//! through one's own eyes. Start with the paint of the flat pictures, then give
+//! each face coordinates for the finer grain seen up close.
 
 use bevy::prelude::*;
 
+use super::grain::Finish;
 use super::{
     Area, Cut, Mark, Material, Model, Shape, Spot, Texture, main_axis, paint, smooth_noise,
 };
@@ -16,6 +18,13 @@ pub struct Shell {
     /// How far up each corner is, from the lowest one to the highest, 0 to 1, and how many smaller pictures
     /// follow the first one.
     pub shares: Vec<[f32; 2]>,
+    /// Position along and across the grain, which finish to use and how weathered it is.
+    pub grain: Vec<[f32; 4]>,
+    /// Smooth normals for the turned surfaces. An empty list leaves the
+    /// normals to the shader, as on walls, boards and other flat faces.
+    pub normals: Vec<[f32; 3]>,
+    /// Optional end of the solid geometry, before adding cutouts.
+    pub solid: Option<(usize, usize)>,
     pub indices: Vec<u32>,
     pub size: UVec2,
     /// Red, green, blue, and 0 where one sees through it or `GLOWS` where it is as bright as it is painted.
@@ -50,15 +59,81 @@ impl Shell {
             places: places.map(|at| at.to_array()).into(),
             uvs: corners.map(|at| at.to_array()).into(),
             shares: vec![[0.0, sizes as f32 - 1.0]; 4],
+            grain: corners
+                .map(|uv| Finish::Ground.at(uv * size.as_vec2(), 0.))
+                .into(),
             indices: vec![0, 2, 1, 0, 3, 2],
             size,
             pixels,
             sizes,
+            ..default()
         }
     }
 }
 
 impl Shell {
+    /// Thin sprays of needles grow out of the trunk. Each has two sides. All the
+    /// branches share a few drawings, packed below the bark in the same picture.
+    pub fn with_sprays(
+        mut self,
+        pictures: &[Vec<u8>],
+        cell: UVec2,
+        sprays: impl IntoIterator<Item = (usize, [Vec3; 4])>,
+        height: f32,
+    ) -> Self {
+        let start = self.size.y.next_multiple_of(16);
+        let width = self.size.x.max(cell.x * 2).next_multiple_of(16);
+        let columns = width / cell.x;
+        let size = UVec2::new(
+            width,
+            start + cell.y * (pictures.len() as u32).div_ceil(columns),
+        );
+        let mut pixels = vec![0; (size.element_product() * 4) as usize];
+        let stride = width as usize * 4;
+        for (row, old) in self
+            .pixels
+            .chunks_exact(self.size.x as usize * 4)
+            .enumerate()
+        {
+            pixels[row * stride..][..old.len()].copy_from_slice(old);
+        }
+        let offset = |index: usize| {
+            let n = index as u32;
+            UVec2::new((n % columns) * cell.x, start + (n / columns) * cell.y)
+        };
+        for (index, picture) in pictures.iter().enumerate() {
+            let at = offset(index);
+            for (row, strip) in picture.chunks_exact(cell.x as usize * 4).enumerate() {
+                let from = (row + at.y as usize) * stride + at.x as usize * 4;
+                pixels[from..][..strip.len()].copy_from_slice(strip);
+            }
+        }
+        for uv in &mut self.uvs {
+            *uv = (Vec2::from(*uv) * self.size.as_vec2() / size.as_vec2()).into();
+        }
+        self.size = size;
+        self.sizes = add_smaller(&mut pixels, size);
+        self.pixels = pixels;
+        self.solid = Some((self.places.len(), self.indices.len()));
+        for (index, corners) in sprays {
+            let first = self.places.len() as u32;
+            for (at, uv) in corners
+                .into_iter()
+                .zip([Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y])
+            {
+                let p = uv * cell.as_vec2();
+                self.places.push(upright(at).into());
+                self.uvs
+                    .push(((offset(index).as_vec2() + p) / size.as_vec2()).into());
+                self.shares.push([at.z / height, self.sizes as f32 - 1.0]);
+                self.grain.push(Finish::Spray.at(p / 5.0, 0.0));
+            }
+            self.indices
+                .extend([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].map(|i| first + i));
+        }
+        self
+    }
+
     /// Cloth that one sees from both sides: the left half of the picture is its outside, and the right half its
     /// inside. `at` says where each corner of its weave is, and how far down.
     pub fn cloth(
@@ -85,6 +160,9 @@ impl Shell {
                 shell.places.push(place.to_array());
                 shell.uvs.push([inside + across / 2.0, down.min(0.998)]);
                 shell.shares.push([1.0 - down, sizes as f32 - 1.0]);
+                shell
+                    .grain
+                    .push(Finish::Cloth.at(Vec2::new(across, down) * 32., 0.));
             }
             let wide = columns as u32 + 1;
             for (row, column) in
@@ -104,7 +182,7 @@ impl Shell {
 
 /// Adds the smaller pictures behind the first one, and says how many there are then. Snow in the distance
 /// would flicker without them.
-fn add_smaller(pixels: &mut Vec<u8>, size: UVec2) -> u32 {
+pub(super) fn add_smaller(pixels: &mut Vec<u8>, size: UVec2) -> u32 {
     const MOST: u32 = 6;
     let (mut before, mut size, mut sizes) = (0, size, 1);
     while sizes < MOST && size.min_element() > 1 {
@@ -151,10 +229,24 @@ struct Patch {
 
 impl Model {
     pub fn shell(&self) -> Shell {
+        self.seen_up_close(false, !self.is_body)
+    }
+
+    /// Seen from below. The origin of a rail or a hanging load is up in the air.
+    pub fn suspended(&self) -> Shell {
+        self.seen_up_close(false, false)
+    }
+
+    /// The hands fill a large part of the screen and turn over when loading.
+    pub fn in_hand(&self) -> Shell {
+        self.seen_up_close(true, false)
+    }
+
+    fn seen_up_close(&self, held: bool, on_ground: bool) -> Shell {
         let mut sides = Vec::new();
         for (solid, (shape, _)) in self.solids.iter().enumerate() {
             let middle = shape.middle();
-            for corners in shape.sides() {
+            for corners in shape.sides(held) {
                 let Some(normal) = facing(&corners, middle) else {
                     continue;
                 };
@@ -165,14 +257,21 @@ impl Model {
                 });
             }
         }
-        sides.retain(|side| !self.is_hidden(side));
-        paint_sides(self, &sides)
+        sides.retain(|side| !self.is_hidden(side, on_ground));
+        let texel = if held {
+            0.4
+        } else if self.is_body {
+            0.55
+        } else {
+            1.0
+        };
+        paint_sides(self, &sides, texel)
     }
 
     /// Whether nobody ever sees a side, because it lies on the ground or in something else.
-    fn is_hidden(&self, side: &Side) -> bool {
+    fn is_hidden(&self, side: &Side, on_ground: bool) -> bool {
         let highest = side.corners.iter().fold(f32::MIN, |top, at| top.max(at.z));
-        if side.normal.z < -0.9 && highest < 0.05 && !self.is_body {
+        if on_ground && side.normal.z < -0.9 && highest < 0.05 {
             return true;
         }
         let others = self.solids.iter().enumerate();
@@ -202,7 +301,7 @@ impl Model {
     }
 }
 
-fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
+fn paint_sides(model: &Model, sides: &[Side], mut texel: f32) -> Shell {
     if sides.is_empty() {
         return Shell::default();
     }
@@ -212,7 +311,6 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
             .map(|side| patch_of(side, texel).size.as_vec2().element_product())
             .sum()
     };
-    let mut texel = 1.0;
     while area(texel) > MOST_TEXELS {
         texel *= 2.0;
     }
@@ -228,13 +326,27 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
     let corners = || sides.iter().flat_map(|side| &side.corners);
     let low = corners().fold(f32::MAX, |low, at| low.min(at.z));
     let high = corners().fold(f32::MIN, |high, at| high.max(at.z));
+    let round = model.is_body
+        || texel < 0.99
+        || model
+            .solids
+            .iter()
+            .all(|(_, m)| matches!(m.texture, Texture::Snow));
     for (side, patch) in sides.iter().zip(&patches) {
         paint_side(model, side, patch, texel, &mut shell);
         let first = shell.places.len() as u32;
         let [a, b, _] = across(side.normal);
         // All sides that meet in a corner have to move it alike, or there would be cracks between them.
-        let middle = model.solids[side.solid].0.middle();
-        let lifted = APART * (side.solid as f32 + 1.0);
+        let (shape, material) = &model.solids[side.solid];
+        let middle = shape.middle();
+        let finish = match material.finish() {
+            Finish::Brick if b != 2 => Finish::Stone,
+            finish => finish,
+        };
+        // Board joints run across the grain coordinate. The relief follows them around the box.
+        let along_b = matches!(material.texture, Texture::Planks(axis, _) if axis == a);
+        let wear = material.grime * 0.28 + material.rust * 0.72;
+        let lifted = APART * (side.solid as f32 + 1.0).sqrt();
         for corner in &side.corners {
             let way = (*corner - middle).map(|part| {
                 if part.abs() < 0.01 {
@@ -244,11 +356,24 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
                 }
             });
             shell.places.push(upright(*corner + way * lifted).into());
+            if round {
+                let rounded = shape
+                    .normal_at(corner.lerp(middle, 0.02))
+                    .filter(|n| n.dot(side.normal) > 0.61)
+                    .unwrap_or(side.normal);
+                shell
+                    .normals
+                    .push(side.normal.lerp(rounded, 0.76).normalize().xzy().into());
+            }
             let on_patch = Vec2::new(corner[a], corner[b]) / texel - patch.from;
             let uv = (patch.at.as_vec2() + on_patch) / size.as_vec2();
             shell.uvs.push(uv.into());
             let share = (corner.z - low) / (high - low).max(0.01);
             shell.shares.push([share, 0.0]);
+            let p = Vec2::new(corner[a], corner[b]);
+            shell
+                .grain
+                .push(finish.at(if along_b { p.yx() } else { p }, wear));
         }
         // Seen from outside, its corners go round against the clock.
         let turns = |index: usize| upright(side.corners[index]);
@@ -321,7 +446,7 @@ fn paint_side(model: &Model, side: &Side, patch: &Patch, texel: f32, shell: &mut
         })
         .collect();
     let marks: Vec<&Mark> = (model.marks.iter())
-        .filter(|mark| side.solid < mark.on && mark.touches(low, high, side.normal))
+        .filter(|mark| mark.on.contains(&side.solid) && mark.touches(low, high, side.normal))
         .collect();
     let (bottom, _) = shape.extent();
     let is_block = matches!(shape, Shape::Cuboid { .. });
@@ -360,8 +485,12 @@ fn paint_side(model: &Model, side: &Side, patch: &Patch, texel: f32, shell: &mut
                 .lit_from_above(),
             };
             let over = marks.iter().rev().find_map(|mark| mark.at(place));
-            let material = over.as_ref().unwrap_or(material);
-            let color = paint(material, &spot, is_rim, shade);
+            // In first person the worn metal comes from the relief, at the scale
+            // of a flake of paint. A second coat at sprite scale swamps the grain.
+            let mut material = over.unwrap_or(*material);
+            material.rust = 0.;
+            material.grime *= 0.64;
+            let color = paint(&material, &spot, is_rim, shade);
             let [_, red, green, blue] = color.to_be_bytes();
             let glow = matches!(material.texture, Texture::Glowing);
             let solid = if glow { GLOWS } else { 255 };
@@ -556,7 +685,9 @@ impl Shape {
     }
 
     /// Its sides, each with its corners in order.
-    fn sides(&self) -> Vec<Vec<Vec3>> {
+    fn sides(&self, held: bool) -> Vec<Vec<Vec3>> {
+        // A scope a few inches from the eye takes up more space than a smokestack at the station.
+        let around = |radius| corners_around(if held { radius * 5.0 } else { radius });
         match *self {
             Shape::Cuboid { min, max, ref cuts } => carve(min, max, cuts),
             Shape::Ellipsoid { center, radii } => {
@@ -569,7 +700,7 @@ impl Shape {
                         grown * Vec3::new(turn.sin(), turn.sin(), -turn.cos())
                     })
                     .collect();
-                let around = corners_around(radii.truncate().max_element());
+                let around = around(radii.truncate().max_element());
                 turn(center, UPRIGHT, &rings, around)
             }
             Shape::Cylinder {
@@ -582,7 +713,7 @@ impl Shape {
                 along[axis] = 1.0;
                 let mut side = Vec3::ZERO;
                 side[(axis + 1) % 3] = 1.0;
-                let around = corners_around(radius);
+                let around = around(radius);
                 let grown = radius * grows(around);
                 let rings = [ring(grown, 0.0), ring(grown, length)];
                 turn(base, [side, along.cross(side), along], &rings, around)
@@ -591,20 +722,20 @@ impl Shape {
                 let bone = to - from;
                 let along = bone.try_normalize().unwrap_or(Vec3::Z);
                 let side = along.any_orthonormal_vector();
-                let around = corners_around(radius);
+                let around = around(radius);
                 let (length, grown) = (bone.length(), radius * grows(around));
                 // Of a thin one nobody sees the round ends.
-                let rings: &[Vec3] = match radius < 1.4 {
+                let rings: &[Vec3] = match radius < if held { 0.9 } else { 1.4 } {
                     true => &[
                         ring(grown, -radius * 0.7),
                         ring(grown, length + radius * 0.7),
                     ],
                     false => &[
                         ring(0.0, -radius),
-                        ring(grown * 0.8, -radius * 0.6),
+                        ring(grown * 0.72, -radius * 0.72),
                         ring(grown, 0.0),
                         ring(grown, length),
-                        ring(grown * 0.8, length + radius * 0.6),
+                        ring(grown * 0.72, length + radius * 0.72),
                         ring(0.0, length + radius),
                     ],
                 };
@@ -614,7 +745,7 @@ impl Shape {
                 let widest = rings
                     .iter()
                     .fold(0.0f32, |most, ring| most.max(ring.x).max(ring.y));
-                let around = corners_around(widest);
+                let around = around(widest);
                 let grown = grows(around);
                 let rings: Vec<Vec3> = (rings.iter())
                     .map(|ring| Vec3::new(ring.x * grown, ring.y * grown, ring.z))

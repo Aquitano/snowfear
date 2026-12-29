@@ -44,6 +44,13 @@ impl Ruin {
         }
     }
 
+    fn opening(self, height: f32) -> (f32, f32) {
+        match self {
+            Ruin::Shop => (7.0, height * 0.72),
+            _ => (height * 0.36, height * 0.76),
+        }
+    }
+
     fn masonry(self, stains_from: f32) -> Masonry {
         let (face, core, height) = match self {
             Ruin::Brick => (textured(BRICK, Texture::Bricks), plain(BRICK), 66.0),
@@ -104,6 +111,20 @@ impl Ruin {
 
 /// One tile of a wall, as an arm to every side on which it goes on.
 pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
+    build_wall(ruin, arms, kind, worn, false)
+}
+
+/// Restore the walls taken down for the view from above.
+pub fn whole_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
+    let kind = match kind {
+        WallKind::Low if matches!(arms, 3 | 12) && worn == 1 => WallKind::Window,
+        WallKind::Low => WallKind::Plain,
+        other => other,
+    };
+    build_wall(ruin, arms, kind, worn, true)
+}
+
+fn build_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8, whole: bool) -> Model {
     if ruin == Ruin::Gallery {
         return super::pit::wall(arms, kind == WallKind::Low, worn);
     }
@@ -131,13 +152,10 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     let place = |a: f32, b: f32, z: f32| {
         if runs_along_x { [a, b, z] } else { [b, a, z] }
     };
-    match kind {
+    let built = match kind {
         WallKind::Window if runs_along_x || runs_along_y => {
             // Whoever has something to sell wants it to be seen.
-            let (sill, lintel) = match ruin {
-                Ruin::Shop => (7.0, height * 0.72),
-                _ => (height * 0.36, height * 0.76),
-            };
+            let (sill, lintel) = ruin.opening(height);
             let mut block = |a: [f32; 2], z: [f32; 2]| {
                 model = std::mem::take(&mut model).cuboid(
                     place(a[0], -THICK, z[0]),
@@ -263,8 +281,15 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
             }
             model
         }
+    };
+    if whole {
+        weather::trim(built, ruin, arms, kind, worn, height)
+    } else {
+        built
     }
 }
+
+mod weather;
 
 /// White paint on thin iron.
 const IRONWORK: Material = textured(PALE, Texture::Flaking(RUST)).grimy(0.8);

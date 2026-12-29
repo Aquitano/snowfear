@@ -73,17 +73,21 @@ pub fn all() -> impl Iterator<Item = (Look, Model)> {
     sides.flat_map(|(worn, direction)| {
         FRAMES.map(|frame| {
             let look = Look::Custodian(frame, worn, direction);
-            (look, model(frame, worn, direction))
+            (look, model(frame, worn, direction, false))
         })
     })
 }
 
 pub(super) fn folded() -> Model {
-    model(Frame::Folded, 0, 3)
+    model(Frame::Folded, 0, 3, false)
+}
+
+pub(super) fn up_close(frame: Frame, worn: u8, direction: u8) -> Model {
+    model(frame, worn, direction, true)
 }
 
 /// `worn` is 1 once its plates are gone on one side, and 2 when an arm hangs and its heart shows.
-fn model(frame: Frame, worn: u8, direction: u8) -> Model {
+fn model(frame: Frame, worn: u8, direction: u8, close: bool) -> Model {
     let front = Vec2::from_angle(FRAC_PI_4 * f32::from(direction));
     let local = |x: f32, y: f32, z| (front * x + front.perp() * y).extend(z);
     let folded = frame == Frame::Folded;
@@ -164,6 +168,19 @@ fn model(frame: Frame, worn: u8, direction: u8) -> Model {
                 signal,
             )
             .ellipsoid(foot.to_array(), [4.6, 4.6, 2.2], CAST);
+        if close && !broken {
+            // The ram rides beside the shin. The piston disappears into its
+            // sleeve as the foot rises. The two bands secure the red gaiter.
+            let outer = reach.perp().extend(0.) * 4.2;
+            let from = knee + outer;
+            let to = foot + outer * 0.73;
+            m = m
+                .capsule(from, from.lerp(to, 0.56), 1.15, CAST)
+                .capsule(from.lerp(to, 0.51), to, 0.77, ROD)
+                .capsule(knee, from, 1.65, ROD)
+                .capsule(knee.lerp(ankle, 0.44), knee.lerp(ankle, 0.5), 4.18, CAST)
+                .capsule(ankle, ankle.lerp(knee, 0.12), 3.82, HAZARD);
+        }
     }
     let disk = |z| [0., 0., low + z];
     m = m
@@ -199,6 +216,35 @@ fn model(frame: Frame, worn: u8, direction: u8) -> Model {
             if braced { 3. } else { 2.2 },
             signal,
         );
+    if close {
+        // A single swivelling inspection lamp in the long slit of the visor.
+        // Its colour, the exposed heart and the knee lights still signal each attack.
+        for (x, radius, metal) in [
+            (22.5, 5.9, CAST),
+            (24., 5.06, ROD),
+            (24.5, 4.15, plain(RUBBER)),
+            (25.5, 3.34, signal),
+        ] {
+            m = m.ellipsoid(local(x, 0., z), [2.28, radius, radius], metal);
+        }
+        for y in [-10., -6., 6., 10.] {
+            m = m.capsule(local(22., y, z - 4.8), local(22., y, z + 4.8), 0.74, CAST);
+        }
+        m = m
+            .cylinder(disk(10.65), 2, 20.25, 0.95, ROD)
+            .cylinder(disk(5.2), 2, 19.7, 0.88, HAZARD)
+            .cylinder(disk(15.7), 2, 18.1, 0.81, ROD);
+        for i in 0..12 {
+            let (s, c) = (TAU * i as f32 / 12.).sin_cos();
+            m = m.cylinder(
+                local(15. * c, 15. * s, low + 15.).into(),
+                2,
+                1.04,
+                13.,
+                CAST,
+            );
+        }
+    }
     m = match worn {
         0 | 1 => m
             .cylinder(disk(36.), 2, 14., 3., plain(RED))

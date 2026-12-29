@@ -152,6 +152,20 @@ fn track(collar: bool) -> Model {
     m
 }
 
+/// A rolled flange under the rail and a brace reaching from the flange to
+/// the return cable. The underside is what one sees from the road.
+pub(in crate::art) fn girder(collar: bool) -> Model {
+    let m = track(collar)
+        .cuboid([-8., -1.6, -1.6], [8., 1.6, -0.72], IRONWORK)
+        .cuboid([-8., -3.2, 3.75], [8., -1.8, 4.6], ENAMEL);
+    if !collar {
+        return m;
+    }
+    m.cuboid([-1., -3.8, -2.3], [1., 2.4, -1.75], FRAME)
+        .capsule([-7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+        .capsule([7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+}
+
 /// The bottom of the case is 27 pixels below the track on the journey.
 fn cargo(land: Land) -> Model {
     let paint = plain(ink(land)).rusty(0.16);
@@ -170,6 +184,65 @@ fn cargo(land: Land) -> Model {
             .cylinder([x * 0.65, 3., 27.], 1, 1.9, 1., FRAME);
     }
     m.outlined()
+}
+
+/// Centre of the double-sided clock, with the hands in eyes/stage.rs.
+/// The poles hide the end of the sign. Hang it on the far side of the
+/// cable, clear of the case travelling at y = 16, z = 64..91.
+pub const CLOCK: Vec3 = Vec3::new(-45., 42., 76.);
+
+pub(in crate::art) fn from_the_road(stop: Stop) -> Option<Model> {
+    let m = office(stop, legend(stop)?);
+    let [x, y, z] = CLOCK.to_array();
+    let face = textured(
+        [0x3b3426, 0x736047, 0x947f56, 0xb9a376, 0xd5c594],
+        Texture::Glowing,
+    );
+    let mut m = m
+        .cuboid([x - 2., -4., 55.], [x + 4., 3., 119.], IRONWORK)
+        .cuboid([x - 3., -5., 117.], [x + 5., 4., 120.], COPPER)
+        .cuboid([x - 2., -4., 120.], [x + 4., 3., 122.], CAP)
+        .cuboid([x - 2., -7., 100.], [x + 2., y + 6., 104.], ENAMEL)
+        .cuboid([x - 2.5, 1., 104.], [x + 2.5, y + 6., 106.], CAP)
+        .capsule([x, 1., 116.], [x, y, 103.], 1.12, IRONWORK)
+        .cylinder([x, y, z + 12.], 2, 1.85, 13., IRONWORK)
+        .cylinder([x, y, z + 15.], 2, 2.6, 1.5, COPPER)
+        // The bezels step inwards on both sides of the same drum.
+        .cylinder([x - 2.4, y, z], 0, 14.4, 4.8, ENAMEL)
+        .cylinder([x - 3., y, z], 0, 14., 6., COPPER)
+        .cylinder([x - 3.7, y, z], 0, 13.6, 7.4, BLACK)
+        .cylinder([x - 3.9, y, z], 0, 12.6, 7.8, COPPER)
+        .cylinder([x - 4.1, y, z], 0, 11., 8.2, face)
+        .cylinder([x - 6.1, y, z], 0, 1.12, 12.2, BLACK);
+    for side in [-1., 1.] {
+        m = m
+            .ellipsoid([x + side * 6.1, y, z], [0.35, 0.82, 0.82], COPPER)
+            .capsule([x, y, z + 14.], [x, y + side * 8., z + 12.], 1.55, CAP)
+            .capsule(
+                [-40., side * 4., 55.],
+                [-32., side * 4., 43.],
+                1.6,
+                IRONWORK,
+            );
+        let at = |i: i32, n: i32, r: f32| {
+            let (s, c) = (TAU * i as f32 / n as f32).sin_cos();
+            [x + 4.3 * side, y + r * s, z + r * c]
+        };
+        for i in 0..24 {
+            m = m.capsule(at(i, 24, 11.1), at(i + 1, 24, 11.1), 0.58, ENAMEL);
+        }
+        for i in 0..60 {
+            let tick = |r| at(i, 60, r);
+            m = if i % 15 == 0 {
+                m.capsule(tick(7.5), tick(9.8), 0.49, BLACK)
+            } else if i % 5 == 0 {
+                m.capsule(tick(8.3), tick(9.8), 0.36, BLACK)
+            } else {
+                m.capsule(tick(9.72), tick(10.2), 0.12, BLACK)
+            };
+        }
+    }
+    Some(m)
 }
 
 fn office(stop: Stop, legend: &str) -> Model {

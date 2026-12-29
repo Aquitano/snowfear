@@ -33,7 +33,12 @@ use super::{
 use crate::{
     arms::Bullet,
     art::{
-        Art, Look, Mine, bridge::Part, figures::Half, models::PUSHED, raster::Shell,
+        Art, Look, Mine,
+        bridge::Part,
+        figures::Half,
+        models::PUSHED,
+        monuments::freight,
+        raster::{Shell, grain, upright},
         shells::shell_of,
     },
     body::{Above, Stance},
@@ -92,6 +97,7 @@ impl Plugin for StagePlugin {
 /// The driver of a Mac that runs inside another one only keeps the lower 16 bits of the number of the first
 /// corner. Bevy packs many meshes into one buffer, and those behind that many corners came out torn.
 fn pack_few_together(world: &mut World) {
+    // Keep the smaller stride as the limit for other meshes sharing the allocator.
     const CORNER: u64 = size_of::<([f32; 3], [f32; 2], [f32; 2])>() as u64;
     let mut settings = world.resource_mut::<MeshAllocatorSettings>();
     settings.max_slab_size = CORNER << 16;
@@ -103,6 +109,8 @@ fn pack_few_together(world: &mut World) {
 pub struct Painted {
     #[texture(0)]
     picture: Handle<Image>,
+    #[texture(1)]
+    grain: Handle<Image>,
 }
 
 const SHADER: &str = "embedded://snowfear/eyes/solid.wesl";
@@ -126,6 +134,8 @@ impl Material2d for Painted {
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
             Mesh::ATTRIBUTE_UV_1.at_shader_location(2),
+            Mesh::ATTRIBUTE_COLOR.at_shader_location(3),
+            Mesh::ATTRIBUTE_NORMAL.at_shader_location(4),
         ])?;
         descriptor.vertex.buffers = vec![layout];
         descriptor.primitive.cull_mode = Some(Face::Back);
@@ -259,6 +269,7 @@ struct Shapes {
     ball: Solid,
     slash: Solid,
     star: Solid,
+    flare: Solid,
 }
 
 impl Stage {
@@ -325,6 +336,10 @@ impl<Raw: Send + 'static, Baked> Baking<Raw, Baked> {
     }
 }
 
+/// One picture for every model, including the ones built by the hands.
+/// A separate resource would renumber the entities used for lamp flicker.
+const GRAIN: Handle<Image> = bevy::asset::uuid_handle!("c8d020a8-41b6-4488-8be1-7b9df99817da");
+
 /// Makes meshes and pictures out of shells.
 #[derive(SystemParam)]
 pub struct Workshop<'w> {
@@ -351,11 +366,19 @@ impl Workshop<'_> {
         picture.texture_descriptor.mip_level_count = shell.sizes;
         picture.data = Some(shell.pixels.clone());
         let picture = self.images.add(picture);
+        // Aiming at a tree should find the wood, not the transparent spaces
+        // between needles or a tuft of grass in front of a box.
+        let (corners, end) = shell
+            .solid
+            .unwrap_or((shell.places.len(), shell.indices.len()));
         Some(Solid {
-            mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone()),
-            material: self.materials.add(Painted { picture }),
-            bounds: bounds(&shell.places),
-            sides: sides(&shell.places, &shell.indices),
+            mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone(), false),
+            material: self.materials.add(Painted {
+                picture,
+                grain: GRAIN,
+            }),
+            bounds: bounds(&shell.places[..corners]),
+            sides: sides(&shell.places, &shell.indices[..end]),
         })
     }
 
@@ -363,15 +386,30 @@ impl Workshop<'_> {
         let places: Vec<_> = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
         let corners = shell.indices.as_chunks::<3>().0.iter();
         let indices: Vec<_> = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
+        let end = shell.solid.map_or(indices.len(), |(_, end)| end);
         Solid {
-            sides: sides(&places, &indices),
-            mesh: self.mesh(shell, places, indices),
+            sides: sides(&places, &indices[..end]),
+            mesh: self.mesh(shell, places, indices, true),
             material: solid.material.clone(),
             bounds: (solid.bounds.0.zyx(), solid.bounds.1.zyx()),
         }
     }
 
-    fn mesh(&mut self, shell: &Shell, places: Vec<[f32; 3]>, indices: Vec<u32>) -> Handle<Mesh> {
+    fn mesh(
+        &mut self,
+        shell: &Shell,
+        places: Vec<[f32; 3]>,
+        indices: Vec<u32>,
+        mirrored: bool,
+    ) -> Handle<Mesh> {
+        let normals = if shell.normals.is_empty() {
+            vec![[0.; 3]; places.len()]
+        } else if mirrored {
+            shell.normals.iter().map(|&[x, y, z]| [z, y, x]).collect()
+        } else {
+            shell.normals.clone()
+        };
+        debug_assert_eq!(normals.len(), places.len());
         self.meshes.add(
             Mesh::new(
                 PrimitiveTopology::TriangleList,
@@ -380,6 +418,8 @@ impl Workshop<'_> {
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, shell.uvs.clone())
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, shell.shares.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, shell.grain.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_indices(Indices::U32(indices)),
         )
     }
@@ -402,7 +442,7 @@ fn learn_the_looks(
 /// Start close to the camera. There is only one thread on the web. Give
 /// several small things a turn in the same frame but stop after a costly
 /// one. Neither the order nor the budget is used by the game clock.
-fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>) {
+fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>, gaze: Res<Gaze>) {
     let stage = &mut *stage;
     let mut finish = |shell: Shell| {
         let solid = workshop.build(&shell)?;
@@ -447,7 +487,11 @@ fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>)
             }
         }
     }
-    if stage.shapes.is_none() {
+    if stage.shapes.is_none() && gaze.is_used {
+        workshop
+            .images
+            .insert(GRAIN.id(), grain::picture())
+            .expect("fixed asset ID");
         stage.shapes = shapes(&mut workshop);
     }
 }
@@ -458,6 +502,7 @@ fn shapes(workshop: &mut Workshop) -> Option<Shapes> {
         ball: workshop.build(&ball())?,
         slash: workshop.build(&slash())?,
         star: workshop.build(&star())?,
+        flare: workshop.build(&flare())?,
     })
 }
 
@@ -469,8 +514,10 @@ fn white(places: Vec<[f32; 3]>, indices: Vec<u32>) -> Shell {
         pixels: vec![255; 4],
         uvs: vec![[0.5; 2]; places.len()],
         shares: vec![[0.0; 2]; places.len()],
+        grain: vec![[0.; 4]; places.len()],
         places,
         indices,
+        ..default()
     }
 }
 
@@ -493,6 +540,21 @@ fn cube() -> Shell {
         indices.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
     }
     white(places, indices)
+}
+
+/// Turn the entire dial around for the walk back, so both faces read clockwise.
+fn clock_hands(hour: f32) -> [Transform; 4] {
+    let front = Transform::from_translation(upright(freight::CLOCK));
+    let back = front * Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI));
+    let hand = |turns: f32, forward: f32, length: f32, width: f32| {
+        let turn = Quat::from_rotation_x(turns.fract() * std::f32::consts::TAU);
+        Transform::from_rotation(turn)
+            * Transform::from_translation(upright(Vec3::new(-forward, 0., length * 0.5 - 1.)))
+                .with_scale(upright(Vec3::new(0.5, width, length + 2.)))
+    };
+    let small = hand(hour / 12., 4.92, 5.85, 1.26);
+    let big = hand(hour, 5.5, 8.67, 0.7);
+    [front * small, front * big, back * small, back * big]
 }
 
 /// A cloud, with few corners like everything else.
@@ -539,7 +601,35 @@ fn slash() -> Shell {
     white(places, indices)
 }
 
-/// The flash of a blow and of a muzzle: long and short points around a middle, towards z.
+/// A bright core and ragged jets of gas. The colour comes from the same
+/// flash that lights the room. Alpha 200 is luminous paint in solid.wesl.
+fn flare() -> Shell {
+    use crate::art::raster::smooth_noise;
+    const SIDE: i32 = 96;
+    let corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
+    let places = corners.map(|uv| (uv - Vec2::splat(0.5)).extend(0.).to_array());
+    let mut shell = white(places.into(), vec![0, 1, 2, 0, 2, 3]);
+    shell.size = UVec2::splat(SIDE as u32);
+    shell.uvs = corners.map(|uv| uv.to_array()).into();
+    shell.pixels.clear();
+    for row in 0..SIDE {
+        for col in 0..SIDE {
+            let p = (IVec2::new(col, row).as_vec2() + 0.5) * (2. / SIDE as f32) - 1.;
+            let turn = p.to_angle();
+            let air = smooth_noise(p.x * 9., p.y * 9.);
+            let jet = (turn * 5. + 0.47 * air).cos().max(0.).powi(14);
+            let spark = (turn * 13. - 0.8).cos().max(0.).powi(34);
+            let rim = 0.21 + 0.47 * jet + 0.25 * spark + 0.22 * air;
+            let hot = (1. - p.length() / rim + 0.08 * air).clamp(0., 1.);
+            let value = (96. + hot * 188.).min(255.) as u8;
+            let alpha = if hot > 0. { 200 } else { 0 };
+            shell.pixels.extend([value, value, value, alpha]);
+        }
+    }
+    shell
+}
+
+/// The flash of a blow: long and short points around a middle, towards z.
 fn star() -> Shell {
     const POINTS: [f32; 7] = [0.5, 0.3, 0.42, 0.26, 0.5, 0.34, 0.38];
     let around = POINTS.len() as u32 * 2;
@@ -1013,6 +1103,7 @@ pub(super) fn set_up(
                     // A line around each of its holes would be too much.
                     _ if is_plan => Kind::Plan,
                     true => Kind::Marked,
+                    _ if matches!(look, Look::Custodian(..)) => Kind::Person,
                     _ if is_out(look, pos.tile) => Kind::Unlit,
                     _ => Kind::Thing,
                 };
@@ -1051,6 +1142,18 @@ pub(super) fn set_up(
                 };
                 let place = place.with_scale(place.scale * size);
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
+                if matches!(look, Look::Freight(freight::Part::Office(_))) {
+                    let black = LinearRgba::rgb(0.016, 0.012, 0.008).with_alpha(alpha);
+                    for (key, hand) in (1..).zip(clock_hands(run.hour)) {
+                        copies.show(
+                            &mut hands,
+                            (entity, key),
+                            &shapes.cube,
+                            place * hand,
+                            Coat::new(black, Kind::Glows),
+                        );
+                    }
+                }
                 let parts = match look {
                     // From outside these belong to the hull.
                     Look::CarShell(room) if is_inside && !ground.is_open_side(car) => {
@@ -1088,6 +1191,7 @@ pub(super) fn set_up(
         let solid = match shape {
             Shape::Shard => &shapes.cube,
             Shape::Star => &shapes.star,
+            Shape::Flare => &shapes.flare,
             Shape::Slash => &shapes.slash,
         };
         copies.show_at_once(&mut hands, (camera, slot), solid, at, coat);

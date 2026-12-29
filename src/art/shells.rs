@@ -1,15 +1,20 @@
 //! Everything in the world with all of its sides, for the view through one's own eyes. Most of it is the same
 //! model as in the flat pictures. What those cut open, so that one can look in from above, is whole here.
 
+mod coach;
+mod grove;
+
 use std::{collections::HashMap, sync::LazyLock};
 
+use bevy::prelude::Vec3;
+
 use super::{
-    Look, all_models, arsenal, halts, hull, models, paint_flat,
+    Frozen, Look, all_models, arsenal, city, custodian, halts, hull, ice, models, monuments,
+    paint_flat,
     raster::{Model, Seen, Shell},
     tunnel, wilds,
 };
 use crate::{
-    art::WallKind,
     stops,
     train::{CARS, Compartment},
 };
@@ -20,7 +25,21 @@ static MODELS: LazyLock<HashMap<Look, Model>> =
 /// Nothing for what is no thing of its own, like smoke and people.
 pub fn shell_of(look: Look) -> Option<Shell> {
     if let Look::Plan(planned) = look {
-        return shell_of(planned.look());
+        let mut shell = shell_of(planned.look())?;
+        // A plan has no finish yet. Rule it in its own coordinates, so
+        // that the outline and hatching turn with the thing being placed.
+        let points = || shell.places.iter().copied().map(Vec3::from);
+        let low = points().fold(Vec3::MAX, Vec3::min);
+        let high = points().fold(Vec3::MIN, Vec3::max);
+        let size = (high - low).max(Vec3::splat(0.001));
+        for (at, grain) in points().zip(&mut shell.grain) {
+            let hatch = match planned.look() {
+                Look::Bars(_) => at.z * 16. / super::upgrades::BAR_SPACING + 0.5,
+                _ => at.dot(Vec3::new(4., 4., -4.)),
+            };
+            *grain = ((at - low) / size).extend(hatch).into();
+        }
+        return Some(shell);
     }
     if let Some((picture, origin)) = paint_flat(Seen::FromAbove, look) {
         return Some(Shell::flat(&picture, origin));
@@ -61,14 +80,33 @@ fn inset_shutters(look: Look, shell: &mut Shell) {
 /// What the flat pictures leave out.
 fn whole(look: Look) -> Option<Shell> {
     let model = match look {
-        Look::CarShell(car) => models::whole_car(car, car == Compartment::of(CARS - 1)),
-        Look::NearSide(car) => models::near_side(car),
+        Look::CarShell(car) => coach::fittings(
+            models::whole_car(car, car == Compartment::of(CARS - 1)),
+            car,
+        ),
+        Look::HangingLamp => coach::lamp(),
+        Look::Stove => coach::stove(),
+        Look::Throttle => coach::throttle(),
+        Look::Regulator(notch) => coach::regulator(notch),
+        Look::RouteTable => coach::table(),
+        Look::Workbench => coach::bench(),
+        Look::Radiator | Look::HotRadiator => coach::radiator(look == Look::HotRadiator),
+        Look::Sickbed => coach::bed(),
+        Look::Trolley => coach::trolley(),
+        Look::Press => coach::press(),
+        Look::Forge => coach::forge(),
+        Look::Cactus => coach::cactus(),
+        Look::NearSide(car) => coach::windows(car),
         Look::SideDoor => models::side_door(),
         Look::OpenCar {
             number,
             lit,
             has_side,
-        } => hull::open_car(number, lit, has_side),
+        } => {
+            let hull = hull::open_car(number, lit, has_side);
+            if has_side { coach::handles(hull) } else { hull }
+        }
+        Look::ClosedCar { number, lit } => coach::handles(hull::closed_car(number, lit)),
         // Is part of the near side.
         Look::CarLip | Look::LastCarLip => return Some(Shell::default()),
         Look::Gangway => models::whole_gangway(),
@@ -77,18 +115,27 @@ fn whole(look: Look) -> Option<Shell> {
         Look::Wall {
             ruin,
             arms,
-            kind: WallKind::Low,
+            kind,
             worn,
-        } => {
-            let is_straight = matches!(arms, 3 | 12);
-            let kind = match is_straight && worn == 1 {
-                true => WallKind::Window,
-                false => WallKind::Plain,
-            };
-            halts::wall(ruin, arms, kind, worn)
-        }
+        } => halts::whole_wall(ruin, arms, kind, worn),
         Look::Roofs(stop) => stops::roofs(stop)?,
-        Look::Gun(gun) => arsenal::whole_gun(gun),
+        Look::Freight(monuments::freight::Part::Track(collar)) => {
+            return Some(monuments::freight::girder(collar).suspended());
+        }
+        Look::Freight(monuments::freight::Part::Cargo(_)) => {
+            return Some(MODELS.get(&look)?.suspended());
+        }
+        Look::Freight(monuments::freight::Part::Office(stop)) => {
+            monuments::freight::from_the_road(stop)?
+        }
+        Look::TrafficLight => city::signal(),
+        Look::Bollard(land, across) => monuments::cover(land, across, true),
+        Look::Street(kind) => monuments::lantern(kind)?,
+        Look::Monument(stops::Stop::Halt) => monuments::red_kiln(),
+        Look::Custodian(frame, worn, direction) => custodian::up_close(frame, worn, direction),
+        Look::Gun(gun) => return Some(arsenal::whole_gun(gun)),
+        Look::Tree(seed) => return Some(grove::tree(seed)),
+        Look::Frozen(Frozen::Dune { large }) => ice::dune(large, true),
         Look::Vehicle => wilds::whole_vehicle(),
         _ => return None,
     };

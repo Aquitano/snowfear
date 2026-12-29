@@ -5,7 +5,7 @@
 
 use super::{
     bodies::own_sleeve,
-    palette::LINEN,
+    palette::{BRASS, LEATHER, LINEN},
     raster::{Material, Model, Ramp, Texture, plain, textured},
     trim::Trim,
 };
@@ -44,9 +44,9 @@ fn lighter(ramp: Ramp, by: f32) -> Ramp {
 /// `side` is -1 for the left hand and 1 for the right one.
 pub fn hand(skin: Skin, side: f32, grip: Grip) -> Model {
     let [_, glove] = own_sleeve(skin);
-    let cloth = plain(lighter(glove.ramp, 1.55)).grimy(0.25);
+    let cloth = textured(lighter(glove.ramp, 1.72), Texture::Creased).grimy(0.25);
     // Leather where they wear out first.
-    let worn = plain([0x3a2a22, 0x543c2e, 0x71523c, 0x8a684c, 0xa68463]).grimy(0.3);
+    let worn = plain([0x301e19, 0x4f3126, 0x6a4833, 0x916048, 0xa68463]).grimy(0.43);
     let at = |ahead: f32, aside: f32, up: f32| [ahead, aside * side, up];
     match grip {
         Grip::Open => open_hand(cloth, worn, at),
@@ -64,6 +64,7 @@ fn fist(
         .capsule(at(-3.6, 1.2, 3.0), at(-3.6, 1.2, -3.4), 3.3, cloth)
         .capsule(at(-1.8, 3.6, 3.6), at(-1.8, 3.6, -3.8), 2.0, worn);
     for (finger, up) in [3.9, 1.3, -1.3, -3.9].into_iter().enumerate() {
+        let short = [0.18, 0.0, 0.3, 0.85][finger];
         let line = if finger == 0 && is_on_trigger {
             [
                 at(-1.0, 4.4, up),
@@ -74,19 +75,42 @@ fn fist(
         } else {
             [
                 at(-1.0, 4.5, up),
-                at(3.2, 4.3, up),
-                at(4.7, 0.4, up),
-                at(2.8, -2.7, up),
+                at(3.2 - short, 4.3, up),
+                at(4.6 - short, 0.4, up),
+                at(2.24, -2.96 + short, up - 0.22),
             ]
         };
         for (joint, [from, to]) in line.array_windows::<2>().enumerate() {
             let material = if joint == 2 { worn } else { cloth };
-            model = model.capsule(*from, *to, 1.45 - joint as f32 * 0.05, material);
+            model = model.capsule(
+                *from,
+                *to,
+                1.48 - joint as f32 * 0.07 - short * 0.09,
+                material,
+            );
+        }
+        // Pads over the knuckles and the seam where the leather turns under each fingertip.
+        model = model.ellipsoid(line[1], [1.32, 1.67, 1.25], worn);
+        if finger != 0 || !is_on_trigger {
+            model = model.capsule(
+                at(1.63, -3.95 + short, up - 0.85),
+                at(2.84, -3.96 + short, up - 0.76),
+                0.09,
+                plain(LEATHER),
+            );
         }
     }
     model
-        .capsule(at(-3.6, -2.0, 3.6), at(0.2, -4.0, 5.0), 1.7, cloth)
-        .capsule(at(0.2, -4.0, 5.0), at(4.0, -3.4, 5.6), 1.5, worn)
+        .ellipsoid(at(-3.82, -1.87, 2.45), [3.4, 2.3, 2.94], cloth)
+        .capsule(at(-3.9, -2.42, 3.25), at(0.0, -4.13, 4.6), 1.84, cloth)
+        .capsule(at(0.0, -4.13, 4.6), at(3.42, -3.49, 5.12), 1.62, worn)
+        .capsule(
+            at(0.38, -5.49, 4.0),
+            at(3.66, -4.81, 4.47),
+            0.14,
+            plain(LEATHER),
+        )
+        .capsule(at(-3.51, -4.1, 3.9), at(-0.15, -5.64, 5.36), 0.19, worn)
         .capsule(at(-5.0, 0.8, -0.6), at(-10.6, 0.6, -1.7), 3.3, cloth)
 }
 
@@ -142,6 +166,25 @@ pub fn sleeve(skin: Skin, trim: Option<Trim>) -> Model {
             &[around(4.7, -4.6), around(4.9, 0.6), around(4.2, 1.8)],
             knitted,
         );
+    // A leather keeper with a pair of press studs, between the knit cuff and the service stripes.
+    sleeve = sleeve.turned(
+        [0.0; 3],
+        &[
+            around(6.6, -6.42),
+            around(6.96, -5.76),
+            around(7.0, -4.38),
+            around(6.66, -3.82),
+        ],
+        plain(LEATHER),
+    );
+    let pi = std::f32::consts::PI;
+    for angle in [0.0, 0.37, pi, pi + 0.37] {
+        sleeve = sleeve.ellipsoid(
+            [6.9 * angle.cos(), 6.9 * angle.sin(), -5.0],
+            [0.36, 0.62, 0.62],
+            plain(BRASS),
+        );
+    }
     if let Some(trim) = trim {
         // Follow the taper of the forearm. Each service stripe sits just proud of the band.
         let ring = |up: f32, raised: f32| around(6.4 - (up + 8.0) * 0.16 + raised, up);

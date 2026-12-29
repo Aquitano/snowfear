@@ -1,6 +1,7 @@
 //! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The view
 //! through one's own eyes goes the same way with a canvas and a camera of its own.
 
+mod range;
 mod warnings;
 
 use bevy::{
@@ -15,6 +16,7 @@ use bevy::{
     render::render_resource::{AsBindGroup, ShaderType, TextureFormat},
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dPlugin},
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
     window::PrimaryWindow,
 };
 
@@ -265,6 +267,8 @@ struct LightMaterial {
     ways: Handle<Image>,
     #[texture(6)]
     figures: Handle<Image>,
+    #[texture(7)]
+    mountains: Handle<Image>,
 }
 
 impl Material2d for LightMaterial {
@@ -348,8 +352,8 @@ fn canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
-/// The canvas of the view through one's own eyes. Its alpha says how far away each pixel is. The light pass finds
-/// out from that which way a side is turned, so it has to be exact.
+/// The canvas through one's own eyes. Alpha gives the distance, RGB carries both the
+/// paint and the direction and gloss of its surface. See `enamel` in eyes/solid.wesl.
 fn deep_canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba32Float, None)
 }
@@ -464,6 +468,7 @@ fn spawn_cameras(
             floors: map.floors.clone(),
             ways: map.ways.clone(),
             figures: figures.columns.clone(),
+            mountains: default(),
         })),
         LIGHT_TABLE,
     ));
@@ -613,6 +618,7 @@ fn fit_canvas(
         ResMut<Assets<GlowMaterial>>,
         ResMut<Assets<EnlargeMaterial>>,
     ),
+    mut painting: Local<Option<Task<Image>>>,
     (mut fitted, mut deep_fitted, mut frosted): (
         Local<(UVec2, f32, Eyes, bool)>,
         Local<UVec2>,
@@ -633,6 +639,17 @@ fn fit_canvas(
     if is_used && *deep_fitted != physical {
         *deep_fitted = physical;
         **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
+    }
+    if is_used
+        && let Some(mut material) = light_materials.get_mut(&table.2.0)
+        && material.mountains == Handle::default()
+    {
+        let task = painting
+            .get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async { range::picture() }));
+        if let Some(range) = check_ready(task) {
+            material.mountains = images.add(range);
+            *painting = None;
+        }
     }
     let wanted = (physical, window.scale_factor(), *eyes, has_table);
     if wanted == *fitted || physical.min_element() == 0 {

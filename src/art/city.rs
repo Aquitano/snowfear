@@ -385,6 +385,41 @@ pub fn traffic_light() -> Model {
     model.ellipsoid([0.0, 0.0, -1.0], [8.0, 8.0, 5.0], DRIFTED)
 }
 
+/// The unlit lenses are still there behind the two sets of visors. A
+/// service loop leaves the back of the box and goes into the post.
+pub(super) fn signal() -> Model {
+    let black = plain(COAL).grimy(0.7);
+    let cast = plain(IRON).rusty(0.3);
+    let mut m = traffic_light()
+        .cylinder([0., 0., 5.], 2, 2.45, 6., cast)
+        .cylinder([0., 0., 10.], 2, 2.7, 0.85, plain(BRASS))
+        .cylinder([0., 0., 32.], 2, 1.6, 1.6, plain(OCHRE))
+        .cylinder([0., 0., 37.], 2, 2.4, 3.48, cast)
+        .cuboid([-4., -3., 42.], [-3., 2., 59.], cast)
+        .capsule([-3.5, 0., 43.], [-5., 0., 33.], 0.45, black)
+        .capsule([-5., 0., 33.], [-2.4, 0., 25.], 0.46, black)
+        .capsule([-2.4, 0., 25.], [0., 0., 24.], 0.43, black);
+    for axis in 0..2 {
+        let at = |a, b, z| if axis == 0 { [a, b, z] } else { [b, a, z] };
+        for (ramp, z) in [(RED, 56.8), (OCHRE, 50.3), (GREEN, 43.8)] {
+            m = m
+                .cylinder(at(4., 0., z), axis, 3.1, 0.74, black)
+                .cylinder(at(4.6, 0., z), axis, 2.66, 0.88, cast)
+                .cylinder(at(5.4, 0., z), axis, 2.27, 0.38, plain(ramp).rusty(0.02))
+                .cuboid(at(4.1, -3., z + 2.66), at(8.6, 3., z + 3.1), cast);
+            for side in [-1., 1.] {
+                m = m.capsule(
+                    at(4.3, 2.77 * side, z),
+                    at(8., 2.7 * side, z + 2.7),
+                    0.45,
+                    cast,
+                );
+            }
+        }
+    }
+    m
+}
+
 /// Half of what a tram and a bus cover, in pixels.
 pub const TRAM_HALF: Vec2 = Vec2::new(17.0, 68.0);
 pub const BUS_HALF: Vec2 = Vec2::new(17.0, 38.0);

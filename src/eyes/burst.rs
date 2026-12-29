@@ -11,6 +11,7 @@ use super::{
 use crate::{
     effects::{Effects, Met},
     own::Own,
+    run::Run,
 };
 
 /// So many pieces at the same time. The next one takes the place of the oldest.
@@ -28,6 +29,8 @@ pub enum Shape {
     Shard,
     /// Has all its points towards the camera.
     Star,
+    /// The flash at the end of the gun.
+    Flare,
     /// The trace of the own bar, around the eyes.
     Slash,
 }
@@ -48,8 +51,6 @@ struct Piece {
     turn: f32,
     age: f32,
     lives: f32,
-    /// Stays at the muzzle.
-    is_held: bool,
 }
 
 /// Hangs in the air for a moment, as bright as it is painted.
@@ -66,7 +67,6 @@ const FLASH: Piece = Piece {
     turn: 0.0,
     age: 0.0,
     lives: 0.1,
-    is_held: false,
 };
 
 #[derive(Resource, Default)]
@@ -95,14 +95,13 @@ impl Bursts {
         self.pieces.push(Piece { slot, ..piece });
     }
 
-    fn star(&mut self, at: Vec3, size: f32, color: LinearRgba, lives: f32, is_held: bool) {
+    fn star(&mut self, at: Vec3, size: f32, color: LinearRgba, lives: f32) {
         self.throw(Piece {
             at,
             size: Vec3::splat(size),
             color,
             turn: f32::from(self.next) * 2.4,
             lives,
-            is_held,
             ..FLASH
         });
     }
@@ -123,7 +122,7 @@ impl Bursts {
         let lives = if met.is_over { 0.14 } else { 0.09 };
         // A load of shot is one flash, and the other pellets only let it bleed.
         if force > 0.0 {
-            self.star(at - way * 0.12, size * near, hot, lives, false);
+            self.star(at - way * 0.12, size * near, hot, lives);
         }
 
         let up = Vec3::Y;
@@ -170,14 +169,19 @@ impl Bursts {
     }
 
     /// The own gun has gone off with this much of a kick.
-    fn fire(&mut self, muzzle: Vec3, kick: f32) {
-        let size = 0.12 + 0.014 * kick;
-        let (fire, white) = (
-            LinearRgba::rgb(1.0, 0.42, 0.08),
-            LinearRgba::rgb(3.4, 2.6, 1.4),
-        );
-        self.star(muzzle, size, fire, 0.07, true);
-        self.star(muzzle, size * 0.6, white, 0.055, true);
+    fn fire(&mut self, at: Vec3, kick: f32, light: Vec3) {
+        let tint = light * light * 5.4;
+        self.throw(Piece {
+            shape: Shape::Flare,
+            at,
+            size: Vec3::splat(0.18 + 0.019 * kick),
+            color: LinearRgba::rgb(tint.x, tint.y, tint.z),
+            // Share the depth range of the barrel. The picture itself glows.
+            kind: Kind::Hands,
+            turn: f32::from(self.next) * 2.4,
+            lives: 0.07,
+            ..FLASH
+        });
     }
 
     /// The bar goes from the upper right to the left, around the hand.
@@ -211,17 +215,20 @@ impl Bursts {
                 return (it.slot, it.shape, place, Coat::new(color, it.kind));
             }
             let left = match it.shape {
-                Shape::Star => 1.0 - 0.6 * gone,
+                Shape::Star | Shape::Flare => 1.0 - 0.6 * gone,
                 _ => 1.0 - gone * gone * gone,
             };
             let turn = match it.shape {
-                Shape::Star => camera.rotation * Quat::from_rotation_z(it.turn),
+                Shape::Star | Shape::Flare => camera.rotation * Quat::from_rotation_z(it.turn),
                 _ => {
                     let way = it.speed.normalize_or(Vec3::X);
                     Quat::from_rotation_arc(Vec3::X, way) * Quat::from_rotation_x(it.turn)
                 }
             };
-            let at = self.muzzle.filter(|_| it.is_held).unwrap_or(it.at);
+            let at = self
+                .muzzle
+                .filter(|_| it.shape == Shape::Flare)
+                .unwrap_or(it.at);
             let place = Transform::from_translation(at)
                 .with_rotation(turn)
                 .with_scale(it.size * left);
@@ -252,6 +259,7 @@ pub fn burst(
     time: Res<Time>,
     effects: Res<Effects>,
     own: Res<Own>,
+    run: Res<Run>,
     gaze: Res<Gaze>,
     mut met: MessageReader<Met>,
     mut bursts: ResMut<Bursts>,
@@ -287,7 +295,12 @@ pub fn burst(
     }
     if own.player.recoil > recoil
         && let Some(muzzle) = bursts.muzzle
+        && let Some(held) = run.me.gun()
     {
-        bursts.fire(muzzle, (own.player.recoil - 0.11) / 0.011);
+        bursts.fire(
+            muzzle,
+            (own.player.recoil - 0.11) / 0.011,
+            held.gun.glows().2,
+        );
     }
 }

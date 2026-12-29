@@ -14,8 +14,8 @@ use crate::{
     art::{
         Look,
         arsenal::{
-            HELD, fresh_rounds, gun_frame, gun_slide, is_on_the_slide, on_the_gun, reach_of,
-            spread_drawing, whole_bar,
+            EXTENSION, HELD, empty_case, gun_frame, gun_slide, gun_works, is_on_the_slide,
+            on_the_gun, reach_of, rifle_clip, shotgun_shell, spread_drawing, whole_bar,
         },
         figures::Tool,
         grips::{Grip, hand, sleeve},
@@ -47,8 +47,11 @@ const CLOSER: f32 = 0.22;
 enum Piece {
     Frame(Gun),
     Slide(Gun),
+    Works(Gun),
     Fitted(Gun, Part),
-    Rounds(Gun),
+    Shell,
+    Clip(u8),
+    Case,
     Bar,
     Drawing,
     Hand(Skin, bool, Grip),
@@ -59,11 +62,14 @@ enum Piece {
 impl Piece {
     fn shell(self) -> Option<Shell> {
         let model = match self {
-            Piece::Frame(gun) => gun_frame(gun),
-            Piece::Slide(gun) => gun_slide(gun),
-            Piece::Fitted(gun, part) => on_the_gun(gun, part),
-            Piece::Rounds(gun) => fresh_rounds(gun),
-            Piece::Bar => whole_bar(),
+            Piece::Frame(gun) => return Some(gun_frame(gun)),
+            Piece::Slide(gun) => return Some(gun_slide(gun)),
+            Piece::Works(gun) => return Some(gun_works(gun)),
+            Piece::Fitted(gun, part) => return Some(on_the_gun(gun, part)),
+            Piece::Shell => return Some(shotgun_shell()),
+            Piece::Clip(rounds) => return Some(rifle_clip(rounds)),
+            Piece::Case => return Some(empty_case()),
+            Piece::Bar => return Some(whole_bar()),
             Piece::Drawing => spread_drawing(),
             Piece::Hand(skin, is_right, grip) => {
                 hand(skin, if is_right { 1.0 } else { -1.0 }, grip)
@@ -71,7 +77,7 @@ impl Piece {
             Piece::Sleeve(skin, trim) => sleeve(skin, trim),
             Piece::Thing(look) => return shell_of(look),
         };
-        Some(model.shell())
+        Some(model.in_hand())
     }
 }
 
@@ -139,6 +145,14 @@ impl Hold {
 /// A place on a model, which counts ahead, to the right and up.
 fn on_model([ahead, aside, up]: [f32; 3]) -> Vec3 {
     Vec3::new(ahead, up, aside) / TILE
+}
+
+fn muzzle_of(gun: Gun, fitted: Option<Held>) -> Vec3 {
+    let mut at = reach_of(gun).muzzle;
+    if fitted.is_some_and(|held| held.gun == gun && held.has(Part::Barrel)) {
+        at[0] += EXTENSION;
+    }
+    on_model(at)
 }
 
 /// How far something between two moments has come, 0 to 1, slow at both ends.
@@ -295,7 +309,7 @@ const LEAVES: Vec3 = Vec3::new(-3.0, -15.0, 0.0);
 const LEAVES_IN: f32 = 0.12;
 
 /// Where the bar is while nothing happens.
-const RESTS_AT: Hold = hold([15.5, -10.8, 9.6], [11.0, 54.0, -100.0]);
+const RESTS_AT: Hold = hold([16.5, -8.7, 12.35], [-9.0, 60.0, -111.0]);
 
 impl Swing {
     fn is_on(&self) -> bool {
@@ -410,56 +424,56 @@ struct Temper {
 fn temper(gun: Gun) -> Temper {
     let (rests, kicks, stiff, damped, heavy) = match gun {
         Gun::Nailer => (
-            hold([17.5, -9.4, 5.6], [8.0, 5.0, -2.0]),
+            hold([18.4, -9.9, 6.7], [9.5, 5.0, -3.0]),
             [2.2, 9.0, 2.6],
             330.0,
             25.0,
             0.8,
         ),
         Gun::Scattergun => (
-            hold([15.5, -9.4, 5.8], [8.0, 5.5, -2.0]),
+            hold([16.2, -10.0, 6.8], [9.5, 5.5, -4.0]),
             [4.6, 19.0, 5.0],
             120.0,
             15.0,
             1.1,
         ),
         Gun::Longarm => (
-            hold([15.0, -9.6, 5.4], [6.5, 5.0, -2.0]),
+            hold([16.5, -10.4, 6.4], [8.0, 5.0, -3.0]),
             [3.8, 10.0, 3.0],
             130.0,
             17.0,
             1.2,
         ),
         Gun::Organ => (
-            hold([18.0, -11.6, 6.0], [9.0, 6.0, -2.0]),
+            hold([18.6, -11.6, 7.3], [10.0, 6.0, -4.0]),
             [0.9, 1.5, 1.4],
             260.0,
             22.0,
             1.6,
         ),
         Gun::Slag => (
-            hold([17.0, -10.8, 6.0], [9.0, 6.0, -2.0]),
+            hold([18.8, -10.8, 7.1], [10.0, 6.0, -4.0]),
             [3.4, 9.0, 3.0],
             110.0,
             16.0,
             1.6,
         ),
         Gun::Saw => (
-            hold([16.5, -11.4, 6.0], [8.0, 6.0, -2.0]),
+            hold([16.6, -8.6, 6.6], [10.0, 4.0, -10.0]),
             [3.0, 6.0, 4.0],
             140.0,
             16.0,
             1.4,
         ),
         Gun::Lance => (
-            hold([15.5, -9.8, 5.6], [7.0, 5.0, -2.0]),
+            hold([16.8, -10.1, 6.5], [8.5, 5.0, -3.0]),
             [2.6, 7.0, 2.0],
             140.0,
             18.0,
             1.2,
         ),
         Gun::Arc => (
-            hold([17.0, -10.4, 5.8], [8.0, 6.0, -2.0]),
+            hold([18.3, -10.4, 6.8], [9.0, 6.0, -4.0]),
             [0.8, 3.0, 4.0],
             300.0,
             20.0,
@@ -549,7 +563,7 @@ struct Loading {
     left: Grasp,
     right: Option<Grasp>,
     /// What the left hand brings.
-    brings: bool,
+    brings: Option<Transform>,
 }
 
 /// What the camera and the rules say in this frame.
@@ -591,6 +605,7 @@ pub struct OwnHands {
     /// Seconds that the gun takes to be loaded this time.
     loads_for: f32,
     since_shot: f32,
+    fired: Option<Gun>,
     shots: u32,
     since_throw: f32,
     since_flare: f32,
@@ -614,7 +629,9 @@ mod keys {
     pub const BAR: u8 = 24;
     pub const THING: u8 = 25;
     pub const ROUNDS: u8 = 26;
-    pub const SACK: u8 = 27;
+    pub const SACK: u8 = 28;
+    pub const WORKS: u8 = 29;
+    pub const CASE: u8 = 30;
 }
 
 impl Sight<'_> {
@@ -745,7 +762,7 @@ impl OwnHands {
         let rack = &mut self.rack;
         for (key, piece, place) in scene.pieces {
             if let Piece::Frame(gun) = piece {
-                let end = on_model(reach_of(gun).muzzle);
+                let end = muzzle_of(gun, sight.run.me.held(gun));
                 self.muzzle = Some((eyes * place).transform_point(end));
             }
             if let Some(solid) = rack.take(piece, workshop) {
@@ -804,6 +821,7 @@ impl OwnHands {
         {
             self.shots = self.shots.wrapping_add(1);
             self.since_shot = 0.0;
+            self.fired = Some(gun);
             let [back, up, aside] = temper(gun).kicks;
             // Never twice to the same side.
             let side = if self.shots.is_multiple_of(2) {
@@ -1074,42 +1092,54 @@ impl OwnHands {
             Vec3::new(2.0, -13.0, 4.0) * self.lowered,
         );
         let mut held = lowered.towards(ASIDE, self.aside);
-        let loading = sight.run.me.loading;
+        // The old gun is still visible while it goes down. Keep its own
+        // fittings and rounds until the new one actually comes up.
+        let loading = if sight.run.me.item() == Some(Item::Gun(gun)) {
+            sight.run.me.loading
+        } else {
+            0.0
+        };
         let reach = reach_of(gun);
+        let weapon = sight.run.me.held(gun).unwrap_or_else(|| Held::full(gun));
+        let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
+        let cycle = if self.fired == Some(gun) {
+            self.since_shot * weapon.marks().speed / quick
+        } else {
+            f32::INFINITY
+        };
         let mut slide = Transform::IDENTITY;
         let mut left = Transform::from_translation(on_model(reach.fore)) * below(gun);
         let mut hand = None;
-        let mut brings = false;
+        let mut brings = None;
         let (mut left_on, mut left_grip) = (On::Gun, Grip::Fist);
+        let share = 1.0 - loading / self.loads_for.max(0.01);
         if loading > 0.0 {
-            let share = 1.0 - loading / self.loads_for.max(0.01);
             let done = loads(gun, share);
             held = held.moved(done.tilts.at, done.tilts.turn);
             slide = done.slide;
             left = done.left.place;
             (left_on, left_grip) = (done.left.on, done.left.grip);
             (hand, brings) = (done.right, done.brings);
-        } else if gun == Gun::Longarm {
+        } else if gun == Gun::Longarm && (0.2..0.92).contains(&cycle) {
             // The bolt goes back for the next round while the rules let it wait.
-            let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
-            let waits = sight.gun().map_or(1.0, |held| quick / held.marks().speed);
-            let share = self.since_shot / waits;
-            if (0.2..0.92).contains(&share) {
-                let (place, turned) = bolt(between(share, [0.24, 0.42, 0.58, 0.8]));
-                slide = place;
-                held = held.moved(
-                    Vec3::new(-0.8, -0.4, 0.0) * turned,
-                    Vec3::new(3.0, 5.0, 11.0) * turned,
-                );
-                hand = Some(at_the_bolt(slide));
-            }
+            let (place, turned) = bolt(between(cycle, [0.24, 0.42, 0.58, 0.8]));
+            slide = place;
+            held = held.moved(
+                Vec3::new(-0.8, -0.4, 0.0) * turned,
+                Vec3::new(3.0, 5.0, 11.0) * turned,
+            );
+            hand = Some(at_the_bolt(slide));
         }
         let frame = sinks(held).fine();
         let moving = frame * slide;
         scene.pieces.push((keys::FRAME, Piece::Frame(gun), frame));
         scene.pieces.push((keys::SLIDE, Piece::Slide(gun), moving));
-        let parts = sight.gun().filter(|held| held.gun == gun);
-        for (key, part) in (keys::FITTED..).zip(parts.into_iter().flat_map(|held| held.parts)) {
+        if let Some(place) = mechanism(weapon, cycle) {
+            scene
+                .pieces
+                .push((keys::WORKS, Piece::Works(gun), frame * place));
+        }
+        for (key, part) in (keys::FITTED..).zip(weapon.parts) {
             if let Some(part) = part {
                 let on = if is_on_the_slide(gun, part) {
                     moving
@@ -1134,11 +1164,34 @@ impl OwnHands {
             grip: left_grip,
             on: left_on,
         };
-        if brings {
-            let rounds = frame * left * Transform::from_translation(on_model([1.0, 0.0, 4.0]));
+        if loading > 0.0 && gun == Gun::Scattergun {
+            let shells = chambers(weapon, sight.run.me.rounds, share, slide, brings);
+            for (key, shell) in (keys::ROUNDS..).zip(shells) {
+                if let Some(place) = shell {
+                    scene.pieces.push((key, Piece::Shell, frame * place));
+                }
+            }
+        } else if let Some(rounds) = brings {
+            let count = weapon
+                .holds()
+                .saturating_sub(weapon.loaded)
+                .min(sight.run.me.rounds)
+                .min(4);
             scene
                 .pieces
-                .push((keys::ROUNDS, Piece::Rounds(gun), rounds));
+                .push((keys::ROUNDS, Piece::Clip(count as u8), frame * rounds));
+        }
+        // The last case still comes out when holding fire starts a reload.
+        // It can be in flight while the fresh clip is coming into view.
+        if gun == Gun::Longarm && (0.36..0.92).contains(&cycle) {
+            let t = (cycle - 0.36) / 0.56;
+            let case = Transform::from_translation(on_model([
+                7. - 7. * t,
+                -3. - 57. * t,
+                5. + t * (34. - 59. * t),
+            ]))
+            .with_rotation(Quat::from_rotation_y(6.6 * t) * Quat::from_rotation_z(-4.3 * t));
+            scene.pieces.push((keys::CASE, Piece::Case, frame * case));
         }
         scene.grasps[1] = hand.map_or_else(
             || Grasp {
@@ -1341,6 +1394,82 @@ fn from_the_elbow(wrist: Vec3, side: f32) -> Transform {
         .with_scale(Vec3::splat(HELD))
 }
 
+/// Driven by the same clock as the bolt. The empty throwers stay discharged
+/// until the magazine actually has ammunition again.
+fn mechanism(weapon: Held, cycle: f32) -> Option<Transform> {
+    let turns = |pivot: Vec3, turn: Quat| {
+        Transform::from_translation(pivot - turn * pivot).with_rotation(turn)
+    };
+    let along = |distance| Transform::from_translation(Vec3::X * (distance / TILE));
+    let empty = weapon.loaded == 0;
+    Some(match weapon.gun {
+        Gun::Nailer => along(-3.1 * between(cycle, [0., 0.12, 0.22, 0.87])),
+        Gun::Organ => {
+            // The six barrels advance one place with every shot.
+            let angle = std::f32::consts::FRAC_PI_3 * (part(cycle, 0., 1.) - 1.);
+            turns(
+                on_model(reach_of(weapon.gun).muzzle),
+                Quat::from_rotation_x(angle),
+            )
+        }
+        Gun::Slag => {
+            let falling = 1. - part(cycle, 0., 0.24);
+            let full = (weapon.loaded as f32 + falling) / weapon.holds() as f32;
+            let angle = full.min(1.) * 4.38 - 2.19;
+            turns(on_model([0., 0., 9.]), Quat::from_rotation_x(angle))
+        }
+        Gun::Saw if empty || cycle < 0.11 => return None,
+        Gun::Saw => {
+            let seats = part(cycle, 0.11, 0.43);
+            let angle = -4.8 * (1. - part(cycle, 0.11, 0.93));
+            let blade = turns(on_model([27., 0., 6.]), Quat::from_rotation_y(angle));
+            Transform::from_translation(Vec3::NEG_Y * (2.1 / TILE) * (1. - seats)) * blade
+        }
+        Gun::Arc | Gun::Lance => {
+            let charged = if empty { 0. } else { part(cycle, 0.22, 0.85) };
+            let travel = if weapon.gun == Gun::Lance { 9.6 } else { 1.12 };
+            along((charged - 1.) * travel)
+        }
+        Gun::Scattergun | Gun::Longarm => return None,
+    })
+}
+
+/// Only the fired shells come out. The extractor pulls them straight back
+/// until they clear the barrels, then they tumble apart. An unfired round
+/// stays in its chamber even when there is only one round in the pack.
+fn chambers(
+    weapon: Held,
+    reserve: u32,
+    share: f32,
+    slide: Transform,
+    fresh: Option<Transform>,
+) -> [Option<Transform>; 2] {
+    let fired = weapon.holds().saturating_sub(weapon.loaded);
+    [0, 1].map(|i| {
+        let side = if i == 0 { -2.5 } else { 2.5 };
+        let from = slide * Transform::from_translation(on_model([12.58, side, 6.]));
+        if i >= fired {
+            return Some(from);
+        }
+        if share < 0.32 {
+            let t = (share - 0.108 - 0.009 * i as f32).max(0.) * 5.;
+            let free = (t - 0.27).max(0.);
+            let leaves = Transform::from_translation(on_model([
+                -31. * t,
+                14. * side * free,
+                free * (17. - 16. * free),
+            ]))
+            .with_rotation(
+                Quat::from_rotation_y(side * free * 2.3) * Quat::from_rotation_z(-5.1 * free),
+            );
+            return Some(from * leaves);
+        }
+        fresh
+            .filter(|_| i < reserve)
+            .map(|at| at * Transform::from_translation(on_model([0., side, 0.])))
+    })
+}
+
 /// The bolt of the rifle, this far drawn back. Says how far it is turned up as well.
 fn bolt(back: f32) -> (Transform, f32) {
     let up = part(back, 0.0, 0.3);
@@ -1416,26 +1545,31 @@ fn loads(gun: Gun, share: f32) -> Loading {
                 slide: Transform::from_translation(slides),
                 left: if has_it { grasped } else { at_the_gun },
                 right: None,
-                brings: false,
+                brings: None,
             }
         }
-        // It breaks open, two shells go in, and it snaps shut.
+        // It breaks open, the empty chambers are filled, and it snaps shut.
         Gun::Scattergun => {
             let open = part(share, 0.03, 0.14) - part(share, 0.86, 0.99).powi(3);
             let hinge = on_model(reach.joint);
             let slide = Transform::from_translation(hinge)
                 .with_rotation(Quat::from_rotation_z(-0.72 * open))
                 * Transform::from_translation(-hinge);
-            let brings = (0.3..0.56).contains(&share);
+            // Line up with the mouths of the *open* barrels first, then
+            // push straight along their axis. Their rims stay until it shuts.
+            let reaches = part(share, 0.32, 0.46);
             let pushes = part(share, 0.46, 0.55);
-            let shells = Transform::from_translation(on_model([
-                -1.0 + 5.0 * pushes,
-                -9.0 + 7.0 * pushes,
-                6.0 + pushes,
-            ]))
-            .with_rotation(Quat::from_rotation_y(-0.5) * Quat::from_rotation_z(-0.5));
+            let aligned =
+                slide * Transform::from_translation(on_model([4.1 + 8.48 * pushes, 0., 6.]));
+            let rounds = Transform::from_translation(
+                on_model([0., -11., 10.]).lerp(aligned.translation, reaches),
+            )
+            .with_rotation(Quat::from_rotation_y(-0.54).slerp(aligned.rotation, reaches));
+            let palm = rounds
+                * Transform::from_translation(on_model([-2.8, -5.1, -3.2]))
+                    .with_rotation(Quat::from_rotation_y(-0.51));
             Loading {
-                tilts: tilts([1.0, 2.6, -1.8], [6.0, 20.0, -14.0]),
+                tilts: tilts([1.0, 2.4, -1.6], [7.0, 13.0, -26.0]),
                 slide,
                 left: match share {
                     ..0.17 | 0.7.. => Grasp {
@@ -1443,23 +1577,25 @@ fn loads(gun: Gun, share: f32) -> Loading {
                         ..at_the_gun
                     },
                     0.3..0.6 => Grasp {
-                        place: shells,
+                        place: palm,
                         grip: Grip::Open,
                         on: On::Rounds,
                     },
                     _ => nowhere,
                 },
                 right: None,
-                brings,
+                brings: (0.33..0.93).contains(&share).then_some(rounds),
             }
         }
-        // The right hand draws the bolt back, the left one presses the rounds in from above.
+        // The right hand draws the bolt back, the left one presses the rounds into the side gate.
         Gun::Longarm => {
             let (slide, _) = bolt(between(share, [0.05, 0.2, 0.76, 0.94]));
-            let brings = (0.32..0.57).contains(&share);
-            let pushes = part(share, 0.46, 0.56);
-            let rounds = Transform::from_translation(on_model([5.0, -13.0 + 7.0 * pushes, 1.0]))
-                .with_rotation(Quat::from_rotation_y(-0.5));
+            let pushes = part(share, 0.4, 0.56);
+            let rounds = Transform::from_translation(on_model([5.8, -12.4 + 10.1 * pushes, 4.6]))
+                .with_rotation(Quat::from_rotation_y(-0.32 * (1. - pushes)));
+            let palm = rounds
+                * Transform::from_translation(on_model([-1.3, -4.43, -0.6]))
+                    .with_rotation(Quat::from_rotation_x(1.33));
             let has_bolt = (0.04..0.24).contains(&share) || (0.68..0.96).contains(&share);
             Loading {
                 tilts: tilts([-0.5, 0.4, -1.0], [5.0, 7.0, 13.0]),
@@ -1467,14 +1603,14 @@ fn loads(gun: Gun, share: f32) -> Loading {
                 left: match share {
                     ..0.12 | 0.72.. => at_the_gun,
                     0.3..0.62 => Grasp {
-                        place: rounds,
+                        place: palm,
                         grip: Grip::Open,
                         on: On::Rounds,
                     },
                     _ => nowhere,
                 },
                 right: has_bolt.then(|| at_the_bolt(slide)),
-                brings,
+                brings: (0.34..0.57).contains(&share).then_some(rounds),
             }
         }
     }
@@ -1523,6 +1659,44 @@ mod tests {
         }
         let stops_at = ARCS[0].meets.at.z;
         assert!(farthest > stops_at - 1.0, "{farthest} and not {stops_at}");
+    }
+
+    #[test]
+    fn the_flash_is_at_the_front_of_the_barrel_even_after_an_upgrade() {
+        use crate::art::arsenal::whole_gun;
+        for gun in Gun::ALL {
+            let mut held = Held::full(gun);
+            for extended in [false, true] {
+                let shape = if extended {
+                    held.parts[Part::Barrel.place()] = Some(Part::Barrel);
+                    on_the_gun(gun, Part::Barrel)
+                } else {
+                    whole_gun(gun)
+                };
+                let end = shape.places.iter().map(|p| p[0]).fold(0., f32::max);
+                let flash = muzzle_of(gun, Some(held)).x;
+                assert!(
+                    (flash - end).abs() * TILE < 0.3,
+                    "{gun:?} extended={extended}: {flash} vs {end}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_partial_reload_keeps_the_live_shell_and_shows_only_what_the_pack_holds() {
+        let open = |loaded, share| {
+            let mut gun = Held::full(Gun::Scattergun);
+            gun.loaded = loaded;
+            let pose = loads(gun.gun, share);
+            chambers(gun, 1, share, pose.slide, pose.brings)
+        };
+        let at_rest = open(1, 0.32);
+        assert_eq!(at_rest.iter().flatten().count(), 1);
+        let filled = open(1, 0.62);
+        assert_eq!(filled.iter().flatten().count(), 2);
+        assert_eq!(at_rest[1], filled[1]);
+        assert_eq!(open(0, 0.62).iter().flatten().count(), 1);
     }
 
     #[test]
