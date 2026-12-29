@@ -98,6 +98,19 @@ fn the_shuttle_takes_its_rider_both_ways_even_with_the_keys_held() {
 }
 
 #[test]
+fn power_speeds_the_return_without_spending_the_surge_cell() {
+    let mut game = visit(KeyCode::Digit8, Stop::Parking);
+    game.tap(KeyCode::KeyE);
+    let start = approach(&mut game, Device::Tram { outbound: false });
+    let end = game.fixture(Action::Device(Device::Tram { outbound: true }));
+    game.work(start, 0.1);
+    game.wait(1.);
+    assert!(game.player().tram.is_none());
+    assert_eq!(game.place(), end + Vec2::Y);
+    assert!(game.run().expedition.field.ready(0));
+}
+
+#[test]
 fn the_airship_drops_its_cargo_and_the_drill_opens_the_ice() {
     let mut game = visit(KeyCode::Digit7, Stop::Camp);
     game.tap(KeyCode::KeyE);

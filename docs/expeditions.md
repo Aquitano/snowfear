@@ -33,7 +33,7 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Works | Red kiln, thawing plant, rolling mill, signal works, smelting pit | Watch the grates heat up and cross after the blast. Shut off the pressure and use the escaping steam against pursuers. |
 | Woods | Sapworks, grafting beds, frozen mill, beached ferry | Green resin holds your feet. Restart the flow and stand in it to get warm. |
 | Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
-| City | High station, Lux cinema, terminal market | Ride the handcar in either direction. Restore the power, then carry a dash through the red strips and dash again. |
+| City | High station, Lux cinema, terminal market | The handcar runs both ways in a blackout. Restore power to engage the cable and ride faster. |
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
 | Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers and unlock the gold case. After opening it, hold **G** and follow the pink trail back to the train. |
 
