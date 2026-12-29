@@ -1391,6 +1391,22 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
 }
 
 #[test]
+fn moving_the_mouse_cannot_change_a_numbered_route() {
+    let mut game = Game::at_the_halt();
+    let second = game.run().forks[1].stop;
+    game.0
+        .world_mut()
+        .resource_mut::<Menu>()
+        .open(MenuKind::Routes);
+    game.0.insert_resource(Mouse {
+        row: Some(0),
+        ..default()
+    });
+    game.tap(KeyCode::Digit2);
+    assert!(matches!(game.run().journey, Journey::Leg { to, .. } if to == second));
+}
+
+#[test]
 fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     let mut game = Game::later_on();
     let mut run = game.run();
