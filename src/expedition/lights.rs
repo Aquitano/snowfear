@@ -244,11 +244,11 @@ fn sockets(stop: Stop, index: usize) -> Option<([f32; 3], Vec3)> {
         ],
         Stop::Boulevard => [
             ([17., 41., 136.], HONEY),
-            ([34., 47., 42.], RED),
-            ([-29., 51., 21.], HONEY),
+            ([34., 49., 58.], RED),
+            ([-34., 45., 31.], HONEY),
         ],
         Stop::TowerBlock => [
-            ([23., 41., 25.], HONEY),
+            ([23., 41., 38.], HONEY),
             ([-30., -31., 208.], RED),
             ([47., 10., 88.], JADE),
         ],
