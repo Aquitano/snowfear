@@ -13,6 +13,8 @@ use super::{
 
 /// Pictures of one turn of the driving wheels.
 pub const TURNS: u8 = 8;
+/// On the title a 45° step would make six identical spokes appear to turn 15° backwards.
+pub const TITLE_TURNS: u8 = 24;
 /// Steps in which the bars before a window give way.
 pub const BENDS: u8 = 3;
 /// How far around the wheel somebody has to go to be where they were, in tiles.
@@ -27,9 +29,9 @@ const NEAR: f32 = 69.0;
 
 /// The two driving wheels on the near side of the engine. The first ones are cold iron with a bare hub.
 /// The next ones pull together on a rod, and the last ones are larger and have a piston.
-pub fn wheels(level: u8, turn: u8) -> Model {
+pub fn wheels(level: u8, turn: u8, frames: u8) -> Model {
     let radius = [9.0, 10.0, 12.0][usize::from(level.min(2))];
-    let angle = f32::from(turn) / f32::from(TURNS) * TAU;
+    let angle = f32::from(turn) / f32::from(frames) * TAU;
     // The upper side runs ahead, which is -y.
     let around = |angle: f32, away: f32| Vec2::new(-angle.sin(), angle.cos()) * away;
     let spokes = match level {

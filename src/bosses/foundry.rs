@@ -21,7 +21,7 @@ use crate::{
     run::{Run, Toll},
     sound::{By, Cue},
     stops::AtStop,
-    strangers::{Breed, LOSES_SIGHT, Stranger},
+    strangers::{Breed, Stranger},
 };
 
 // The steps of its moves.
@@ -123,15 +123,6 @@ pub(super) fn targets<'a>(
     run.turn_to(turn);
     found.sort_by_key(|(who, _)| *who);
     found
-}
-
-/// Somebody else each time, of those it can still see.
-pub(super) fn target(targets: &[(usize, Vec2)], from: Vec2, count: u32) -> Option<Vec2> {
-    let near = targets
-        .iter()
-        .filter(|(_, at)| at.distance(from) < LOSES_SIGHT);
-    let near: Vec<Vec2> = near.map(|(_, at)| *at).collect();
-    near.get(count as usize % near.len().max(1)).copied()
 }
 
 /// How far a straight line gets before a wall.
@@ -276,8 +267,7 @@ fn go_on(
             arena.commands.entity(entity).insert(Mind::default());
             continue;
         };
-        let is_fighting = bout.count > 0 || boss.health_share() < 1.0;
-        let prey = arena.prey(pos.tile, bout.count, is_fighting);
+        let prey = arena.prey(pos.tile, &mut bout, &boss);
         let is_open = bout.step == OPEN;
         boss.set_boss_resistance(if is_open { WHILE_OPEN } else { 1.0 });
         bout.clock -= dt;

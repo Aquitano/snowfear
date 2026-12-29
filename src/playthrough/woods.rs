@@ -2,7 +2,7 @@
 //! the marked ground and shoots when nothing is coming down on them.
 
 use super::*;
-use crate::bosses::Omen;
+use crate::bosses::{Bout, Omen};
 
 /// Slower than anybody walks, and what a nailer does to it when two of three nails hit.
 const WALKS: f32 = 3.4;
@@ -108,6 +108,95 @@ fn is_fair(fight: &Fight) {
     println!("{:.0} s, hit {} times", fight.seconds, fight.hits);
     assert_eq!(fight.hits, 0, "whoever leaves the marked ground is safe");
     assert!((40.0..150.0).contains(&fight.seconds), "{}", fight.seconds);
+}
+
+fn with_a_longarm(stop: Stop) -> Game {
+    let mut game = Game::later_on();
+    game.run().rng.seed(42);
+    game.arrive_late(stop);
+    game.keep_only_the_boss();
+    {
+        let mut run = game.run();
+        run.take_gun(Gun::Longarm);
+        run.me.assign(Item::Gun(Gun::Longarm), 0);
+        run.me.hand = 0;
+        run.me.held_mut(Gun::Longarm).unwrap().parts[1] = Some(crate::arms::Part::Barrel);
+    }
+    game
+}
+
+#[test]
+fn a_longarm_shot_from_the_platform_draws_a_counterattack() {
+    for (stop, y, sight) in [
+        (Stop::Sawmill, -4.5, 18.0),
+        (Stop::Breakwater, 20.5, 18.0),
+        (Stop::Observatory, 1.5, 14.0),
+    ] {
+        let mut game = with_a_longarm(stop);
+        let platform = Vec2::new(4.53, y);
+        game.put(platform, 0.0, false);
+        game.wait(0.5);
+        let (boss, _) = game.boss().unwrap();
+        assert!(boss.distance(platform) > sight);
+        assert!(game.announced().is_empty());
+        game.shoot(boss);
+        game.wait_until(3.0, |game| !game.announced().is_empty());
+    }
+}
+
+#[test]
+fn a_spit_or_dive_still_aims_at_the_distant_shooter_when_it_lands() {
+    // A clear lane of 22 tiles, and a draw for a spit or a dive.
+    for (stop, from, to, seed) in [
+        (
+            Stop::Foundry,
+            Vec2::new(5.5, 28.5),
+            Vec2::new(19.5, 11.5),
+            1,
+        ),
+        (Stop::Flooded, Vec2::new(4.5, 28.5), Vec2::new(15.5, 9.5), 0),
+    ] {
+        let mut game = with_a_longarm(stop);
+        let world = game.0.world_mut();
+        let mut bosses = world.query_filtered::<&mut Pos, With<Bout>>();
+        bosses.single_mut(world).unwrap().tile = to;
+        game.put(from, 0.0, false);
+        game.wait(0.5);
+        game.run().rng.seed(seed);
+        game.shoot(to);
+        game.wait_until(2.0, |game| {
+            let here = game.place();
+            game.announced()
+                .iter()
+                .any(|(at, mark)| mark.reach.holds(*at, here))
+        });
+        if stop == Stop::Foundry {
+            // After the volley it loses sight of somebody who stopped shooting.
+            game.wait(4.0);
+            let world = game.0.world_mut();
+            let bout = world.query::<&Bout>().single(world).unwrap();
+            assert_eq!(bout.count, 1);
+        }
+    }
+}
+
+#[test]
+fn a_longarm_shot_through_the_door_from_aboard_spares_the_icebound() {
+    let mut game = with_a_longarm(Stop::Breakwater);
+    let door = Vec2::new(3.5, 7.5);
+    game.put(door, FLOOR, true);
+    game.wait(0.5);
+    let (boss, _) = game.boss().unwrap();
+    assert!(game.0.world().resource::<Ground>().is_clear(door, boss));
+    let loaded = game.run().me.gun().unwrap().loaded;
+    game.shoot(boss);
+    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+    game.wait(1.0);
+    assert!(game.player().aboard);
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<&Stranger>();
+    let boss = strangers.iter(world).find(|it| it.is_boss()).unwrap();
+    assert_eq!(boss.health_share(), 1.0);
 }
 
 #[test]
