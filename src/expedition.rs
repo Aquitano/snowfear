@@ -328,6 +328,7 @@ pub fn use_device(
         }
         Device::Control => {
             run.expedition.active = true;
+            cues.write(by(Cue::Clicks));
             signal(&mut commands, &art, at, land);
             let who = run.turn();
             for (mut other, place) in &mut enemies {
@@ -349,16 +350,15 @@ pub fn use_device(
                 }
             }
             let (sound, headline, hint) = match land {
-                Land::Works => (
-                    Cue::BoilerVents,
-                    operation(stop).1,
-                    "The grates are cool. Find the gold case.",
-                ),
-                Land::Woods => (
-                    Cue::ValveOpens,
-                    operation(stop).1,
-                    "Stand in the green moss to get warm.",
-                ),
+                Land::Works => (Cue::BoilerVents, operation(stop).1, "The grates are cool."),
+                Land::Woods => {
+                    cues.write(by(Cue::HitsIron));
+                    (
+                        Cue::ValveOpens,
+                        operation(stop).1,
+                        "Stand on steaming grates for heat.",
+                    )
+                }
                 Land::Waste => {
                     let free = |cell| ground.is_open(cell, false);
                     let landing = within_reach(pos.tile.floor().as_ivec2(), free)
@@ -374,11 +374,7 @@ pub fn use_device(
                         art.sprite(Look::Airdrop),
                         Glow::new(districts::colour(land), 87., 1.),
                     ));
-                    (
-                        Cue::FlareLit,
-                        operation(stop).1,
-                        "Watch for the parachute. The wind has dropped.",
-                    )
+                    (Cue::FlareLit, operation(stop).1, "Look for the parachute.")
                 }
                 Land::City => (
                     Cue::FrameRattles,
@@ -395,13 +391,13 @@ pub fn use_device(
                     (
                         Cue::IceBreaks,
                         operation(stop).1,
-                        "The way to the gold case is open.",
+                        "Follow the break in the ice.",
                     )
                 }
                 Land::Institute => (
                     Cue::LampsCatch,
                     operation(stop).1,
-                    "The field slows hunters. Find the gold case.",
+                    "The field slows hunters.",
                 ),
             };
             let hint = match stop {
@@ -409,11 +405,11 @@ pub fn use_device(
                     let center = districts::square(stop).unwrap();
                     let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
                     searchlight::start_film(&mut commands, &art, center, beam);
-                    "Film draws hunters. The handcar runs faster."
+                    "Film draws hunters off the road."
                 }
-                Stop::Post => "Walk in the moving light to get warm.",
-                Stop::Signals => "The green light stuns anything chasing you.",
-                Stop::Array => "Light slows hunters. Find the gold case.",
+                Stop::Post => "Walk in the light for heat.",
+                Stop::Signals => "Green light stuns hunters.",
+                Stop::Array => "Light slows hunters.",
                 _ => hint,
             };
             cues.write(by(sound));
@@ -433,7 +429,7 @@ fn operation(stop: Stop) -> (&'static str, &'static str) {
         Signals => ("Cut the steam feed", "Line isolated"),
         Pit => ("Flood the pit", "Shaft cooled"),
         Village => ("Prime the sap pump", "Sap flowing"),
-        Glasshouse => ("Mist the grafting beds", "Sprinklers on"),
+        Glasshouse => ("Heat the grafting beds", "Hot water flowing"),
         Timber => ("Release the mill wheel", "Wheel turning"),
         Lake => ("Start the ferry boiler", "Pipes warm"),
         Camp => ("Signal the airship", "Airlift inbound"),
@@ -458,12 +454,12 @@ pub fn discovery(stop: Stop) -> &'static str {
         Stop::Yard => "A pressure valve still feeds the mill.",
         Stop::Pit => "Douse the shaft to cool the iron grates.",
         Stop::Signals => "Trace the switches back to the pressure valve.",
-        Stop::Timber => "Free the wheel to warm the resin.",
-        Stop::Glasshouse => "The old sprinklers still carry warm sap.",
-        Stop::Lake => "Light the boiler to heat the resin on the dock.",
+        Stop::Timber => "The wheel pumps heat from the sawdust boiler.",
+        Stop::Glasshouse => "Hot pipes run from the seed beds under the path.",
+        Stop::Lake => "The ferry boiler still feeds the dock heaters.",
         Stop::Express => "The mail plane brings supplies through the gale.",
         Stop::Post => "Light the mast to guide the next airlift.",
-        Stop::Boulevard => "The cinema and the tram share a power line.",
+        Stop::Boulevard => "The cinema and handcar share a power line.",
         Stop::TowerBlock => "Market power drives the handcar cable.",
         Stop::Caravan => "The charges will break the walls of ice.",
         Stop::DrillCamp => "Use the blue auger to cut through the ice.",
@@ -471,9 +467,9 @@ pub fn discovery(stop: Stop) -> &'static str {
         Stop::Ward => "The engine can turn the field against them.",
         _ => match stop.land() {
             Land::Works => "Cross the grates between blasts. Find the valve.",
-            Land::Woods => "The resin holds your feet. Warm it at the pump.",
+            Land::Woods => "The sap boiler feeds the heating grates.",
             Land::Waste => "Dash through the crosswind to reach the signal.",
-            Land::City => "The handcar runs faster with power.",
+            Land::City => "The handcar cable runs back to the train.",
             Land::Ice => "Cross cracks fast. Drill through the blue seams.",
             Land::Institute => "The violet rings slow you until you switch them.",
         },

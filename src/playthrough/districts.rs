@@ -100,6 +100,23 @@ fn power_speeds_the_return_without_spending_the_surge_cell() {
 }
 
 #[test]
+fn the_heating_grates_warm_the_player_at_each_woods_pump() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    for stop in [Stop::Village, Stop::Glasshouse, Stop::Timber, Stop::Lake] {
+        if stop != Stop::Village {
+            game.tap(KeyCode::Digit6);
+            game.get_to(stop, 6.);
+            game.clear_the_deck();
+        }
+        game.run().me.warmth = 30.;
+        game.tap(KeyCode::KeyE);
+        game.wait(0.6);
+        assert!(game.run().me.warmth > 31., "{stop:?}");
+        assert!(game.run().expedition.active);
+    }
+}
+
+#[test]
 fn the_airship_drops_its_cargo_and_the_drill_opens_the_ice() {
     let mut game = visit(KeyCode::Digit7, Stop::Camp);
     game.tap(KeyCode::KeyE);

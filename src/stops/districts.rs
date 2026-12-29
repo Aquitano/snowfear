@@ -220,7 +220,10 @@ pub(super) fn surface(
         let edge = u.min(16. - u).min(v.min(16. - v));
         let (base, mark) = match land {
             Land::Works => (IRON, v % 4. < 1.6 && u > 2. && u < 14.),
-            Land::Woods => (NEEDLES, (u - 8.).abs() + (v - 8.).abs() < 4. || grit > 0.91),
+            Land::Woods => (
+                IRON,
+                (3.0..13.).contains(&u) && (2.0..14.).contains(&v) && v % 4. < 2.,
+            ),
             Land::Waste => (STONE, ((u - 8.).abs() + v - 11.).abs() < 1.6),
             Land::City => (GLASS, u % 5. < 2. && (3.0..13.0).contains(&v)),
             Land::Ice => (ICE, ((u - 8.) * 0.44 + v - 8.).abs() < 1. || grit > 0.95),
@@ -326,6 +329,15 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
     stamp(plan.square, join + 1, 0, SIDE);
     stamp(plan.near.street(), 3, 30, 18);
     stamp(plan.far.street(), join + 3, 30, 21);
+    // Every pump sits on its own heater. The first person to turn it on
+    // gets warm at the handle, before looking for grates farther afield.
+    if stop.land() == Land::Woods {
+        for (y, line) in plan.square.lines().enumerate() {
+            if let Some(x) = line.find('!') {
+                stamp(":::\n:!:\n:::", join + x, y - 1, 3);
+            }
+        }
+    }
     // A short row of customs bays in the extra space below the wider maps.
     if join >= 25 {
         for x in (22..join - 1).step_by(3) {
