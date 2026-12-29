@@ -362,12 +362,18 @@ fn spawn_list(
                 spawn_title(room, font, choices, legacy);
                 return;
             }
+            // Seven rows, the progress header and both skill notes must fit at 640 × 360.
+            let (padding, gap) = if kind == MenuKind::Legacy {
+                (10, 4.0)
+            } else {
+                (14, 8.0)
+            };
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
                     min_width: px(176),
-                    padding: UiRect::all(px(14)),
-                    ..column(8.0)
+                    padding: UiRect::all(px(padding)),
+                    ..column(gap)
                 },
             ));
             // A click beside a page in the middle leaves it.
