@@ -14,8 +14,6 @@ Each of the eleven kinds of shelter has its own sign of life. Listen for the fla
 
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. The shelf above each case holds a clue to the town’s story. Look at the stamp for its meaning. Your book stays with you between runs. The solo tour leaves it untouched.
 
-After the crew opens the case, hold **G** on foot to see a pink trail back to the train. It takes you past the freight office unless you've already shipped your bag or walked past the desk.
-
 Walk across a lit step to get on or off. You can also use **Space** by a door. The signs above the four doors match the ones on the map. A flame marks the living car, a mint cross the infirmary, two chevrons the armoury and an anvil the foundry. Even with the fire out the steps stay lit. Look up at the windows to see which cars have power.
 
 Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
@@ -35,7 +33,7 @@ Every district has its own machine. Stand at its controls and press **E**. Each 
 | Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
 | City | High station, Lux cinema, terminal market | The handcar runs both ways in a blackout. Restore power to engage the cable and ride faster. |
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
-| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers and unlock the gold case. After opening it, hold **G** and follow the pink trail back to the train. |
+| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers and unlock the gold case. You walk back to the train. |
 
 ### The yellow stripes
 
@@ -60,7 +58,7 @@ At four of the landmarks, power the equipment to put the moving light to work.
 - **Signal works** — Lead a pursuer into the green beam to interrupt its attack.
 - **Mooring field** — Walk with the amber pool to warm up as you wait for the parachute.
 - **Lux cinema** — Keep clear of the projected skater. The crowd follows the film onto the live strip.
-- **Polar lens** — The green scan chills anything hunting you. Use the controls again to get home.
+- **Polar lens** — The green scan chills anything hunting you. You walk home.
 
 ## What follows you home
 
@@ -73,7 +71,7 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 | Grapnel | Waste | Aim down a clear lane and reel yourself forward up to seven tiles. A blocked throw keeps your charge. |
 | Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
 | Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
-| Rescue line | Institute | Plant it at a safe spot. A rescue line pays out as you walk. Press **C** again to reel back along the cable. If a door cuts you off, reopen it and press **C** again. The core takes both hands. |
+| Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
 
 ## Between the windows
 
@@ -86,11 +84,11 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 | Waste | Flare rack | 2 / 3 | Enter this car with no flares to take a spare. Each player gets one per stop. |
 | City | Launch coil | 1 / 3 | Hang it by your usual exit. Crossing that car’s step on the way out readies your dash. |
 | Ice | Brine coils | 2 / 3 | Boarders slow down when they enter this car. The chill follows them for four seconds. |
-| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. Reel in any rescue line first. |
+| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. A planted beacon must be recalled first. |
 
 ## The watch
 
-**Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
+The woods have no mechanical patrols. Institute **Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair. It can only repair other machines.
 
 ## Eight branch lines
 
