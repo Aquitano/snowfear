@@ -131,6 +131,27 @@ fn a_rushing_player_opens_the_three_wide_door_and_can_bar_it_behind_them() {
 }
 
 #[test]
+fn the_beacon_waits_until_the_gate_is_open_again() {
+    let mut game = plant();
+    game.clear_the_deck();
+    game.run().kit.unlock(Land::Institute, 0);
+    game.work_in_there(Works::Wheel, Vec2::X * 1.2, 0.12);
+    game.work_in_there(Works::Door(Door::Gate), Vec2::Y * 2., 1.8);
+    let gate = game.part(Works::Door(Door::Gate));
+    let outside = game.place();
+    game.tap(KeyCode::KeyC);
+    let inside = gate - Vec2::Y * 1.5;
+    game.put(inside, 0., false);
+    game.click(gate);
+    assert!(shut(&mut game, Door::Gate));
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.place(), inside);
+    game.click(gate);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.place(), outside);
+}
+
+#[test]
 fn coolant_is_optional_and_controls_the_west_exit_and_radiation() {
     let mut game = plant();
     game.work_in_there(Works::Pump(0), Vec2::X, 1.);
@@ -397,6 +418,29 @@ fn the_intake_can_be_the_first_thing_you_visit() {
     assert!(!shut(&mut game, Door::Store));
     assert!(!shut(&mut game, Door::Escape));
     assert!(shut(&mut game, Door::Gallery));
+}
+
+#[test]
+fn picking_up_the_case_stops_a_dash_or_grapnel_mid_step() {
+    for key in [KeyCode::Space, KeyCode::KeyC] {
+        let mut game = plant();
+        game.clear_the_deck();
+        game.run().kit.unlock(Land::Waste, 0);
+        start_turbine(&mut game);
+        game.work_in_there(Works::Core, Vec2::Y * 1.6, 2.7);
+        let ahead = game.place() + Vec2::Y * 5.;
+        game.aim(ahead);
+        game.wait(0.2);
+        game.press(MouseButton::Right, 0.08);
+        game.tap(key);
+        assert!(game.player().is_dashing() || game.run().expedition.field.active(0).is_some());
+        let at = game.place();
+        game.tap(KeyCode::KeyE);
+        assert!(game.run().carries_the_core());
+        assert_eq!(game.place(), at, "{key:?}");
+        assert!(!game.player().is_dashing());
+        assert_eq!(game.run().expedition.field.active(0), None);
+    }
 }
 
 #[test]

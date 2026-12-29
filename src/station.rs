@@ -387,6 +387,13 @@ fn depth(tile: Vec2) -> f32 {
 }
 
 impl Run {
+    fn take_the_core(&mut self, player: &mut Player) {
+        self.station.core = Core::Carried(player.who);
+        player.dash = None;
+        player.queued_dash = None;
+        self.expedition.field.stop_tow(player.who);
+    }
+
     /// It stays where whoever carried it fell.
     pub fn drop_the_core(&mut self, tile: Vec2) {
         if self.carries_the_core() {
@@ -1054,7 +1061,7 @@ pub fn work(
             banner.show("Emergency cooling", line);
         }
         Works::Core => {
-            run.station.core = Core::Carried(run.turn());
+            run.take_the_core(&mut player);
             run.station.power = Power::Gone(0.0);
             // Whoever only tries things out gets a real fight as well.
             run.tries.is_unhurt = false;
@@ -1084,7 +1091,7 @@ pub fn work(
         Works::Case => {
             let is_near = at.tile.distance(pos.tile) < 2.6;
             if is_near {
-                run.station.core = Core::Carried(run.turn());
+                run.take_the_core(&mut player);
                 cues.write(by(Cue::PickUp));
             }
         }
