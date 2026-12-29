@@ -6,7 +6,7 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     arms::swing_reaches,
     art::{SOLID, raster},
-    body::Above,
+    body::{Above, MUZZLE_AHEAD},
     eyes::Eyes,
     hud::friend::SEAT_COLORS,
     iso::{Layer, Pos, anchor_at, set_place},
@@ -138,7 +138,9 @@ pub fn show(
 /// Whether the bar, or what is loaded, would get that far from here.
 fn is_reached(own: &Own, run: &Run, other: &Stranger, at: Vec2) -> bool {
     let is_shot = run.me.gun().is_some_and(|held| {
-        held.loaded > 0 && at.distance(own.tile) - other.girth() < held.marks().reach
+        held.loaded > 0
+            && !(own.player.aboard && other.is_boss())
+            && at.distance(own.tile) - other.girth() < held.marks().reach + MUZZLE_AHEAD
     });
     let facing = (at - own.tile).normalize_or(own.player.facing);
     let is_on_this_side = other.aboard == own.player.aboard;

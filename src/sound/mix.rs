@@ -69,6 +69,8 @@ pub struct Walker {
     pub hunting: bool,
     /// Its blow is about to come, and this is the moment to hit it.
     pub reaches: bool,
+    /// It cannot show an opening, but is close enough to reach the player.
+    pub at_arms_length: bool,
     /// Has not noticed the player.
     pub lurking: bool,
 }
@@ -490,6 +492,9 @@ impl Director {
                 let level = Level::new(0.8 * close, side, rate);
                 self.play(Sound::StrangerReaches, level, speaker);
                 trail.quiet = 1.4;
+            } else if walker.at_arms_length && trail.quiet == 0.0 {
+                self.play(Sound::StrangerReaches, Level::new(0.8, side, rate), speaker);
+                trail.quiet = 1.4;
             } else if trail.quiet == 0.0 && walker.hunting && !trail.hunting {
                 self.play(
                     Sound::StrangerNotices,
@@ -550,6 +555,7 @@ mod tests {
             tile: Vec2::splat(12.5) + away,
             hunting: true,
             reaches: false,
+            at_arms_length: false,
             lurking: false,
         }
     }

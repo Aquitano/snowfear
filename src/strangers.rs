@@ -1558,6 +1558,12 @@ pub fn hunt(
         .sort_by::<(&Pos, &Born)>(by_turn)
         .map(|(entity, other, pos, _, born)| (entity, *born, other.aboard, pos.tile))
         .collect();
+    for &(entity, ..) in &crowd {
+        let Ok((_, mut other, pos, ..)) = strangers.get_mut(entity) else {
+            continue;
+        };
+        other.quarry = other.closest(pos.tile, &people);
+    }
     // How many are about to strike each of the players, or run at them.
     let mut attackers = [0; SEATS];
     for (_, other, ..) in &strangers {
@@ -1579,7 +1585,6 @@ pub fn hunt(
         let Ok((_, mut other, mut pos, mut layer, _)) = strangers.get_mut(entity) else {
             continue;
         };
-        other.quarry = other.closest(pos.tile, &people);
         let who = other.quarry.unwrap_or(turn);
         let prey = players.iter_mut().find(|(player, _)| player.who == who);
         let Some((mut player, at)) = prey else {

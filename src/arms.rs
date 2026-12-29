@@ -580,7 +580,11 @@ pub fn swing(
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let counters = is_fresh
         && strangers.iter().any(|(other, at)| {
-            other.aboard == player.aboard && other.is_open() && hits(other.nearest(at.tile, from))
+            let meets_at = other.nearest(at.tile, from);
+            other.aboard == player.aboard
+                && other.is_open()
+                && hits(meets_at)
+                && ground.wall_between(from, meets_at).is_none()
         });
     let mut has_hit = false;
     let mut wall_in_the_way = None;

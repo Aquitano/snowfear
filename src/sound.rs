@@ -397,6 +397,9 @@ fn play(
                     true => stranger.is_open(),
                     false => stranger.is_hunting() && pos.tile.distance(at) < ARMS_LENGTH,
                 },
+                at_arms_length: !stranger.can_open()
+                    && stranger.is_hunting()
+                    && pos.tile.distance(at) < ARMS_LENGTH,
                 lurking: !stranger.is_hunting() && stranger.can_be_hurt(),
             })
             .collect(),
