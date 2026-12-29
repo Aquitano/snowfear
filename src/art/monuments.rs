@@ -149,11 +149,10 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             );
         models.push((Look::Planet(index as u8), planet));
     }
-    models.extend([
-        (Look::TramStop, tram_stop()),
-        (Look::Handcar, handcar()),
-        (Look::Airdrop, airdrop()),
-    ]);
+    for frame in 0..8 {
+        models.push((Look::TramStop(frame), tram_stop(frame)));
+    }
+    models.extend([(Look::Handcar, handcar()), (Look::Airdrop, airdrop())]);
 }
 
 fn circle(n: usize, of: usize) -> [f32; 2] {
@@ -858,7 +857,8 @@ fn lens() -> Model {
     m
 }
 
-fn tram_stop() -> Model {
+fn tram_stop(frame: u8) -> Model {
+    let [x, z] = circle(frame as usize, 8);
     Model::new()
         .shadow([0., 0.], [10., 9.])
         .cuboid([-7., -7., 0.], [7., 7., 6.], SANDSTONE)
@@ -867,8 +867,9 @@ fn tram_stop() -> Model {
         .cuboid([-7., -6., 21.], [7., 6., 24.], LIGHT)
         .cylinder([0., -3., 44.], 1, 10., 6., PAINT)
         .cylinder([0., -3.5, 44.], 1, 8., 7., LIGHT)
-        .cuboid([-5., -4., 45.], [5., 4., 47.], IRONWORK)
-        .cuboid([-1., -4., 38.], [1., 4., 46.], IRONWORK)
+        .cylinder([0., 0., 44.], 1, 7., 6., IRONWORK)
+        .capsule([0., 6., 44.], [x * 6., 6., 44. + z * 6.], 1.6, COPPER)
+        .cylinder([x * 6., 6., 44. + z * 6.], 1, 1.8, 2., LIGHT)
 }
 
 fn controls(land: Land) -> Model {

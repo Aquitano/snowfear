@@ -34,7 +34,8 @@ use crate::{
 
 const CYCLE: f32 = 4.5;
 const WARNING: f32 = 1.2;
-const RIDE_SECONDS: f32 = 1.6;
+const HANDCAR_SECONDS: f32 = 1.6;
+const CABLE_SECONDS: f32 = 1.;
 
 #[derive(Default, Debug)]
 pub struct Expedition {
@@ -113,6 +114,12 @@ impl Device {
                 let unit = if count == 1 { "piece" } else { "pieces" };
                 return Prompt::hold(key, format!("Send {count} {unit} to the train"));
             }
+            Self::Tram { outbound: true } if run.expedition.active => {
+                "Fast handcar to the terminus"
+            }
+            Self::Tram { outbound: false } if run.expedition.active => {
+                "Fast handcar to the platform"
+            }
             Self::Tram { outbound: true } => "Ride to the terminus",
             Self::Tram { outbound: false } => "Ride to the platform",
         };
@@ -127,9 +134,7 @@ fn district(run: &Run) -> Option<Stop> {
     }
 }
 
-/// A dedicated clear track across the whole city, reversible at either end.
-/// The handcar moves between two open cells on a single row. The stations
-/// themselves are one tile to its side so they never obstruct that row.
+/// Each player rides a separate handcar between the platform and the terminus.
 #[derive(Clone, Copy, Debug)]
 pub struct Ride {
     stop: Stop,
@@ -155,15 +160,20 @@ impl Ride {
             };
             return false;
         }
-        self.time = (self.time + dt / RIDE_SECONDS).min(1.);
+        let duration = if run.expedition.active {
+            CABLE_SECONDS
+        } else {
+            HANDCAR_SECONDS
+        };
+        self.time = (self.time + dt / duration).min(1.);
         let t = self.time;
         player.facing = (self.to - self.from).normalize_or_zero();
         player.feet = player.facing;
         player.spared = 0.3;
         player.busy = true;
         pos.tile = self.from.lerp(self.to, t * t * (3. - 2. * t));
-        pos.height = 7.;
         if t < 1. {
+            pos.height = 7.;
             player.tram = Some(self);
         } else {
             pos.height = 0.;
@@ -373,7 +383,7 @@ pub fn use_device(
                 Land::City => (
                     Cue::FrameRattles,
                     operation(stop).1,
-                    "Red strips recharge your dash.",
+                    "The cable pulls the handcar faster now.",
                 ),
                 Land::Ice => {
                     effects.jolt(5.);
@@ -399,7 +409,7 @@ pub fn use_device(
                     let center = districts::square(stop).unwrap();
                     let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
                     searchlight::start_film(&mut commands, &art, center, beam);
-                    "The skater draws the crowd onto the film strip."
+                    "Film draws hunters. The handcar runs faster."
                 }
                 Stop::Post => "Walk in the moving light to get warm.",
                 Stop::Signals => "The green light stuns anything chasing you.",
@@ -429,7 +439,7 @@ fn operation(stop: Stop) -> (&'static str, &'static str) {
         Camp => ("Signal the airship", "Airlift inbound"),
         Post => ("Light the mooring mast", "Cargo released"),
         Express => ("Call the mail plane", "Last delivery"),
-        Parking => ("Power the line", "Line powered"),
+        Parking => ("Power the handcar cable", "Line powered"),
         Boulevard => ("Light the marquee", "Show time"),
         TowerBlock => ("Reconnect the market", "Market lit"),
         IceShelf => ("Start the ice drill", "The ice splits"),
@@ -454,7 +464,7 @@ pub fn discovery(stop: Stop) -> &'static str {
         Stop::Express => "The mail plane brings supplies through the gale.",
         Stop::Post => "Light the mast to guide the next airlift.",
         Stop::Boulevard => "The cinema and the tram share a power line.",
-        Stop::TowerBlock => "Reconnect the market to charge the red strips.",
+        Stop::TowerBlock => "Market power drives the handcar cable.",
         Stop::Caravan => "The charges will break the walls of ice.",
         Stop::DrillCamp => "Use the blue auger to cut through the ice.",
         Stop::Array => "Tune the dish to turn the field against them.",
@@ -463,7 +473,7 @@ pub fn discovery(stop: Stop) -> &'static str {
             Land::Works => "Cross the grates between blasts. Find the valve.",
             Land::Woods => "The resin holds your feet. Warm it at the pump.",
             Land::Waste => "Dash through the crosswind to reach the signal.",
-            Land::City => "Ride between the green crosses. Power the line.",
+            Land::City => "The handcar runs faster with power.",
             Land::Ice => "Cross cracks fast. Drill through the blue seams.",
             Land::Institute => "The violet rings slow you until you switch them.",
         },
@@ -553,9 +563,6 @@ pub fn live(
             Land::Waste if !active => {
                 let wind = if after > 2.25 { -4.5 } else { 4.5 };
                 person.shove.y = wind;
-            }
-            Land::City if active => {
-                person.rests = 0.;
             }
             Land::Ice if !active && beat => {
                 player::hurt(
@@ -678,6 +685,18 @@ pub fn indicators(
                 } else {
                     0.3
                 }
+            }
+            Device::Tram { .. } if state.active => {
+                let frame = (t * 16.) as u8 % 8;
+                art.repaint(
+                    Look::TramStop(frame),
+                    sprite.color,
+                    &mut sprite,
+                    &mut anchor,
+                );
+                light.color = Vec3::new(1., 0.73, 0.39);
+                light.lift = 44.;
+                1.25
             }
             Device::Freight if !state.freight.available(run.turn()) => 0.05,
             Device::Control if !device.offered(&run) => 0.22,

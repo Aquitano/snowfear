@@ -295,7 +295,7 @@ pub enum Look {
     Bloom(u8),
     Released(Stop),
     Bollard(Land, bool),
-    TramStop,
+    TramStop(u8),
     Handcar,
     Airdrop,
     Strongbox(Stop, bool),

@@ -627,7 +627,7 @@ pub fn pose_player(
     let (player, target, mut pos, mut layer, mut stance, mut visibility) = player.into_inner();
     visibility.set_if_neq(visible_if(!run.me.is_gone));
     let side = ground.side(player.aboard);
-    if player.leap.is_none() {
+    if player.leap.is_none() && player.tram.is_none() {
         pos.height = match side {
             Side::Train | Side::Deck => FLOOR,
             // Down the step beside the door.
