@@ -276,8 +276,7 @@ fn go_on(
             arena.commands.entity(entity).insert(Mind::default());
             continue;
         };
-        let is_fighting = bout.count > 0 || boss.health_share() < 1.0;
-        let prey = arena.prey(pos.tile, bout.count, is_fighting);
+        let prey = arena.prey(pos.tile, bout.count, &boss);
         let is_open = bout.step == OPEN;
         boss.set_boss_resistance(if is_open { WHILE_OPEN } else { 1.0 });
         bout.clock -= dt;

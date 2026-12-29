@@ -205,7 +205,7 @@ pub fn defend(
         match guard.step {
             Step::Seek => {
                 let Some(to) = arena
-                    .prey(pos.tile, guard.count, true)
+                    .prey(pos.tile, guard.count, &unit)
                     .filter(|at| at.distance_squared(guard.home) < 14. * 14.)
                 else {
                     if pos.tile.distance(guard.home) > 1. {

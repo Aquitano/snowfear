@@ -95,8 +95,7 @@ pub(super) fn fight(
             arena.commands.entity(entity).insert(Mind::default());
             continue;
         };
-        let is_fighting = bout.count > 0 || boss.health_share() < 1.0;
-        let prey = arena.prey(pos.tile, bout.count, is_fighting);
+        let prey = arena.prey(pos.tile, bout.count, &boss);
         let bare = usize::from(bout.phase > 0);
         // It gets over a hole in the air, and on its chain only up to the edge.
         if !matches!(bout.step, SINKS | JUMPS) && is_hole(&arena, pos.tile) {

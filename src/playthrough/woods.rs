@@ -111,6 +111,30 @@ fn is_fair(fight: &Fight) {
 }
 
 #[test]
+fn a_longarm_shot_from_the_platform_draws_a_counterattack() {
+    for (stop, y) in [(Stop::Sawmill, -4.5), (Stop::Breakwater, 20.5)] {
+        let mut game = Game::later_on();
+        game.run().rng.seed(42);
+        game.arrive_late(stop);
+        game.keep_only_the_boss();
+        let platform = Vec2::new(4.53, y);
+        game.put(platform, 0.0, false);
+        let mut run = game.run();
+        run.take_gun(Gun::Longarm);
+        run.me.assign(Item::Gun(Gun::Longarm), 0);
+        run.me.hand = 0;
+        run.me.held_mut(Gun::Longarm).unwrap().parts[1] = Some(crate::arms::Part::Barrel);
+
+        game.wait(0.5);
+        let (boss, _) = game.boss().unwrap();
+        assert!(boss.distance(platform) > 18.0);
+        assert!(game.announced().is_empty());
+        game.shoot(boss);
+        game.wait_until(2.0, |game| !game.announced().is_empty());
+    }
+}
+
+#[test]
 fn the_sawyer_gets_stuck_in_the_trees_until_it_falls() {
     let mut game = Game::before_the_boss(Stop::Sawmill);
     let trees = game.rich(RichKind::Tree).len();

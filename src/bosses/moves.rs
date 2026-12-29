@@ -61,19 +61,15 @@ impl Arena<'_, '_> {
     }
 
     /// Whom it goes for now: everybody in reach in turn, so that nobody has it to themselves.
-    pub fn prey(&self, from: Vec2, turn: u32, is_fighting: bool) -> Option<Vec2> {
+    pub fn prey(&self, from: Vec2, turn: u32, unit: &Stranger) -> Option<Vec2> {
+        let is_fighting = !unit.is_boss() || turn > 0 || unit.health_share() < 1.0;
         let sight = if is_fighting { GIVES_UP } else { NOTICES };
-        let mut people: Vec<(usize, Vec2)> = self
-            .players
-            .iter()
-            .filter(|(player, at)| {
-                let person = self.run.person(player.who);
-                let stands = person.is_some_and(|person| person.fallen.is_none());
-                stands && !player.aboard && at.tile.distance(from) < sight
-            })
-            .map(|(player, at)| (player.who, at.tile))
-            .collect();
-        people.sort_by_key(|(who, _)| *who);
+        // A distant hit reveals the shooter to the boss for this step only.
+        let shooter = unit
+            .struck_by
+            .filter(|_| unit.is_boss() && unit.is_struck_now());
+        let mut people = self.people();
+        people.retain(|&(who, at)| at.distance(from) < sight || Some(who) == shooter);
         let next = turn as usize % people.len().max(1);
         people.get(next).map(|(_, at)| *at)
     }
