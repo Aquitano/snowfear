@@ -755,8 +755,8 @@ const STAGGERS: f32 = 0.16;
 const WARY_FOR: f32 = 1.5;
 const HOPS: f32 = 10.0;
 const HOPS_FOR: f32 = 0.18;
-/// What one sees of it while it stands open.
-const OPEN: Color = Color::linear_rgb(18.0, 13.0, 6.0);
+/// Only a little red while it stands open, so that one still sees what its arms do.
+const OPEN: Color = Color::linear_rgb(3.4, 1.7, 1.5);
 /// Seconds before a charge in which it no longer turns, so that there is a way past it.
 const HEADS_DOWN: f32 = 0.45;
 /// The share of its width with which it runs somebody over.
@@ -931,7 +931,7 @@ impl Stranger {
     pub fn shows_the_gap(&self, commands: &mut Commands, at: Pos) {
         if !self.is_braced && self.can_open() {
             let chest = Pos::at(at.tile, at.height + self.chest());
-            flash(commands, chest, Vec3::new(1.0, 0.9, 0.65), 90.0, 2.4, 0.1);
+            flash(commands, chest, Vec3::new(1.0, 0.7, 0.55), 70.0, 0.7, 0.1);
         }
     }
 
