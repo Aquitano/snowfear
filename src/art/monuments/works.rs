@@ -332,10 +332,9 @@ pub(super) fn switchyard() -> Model {
         .ellipsoid([5., -4., 197.], [2.5; 3], HOT)
 }
 
-/// Each wheel repeats after an eighth of a turn. Eight physical positions
-/// are enough to turn the spokes, rim bolts and scoops through one sector.
+/// Industrial wheels repeat every eighth of a turn. The mill has one new spoke.
 pub(super) fn flywheel(stop: Stop, frame: u8) -> Model {
-    let angle = frame as f32 * TAU / 64.;
+    let angle = frame as f32 * TAU / if stop == Stop::Timber { 32. } else { 64. };
     let (radius, face, rim) = match stop {
         Stop::ColdStore => (25., 1, SLATE),
         Stop::Yard => (33., 1, PAINT),
@@ -344,6 +343,9 @@ pub(super) fn flywheel(stop: Stop, frame: u8) -> Model {
     };
     let mut m = turn(Model::new(), [0.; 3], radius, face, rim, angle);
     if stop == Stop::Timber {
+        let (s, c) = angle.sin_cos();
+        let spoke = |r: f32| [1.5, c * r, s * r];
+        m = m.capsule(spoke(6.), spoke(34.), 2.9, plain(PALE));
         for i in 0..16 {
             let (s, c) = (angle + TAU * i as f32 / 16.).sin_cos();
             let y = c * 38.;
