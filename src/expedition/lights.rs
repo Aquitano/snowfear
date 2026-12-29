@@ -76,6 +76,7 @@ impl Drive {
                 if *height > 7. { 18. } else { 6. }
             }
             Stop::Timber if on => 5.5,
+            Stop::Parking if on => 16.,
             Stop::Yard if !on => 19.,
             Stop::ColdStore if !on => 13.,
             Stop::Express => {
@@ -104,6 +105,7 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
         Stop::DrillCamp => Some([0., 0., 21.]),
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),
+        Stop::Parking => Some([40., 0., 33.]),
         Stop::Glasshouse => Some([-18., 39., 63.]),
         Stop::ColdStore => Some([9., 46., 37.]),
         Stop::Yard => Some([0., 43., 58.]),
@@ -356,17 +358,16 @@ fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
                 bulb(HONEY, 76., 1.21, 0.22),
             )
         }
-        (Land::City, 0) => {
-            let step = (t * if on { 6. } else { 2.4 }).floor() % 9.;
-            let power = if step > 6. { 0. } else { 1.35 };
-            ([44., 44., 55. + 12. * step], bulb(HONEY, 62., power, 0.63))
-        }
+        (Land::City, 0) => (
+            [44., 0., 33.],
+            bulb(HONEY, 68., if on { 1.15 } else { 0. }, 0.28),
+        ),
         (Land::City, 1) => (
             [-10., -9., 206.],
             bulb(RED, 80., 0.3 + wave(3.).powi(8), 0.6),
         ),
         (Land::City, _) => (
-            [5., 42., 26.],
+            [20., 41., 45.],
             bulb(if on { JADE } else { HONEY }, 112., 1.15, 0.35),
         ),
         (Land::Ice, 2) => (
