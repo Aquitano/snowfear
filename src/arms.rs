@@ -1362,6 +1362,7 @@ pub fn keep_watch(
             .filter(|(other, at)| {
                 other.is_awake()
                     && other.can_be_hurt()
+                    && !other.is_boss()
                     && at.height >= FLOOR
                     && at.tile.distance(dog.tile) < WATCHES
                     && (at.tile - dog.tile).dot(faces) > 0.0
@@ -1396,7 +1397,7 @@ pub fn keep_watch(
             trick: Trick::None,
             is_theirs: false,
             by: None,
-            from_train: false,
+            from_train: true,
             earner: Some(builder),
             has_hit: Vec::new(),
         };
