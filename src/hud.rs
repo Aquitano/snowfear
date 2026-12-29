@@ -1264,9 +1264,7 @@ pub fn show_panels(
     let is_learning =
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
     // A tour begins with a live fire but no completed journeys.
-    let is_awake = (run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0)
-        // Its keys do something else for somebody who flies.
-        && !run.tries.flying;
+    let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
     // The table fills the picture, and everything on it has a place of its own.
     let is_at_the_table = route_table.is_on();
     for (panel, mut node, softly) in &mut panels {
@@ -1283,7 +1281,9 @@ pub fn show_panels(
             Panel::Instruments => is_awake && !is_reading,
             Panel::Warmth => {
                 // The cars behind bite before the first fire does burn.
-                (is_awake || run.warmth_share() < 99.0) && !menu.stops_the_world()
+                (is_awake || run.warmth_share() < 99.0)
+                    && !menu.stops_the_world()
+                    && !run.tries.flying
             }
             Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
             Panel::Strip => {
@@ -1322,7 +1322,13 @@ pub fn show_panels(
             Panel::Pieces(index) => run
                 .ticket()
                 .is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
-            Panel::Weapon => is_awake && !is_reading && run.me.slots.iter().any(Option::is_some),
+            // Its keys do something else for somebody who flies.
+            Panel::Weapon => {
+                is_awake
+                    && !is_reading
+                    && !run.tries.flying
+                    && run.me.slots.iter().any(Option::is_some)
+            }
             Panel::Slot(slot) => run.me.slots[*slot].is_some(),
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
