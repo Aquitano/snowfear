@@ -93,6 +93,12 @@ impl Field {
         self.active[who].map(|cast| cast.tool)
     }
 
+    pub fn stop_tow(&mut self, who: usize) {
+        if self.active(who) == Some(Land::Waste) {
+            self.active[who] = None;
+        }
+    }
+
     pub fn remaining(&self, who: usize) -> Option<f32> {
         self.active[who]
             .filter(|c| c.tool != Land::Institute)
@@ -140,13 +146,6 @@ fn endpoint(ground: &Ground, from: Vec2, step: Vec2) -> Vec2 {
         at = next;
     }
     at
-}
-
-fn recall(ground: &Ground, from: Vec2, beacon: Vec2) -> bool {
-    Ground::body_cells(beacon)
-        .into_iter()
-        .all(|cell| ground.is_open(cell, false))
-        && ground.waypoint(from, beacon, false, None).is_some()
 }
 
 pub fn use_tool(
@@ -206,7 +205,7 @@ pub fn use_tool(
     }
     let here = pos.tile;
     if let Some(beacon) = run.expedition.field.active[who].filter(|c| c.tool == Land::Institute) {
-        if !recall(&ground, here, beacon.at) {
+        if !ground.can_reach_on_foot(here, beacon.at) {
             refuse("The route back to the beacon is sealed.");
             return;
         }
@@ -290,7 +289,7 @@ pub fn use_tool(
             (Cue::IceBreaks, 6.)
         }
         Land::Institute => {
-            if !recall(&ground, here, here) {
+            if !ground.can_reach_on_foot(here, here) {
                 refuse("Place the beacon on open ground.");
                 return;
             }

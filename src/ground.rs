@@ -464,6 +464,15 @@ impl Ground {
             .any(|x| (low.y..=high.y).any(|y| self.hits_solid(IVec2::new(x, y), aboard, hits)))
     }
 
+    /// A player needs an open route. Only pursuers can plan to force a shut door.
+    pub fn can_reach_on_foot(&self, from: Vec2, to: Vec2) -> bool {
+        self.fits(to, false)
+            && (self.can_walk_to(from, to, false)
+                || self
+                    .path_where(from, to, |cell| self.is_open(cell, false))
+                    .is_some())
+    }
+
     /// Go straight if possible. Otherwise keep a usable detour or look as far along a new
     /// one as the body can travel in a straight line. A shut door stays a goal to beat on.
     pub fn waypoint(&self, from: Vec2, to: Vec2, aboard: bool, via: Option<Vec2>) -> Option<Vec2> {
