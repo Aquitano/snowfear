@@ -60,7 +60,7 @@ At four of the landmarks, power the equipment to put the moving light to work.
 - **Signal works** — Lead a pursuer into the green beam to interrupt its attack.
 - **Mooring field** — Walk with the amber pool to warm up as you wait for the parachute.
 - **Lux cinema** — Keep clear of the projected skater. The crowd follows the film onto the live strip.
-- **Polar lens** — The green scan chills anything hunting you. Use the controls again to get home.
+- **Polar lens** — The green scan chills anything hunting you. Open the case and hold **G** to follow the trail home.
 
 ## What follows you home
 
