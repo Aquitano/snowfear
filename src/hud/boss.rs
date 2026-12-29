@@ -253,7 +253,6 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Run::new(1, Legacy::default()));
         world.init_resource::<Time<Real>>();
-        world.init_resource::<Own>();
         world.init_resource::<Fight>();
         let at = Pos::at(Vec2::new(12.0, 6.0), 0.0);
         let boss = world.spawn((boss.wait(), at, Bout::default())).id();
