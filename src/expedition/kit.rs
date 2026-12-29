@@ -1,5 +1,5 @@
-//! A tool from each district travels with the train. The crew shares the
-//! collection but chooses, deploys and recharges individually.
+//! Tools from four of the lands travel with the train. The crew shares the
+//! collection but chooses and deploys individually.
 
 use bevy::prelude::*;
 
@@ -20,6 +20,9 @@ use crate::{
     view::Glow,
 };
 
+/// The lands whose first gold case holds a tool and the plan for a machine.
+pub const LANDS: [Land; 4] = [Land::Works, Land::Woods, Land::Waste, Land::Ice];
+
 const STOVE_RADIUS: f32 = 3.25;
 const ICE_RADIUS: f32 = 2.8;
 const WINCH_SPEED: f32 = 14.;
@@ -36,7 +39,7 @@ impl Kit {
     }
 
     pub fn unlock(&mut self, land: Land, who: usize) -> bool {
-        if self.collection.contains(&land) {
+        if !LANDS.contains(&land) || self.collection.contains(&land) {
             return false;
         }
         self.collection.push(land);
@@ -75,16 +78,6 @@ struct Cast {
 }
 
 impl Field {
-    /// A wall charger can replenish a spent tool. A live beacon, fire or
-    /// cable must finish first so it never leaves a second copy in play.
-    pub(super) fn recharge(&mut self, who: usize) -> bool {
-        if self.ready(who) || self.active(who).is_some() {
-            return false;
-        }
-        self.spent[who] = false;
-        true
-    }
-
     pub fn ready(&self, who: usize) -> bool {
         !self.spent[who]
     }
@@ -100,9 +93,7 @@ impl Field {
     }
 
     pub fn remaining(&self, who: usize) -> Option<f32> {
-        self.active[who]
-            .filter(|c| c.tool != Land::Institute)
-            .map(|c| c.left)
+        self.active[who].map(|c| c.left)
     }
 
     pub fn remove(&mut self, who: usize) {
@@ -115,9 +106,8 @@ pub fn name(tool: Land) -> &'static str {
         Land::Works => "Steam ram",
         Land::Woods => "Sap stove",
         Land::Waste => "Grapnel",
-        Land::City => "Surge cell",
         Land::Ice => "Frost trap",
-        Land::Institute => "Beacon",
+        Land::City | Land::Institute => unreachable!("{tool:?} has no tool"),
     }
 }
 
@@ -126,9 +116,8 @@ pub fn guide(tool: Land) -> &'static str {
         Land::Works => "Blast enemies back in a cone.",
         Land::Woods => "Warm nearby crew for 7s.",
         Land::Waste => "Reel yourself toward the pointer.",
-        Land::City => "Dash again. Faster recharge for 6s.",
         Land::Ice => "Aim to lay a slowing frost trap.",
-        Land::Institute => "Plant a beacon. Press C to return.",
+        Land::City | Land::Institute => unreachable!("{tool:?} has no tool"),
     }
 }
 
@@ -158,13 +147,13 @@ pub fn use_tool(
     mut commands: Commands,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &mut Pos)>,
+    player: Single<(&mut Player, &Pos)>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
 ) {
     if !controls.next_tool && !controls.use_tool {
         return;
     }
-    let (mut player, mut pos) = player.into_inner();
+    let (mut player, pos) = player.into_inner();
     let who = player.who;
     if menu.is_open() || run.me.fallen.is_some() || !run.is_docked() || run.ending.is_some() {
         return;
@@ -204,23 +193,6 @@ pub fn use_tool(
         return;
     }
     let here = pos.tile;
-    if let Some(beacon) = run.expedition.field.active[who].filter(|c| c.tool == Land::Institute) {
-        if !ground.can_reach_on_foot(here, beacon.at) {
-            refuse("The route back to the beacon is sealed.");
-            return;
-        }
-        player.shove = Vec2::ZERO;
-        player.queued_dash = None;
-        player.spared = player.spared.max(0.5);
-        player.busy = true;
-        pos.tile = beacon.at;
-        run.expedition.field.active[who] = None;
-        for at in [here, beacon.at] {
-            super::signal(&mut commands, &art, at, Land::Institute);
-        }
-        cues.write(by(Cue::LampsCatch));
-        return;
-    }
     if !run.expedition.field.ready(who) {
         refuse("Field tools recharge at the next stop.");
         return;
@@ -276,10 +248,6 @@ pub fn use_tool(
             player.queued_dash = None;
             (Cue::Winch, at.distance(here) / WINCH_SPEED + 0.1)
         }
-        Land::City => {
-            player.rests = 0.;
-            (Cue::FrameRattles, 6.)
-        }
         Land::Ice => {
             at = endpoint(
                 &ground,
@@ -288,13 +256,7 @@ pub fn use_tool(
             );
             (Cue::IceBreaks, 6.)
         }
-        Land::Institute => {
-            if !ground.can_reach_on_foot(here, here) {
-                refuse("Place the beacon on open ground.");
-                return;
-            }
-            (Cue::LampsCatch, 0.)
-        }
+        Land::City | Land::Institute => unreachable!("{tool:?} has no tool"),
     };
     player.busy = true;
     player.reach = 0.2;
@@ -358,7 +320,7 @@ pub fn live(
     time: Res<Time>,
     mut run: ResMut<Run>,
     ground: Res<Ground>,
-    mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
+    players: Query<(&Player, &Pos), Without<Stranger>>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
 ) {
     if !run.is_docked() {
@@ -383,11 +345,6 @@ pub fn live(
                     }
                 }
             }
-            Land::City => {
-                if let Some((mut person, _)) = players.iter_mut().find(|(p, _)| p.who == who) {
-                    person.rests = (person.rests - 2. * dt).max(0.);
-                }
-            }
             Land::Ice => {
                 for (mut foe, at) in &mut enemies {
                     if !foe.aboard
@@ -399,8 +356,7 @@ pub fn live(
                     }
                 }
             }
-            Land::Institute => continue,
-            Land::Works | Land::Waste => {}
+            _ => {}
         }
         cast.left -= dt;
         run.expedition.field.active[who] = (cast.left > 0.).then_some(cast);
@@ -426,7 +382,6 @@ fn deploy(commands: &mut Commands, art: &Art, owner: usize, tool: Land, at: Vec2
     let count = match tool {
         Land::Waste => 25,
         Land::Woods | Land::Ice => 24,
-        Land::City => 5,
         _ => 0,
     };
     for n in 0..count {
@@ -474,16 +429,10 @@ pub fn show(
                 Land::Waste => Pos::at(here().lerp(cast.at, share), 13. - 6. * share),
                 Land::Woods => Pos::at(cast.at + path * STOVE_RADIUS, 1.),
                 Land::Ice => Pos::at(cast.at + path * ICE_RADIUS, 1.),
-                Land::City => Pos::at(here() + path * 0.7, 6. + ((t * 2. + share).fract() * 18.)),
                 _ => continue,
             };
-        } else {
-            if cast.tool == Land::City {
-                *pos = Pos::at(here(), 34. + 2. * (5. * t).sin());
-            }
-            if let Some(mut light) = light {
-                light.power = 1. + 0.17 * (4. * t).sin();
-            }
+        } else if let Some(mut light) = light {
+            light.power = 1. + 0.17 * (4. * t).sin();
         }
     }
 }

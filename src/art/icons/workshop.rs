@@ -2,6 +2,7 @@
 //! cluster of flare caps need to read at the same size as the old tools.
 
 use super::{Icon, Image, Land, raster};
+use crate::expedition::kit::LANDS;
 
 const INK: u32 = 0x141421;
 const IRON: u32 = 0x344452;
@@ -14,10 +15,9 @@ const RED: u32 = 0xbc3e35;
 const HOT: u32 = 0xff6853;
 const ICE: u32 = 0x75dafa;
 const JADE: u32 = 0x249081;
-const LILAC: u32 = 0xd79cff;
 
 pub(super) fn pictures() -> impl Iterator<Item = (Icon, Image)> {
-    Land::ALL
+    LANDS
         .into_iter()
         .map(|land| (Icon::Appliance(land), draw(land)))
 }
@@ -97,23 +97,6 @@ fn draw(land: Land) -> Image {
             block(10, 12, 4, 5, RED);
             block(11, 12, 2, 4, HOT);
         }
-        Land::City => {
-            block(4, 5, 16, 14, INK);
-            block(5, 6, 14, 12, IRON);
-            block(11, 5, 2, 13, HOT);
-            for x in [5, 14] {
-                block(x + 1, 3, 4, 18, BRONZE);
-                block(x + 2, 1, 2, 4, HOT);
-                block(x + 1, 19, 4, 2, SNOW);
-                block(x, 5, 6, 2, EDGE);
-                block(x, 17, 6, 2, EDGE);
-                for y in [8, 11, 14] {
-                    block(x, y, 6, 2, GOLD);
-                    block(x + 1, y, 2, 1, IVORY);
-                }
-            }
-            block(7, 2, 10, 1, HOT);
-        }
         Land::Ice => {
             block(2, 3, 19, 17, INK);
             block(3, 4, 17, 15, IRON);
@@ -132,21 +115,7 @@ fn draw(land: Land) -> Image {
                 block(15, y, 5, 1, GOLD);
             }
         }
-        Land::Institute => {
-            block(2, 3, 20, 15, INK);
-            block(3, 4, 18, 13, EDGE);
-            block(3, 4, 18, 1, SNOW);
-            block(4, 5, 16, 8, INK);
-            block(5, 9, 14, 1, LILAC);
-            block(8, 9, 2, 3, LILAC);
-            block(11, 6, 2, 4, LILAC);
-            block(12, 6, 1, 2, SNOW);
-            block(5, 14, 3, 2, LILAC);
-            block(14, 14, 5, 2, SNOW);
-            block(5, 17, 2, 4, IRON);
-            block(6, 20, 11, 2, IRON);
-            block(15, 17, 2, 4, GOLD);
-        }
+        Land::City | Land::Institute => unreachable!("{land:?} has no machine"),
     }
     raster::image(24, 24, px)
 }

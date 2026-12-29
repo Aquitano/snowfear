@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    expedition::{Device, Supply},
+    expedition::{Device, Supply, kit::LANDS},
     stops::districts::point,
 };
 
@@ -56,7 +56,8 @@ fn the_six_expeditions_all_have_a_working_control_and_a_single_reward() {
         let book = game.0.world().resource::<crate::trophies::Trophies>();
         assert!(!book.stamped(stop), "the tour must leave the book alone");
         assert!(!Device::Cache.offered(&game.run()));
-        assert_eq!(game.run().kit.chosen(0), Some(stop.land()));
+        let tool = Some(stop.land()).filter(|land| LANDS.contains(land));
+        assert_eq!(game.run().kit.chosen(0), tool, "{stop:?}");
         assert!(game.run().expedition.field.ready(0));
         game.wait(0.45);
         assert_eq!(game.run().me.embers, 3, "{stop:?}");
@@ -87,7 +88,7 @@ fn the_shuttle_takes_its_rider_both_ways_even_with_the_keys_held() {
 }
 
 #[test]
-fn power_speeds_the_return_without_spending_the_surge_cell() {
+fn power_speeds_the_return() {
     let mut game = visit(KeyCode::Digit8, Stop::Parking);
     game.tap(KeyCode::KeyE);
     let start = approach(&mut game, Device::Tram { outbound: false });
@@ -96,7 +97,6 @@ fn power_speeds_the_return_without_spending_the_surge_cell() {
     game.wait(1.);
     assert!(game.player().tram.is_none());
     assert_eq!(game.place(), end + Vec2::Y);
-    assert!(game.run().expedition.field.ready(0));
 }
 
 #[test]
@@ -347,9 +347,10 @@ fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
     assert!(game.run().tries.overview.is_some());
     assert!(guard(&mut game).is_none());
     game.tap(KeyCode::KeyK);
-    assert_eq!(game.run().kit.chosen(0), Some(Land::Institute));
+    let tool = game.run().kit.chosen(0);
+    assert!(tool.is_some());
     game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+    assert_eq!(game.run().expedition.field.active(0), tool);
     game.tap(KeyCode::KeyK);
     assert!(game.run().expedition.field.ready(0));
     game.tap(KeyCode::KeyO);
@@ -435,39 +436,6 @@ fn the_grapnel_stays_on_its_side_of_the_train_and_reels_in_over_time() {
 }
 
 #[test]
-fn a_capacitor_recovers_a_spent_dash_and_accelerates_the_next() {
-    let (mut game, from) = on_service_road(Land::City);
-    game.aim(from + Vec2::X * 5.);
-    game.tap(KeyCode::Space);
-    game.wait(0.18);
-    assert!(game.player().rests > 0.3);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.player().rests, 0.);
-    game.tap(KeyCode::Space);
-    assert!(game.player().rests > 0.);
-    game.wait(0.3);
-    assert_eq!(game.player().rests, 0.);
-}
-
-#[test]
-fn the_beacon_is_single_use_and_only_works_ashore() {
-    let (mut game, from) = on_service_road(Land::Institute);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
-    let away = from + Vec2::X * 5.;
-    let inside = Vec2::new(2.5, 7.5);
-    game.put(inside, FLOOR, true);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.place(), inside);
-    game.put(away, 0., false);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.place(), from);
-    assert_eq!(game.run().expedition.field.active(0), None);
-    game.tap(KeyCode::KeyC);
-    assert_eq!(game.run().expedition.field.active(0), None);
-}
-
-#[test]
 fn the_two_workshops_warm_up_when_a_flare_hits_either_side() {
     use crate::{cold::Warms, expedition::shelters::Burner, stops::districts::side_streets};
     let mut game = visit(KeyCode::Digit5, Stop::Halt);
@@ -544,7 +512,7 @@ fn the_mooring_light_warms_the_crew_after_the_mast_comes_on() {
 #[test]
 fn the_ballista_commits_to_a_lure_but_forgets_a_film_that_has_ended() {
     for duration in [0.2, 1.8] {
-        let (mut game, here) = on_service_road(Land::City);
+        let (mut game, here) = on_service_road(Land::Works);
         let post = here + Vec2::X * 4.;
         let image = post + Vec2::X * 3.;
         crate::expedition::watch::post(&mut game.run(), b'^', post);
@@ -616,62 +584,6 @@ fn the_rail_approach_brings_the_passenger_back_to_the_same_control() {
     assert!(game.run().me.is_out);
     assert!(game.run().tries.overview.is_some());
     assert!(game.place().distance(point(Stop::Village, b'!').unwrap()) < 1.2);
-}
-
-#[test]
-fn the_freight_line_has_one_trip_per_stop_and_waits_for_a_complete_press() {
-    let mut game = visit(KeyCode::Digit6, Stop::Village);
-    let at = approach(&mut game, Device::Freight);
-    game.run().me.bag.clear();
-    game.hold(KeyCode::KeyE, 1.);
-    assert!(game.run().expedition.freight.available(0));
-    let before = game.run().wood;
-    game.run().me.bag.extend([Loot::Wood, Loot::Wood]);
-    game.hold(KeyCode::KeyE, 0.35);
-    game.hold(KeyCode::KeyE, 0.35);
-    assert_eq!(game.run().me.bag.len(), 2);
-    game.hold(KeyCode::KeyE, 0.75);
-    assert!(game.run().me.bag.is_empty());
-    assert_eq!(game.run().wood, before);
-    assert!(!game.run().expedition.freight.available(0));
-    game.run().me.bag.push(Loot::Wood);
-    game.aim(at);
-    game.hold(KeyCode::KeyE, 0.8);
-    game.wait(4.);
-    assert_eq!(game.run().wood, before + 2);
-    assert_eq!(game.run().me.bag, [Loot::Wood]);
-    game.tap(KeyCode::Digit5);
-    game.get_to(Stop::Halt, 6.);
-    assert!(game.run().expedition.freight.available(0));
-    game.tap(KeyCode::KeyY);
-    assert_eq!(game.run().me.bag, [Loot::Wood]);
-    game.hold(KeyCode::KeyE, 0.8);
-    assert!(game.run().me.bag.is_empty());
-    game.run().depart(Stop::Post);
-    assert_eq!(game.run().wood, before + 3);
-    game.wait(5.);
-    assert_eq!(game.run().wood, before + 3);
-}
-
-#[test]
-fn the_freight_desks_are_on_the_road_and_can_be_loaded_without_aim() {
-    use crate::stops::MAP_CORNER;
-    for (key, _, stop) in crate::tryout::TOUR.into_iter().skip(1) {
-        let mut game = visit(key, stop);
-        game.run().me.bag.clear();
-        game.tap(KeyCode::KeyY);
-        let at = point(stop, b'}').unwrap();
-        assert_eq!(game.place(), at + Vec2::Y);
-        assert_eq!(
-            game.place().y,
-            (MAP_CORNER.y + crate::stops::districts::LINE as i32) as f32 + 0.5
-        );
-        assert_eq!(game.target_action(), Some(Action::Device(Device::Freight)));
-        assert_eq!(game.run().me.bag.len(), 3);
-        game.hold(KeyCode::KeyE, 0.8);
-        assert!(game.run().me.bag.is_empty(), "{stop:?}");
-        assert!(!game.run().expedition.freight.available(0));
-    }
 }
 
 #[test]

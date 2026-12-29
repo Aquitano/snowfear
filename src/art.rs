@@ -40,6 +40,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     arms::{Gun, Part as Fitting},
+    expedition::kit::LANDS,
     fire::{Heat, Notch},
     flare::FEARED,
     iso,
@@ -873,7 +874,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Scorch, scorch()),
     ];
     models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));
-    models.extend(Land::ALL.map(|land| (Look::Appliance(land), workshop::appliance(land))));
+    models.extend(LANDS.map(|land| (Look::Appliance(land), workshop::appliance(land))));
     models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
     for car in Compartment::ALL {
         models.push((Look::CarShell(car), car_shell(car)));

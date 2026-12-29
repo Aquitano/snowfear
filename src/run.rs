@@ -1614,6 +1614,11 @@ impl Run {
         ))
     }
 
+    /// What the crew did in a district stays behind with the stop.
+    pub fn clear_platform(&mut self) {
+        self.expedition = default();
+    }
+
     /// A preview has no previous trip to score. Repeated number keys must
     /// not escalate the crowd, call an intruder or exhaust unseen routes.
     pub fn preview_stop(&mut self, to: Stop) {

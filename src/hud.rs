@@ -533,7 +533,6 @@ fn press_of(name: &str) -> Option<Physical> {
         "N" => KeyCode::KeyN,
         "O" => KeyCode::KeyO,
         "U" => KeyCode::KeyU,
-        "Y" => KeyCode::KeyY,
         "4" => KeyCode::Digit4,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,

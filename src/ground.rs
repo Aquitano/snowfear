@@ -464,15 +464,6 @@ impl Ground {
             .any(|x| (low.y..=high.y).any(|y| self.hits_solid(IVec2::new(x, y), aboard, hits)))
     }
 
-    /// A player needs an open route. Only pursuers can plan to force a shut door.
-    pub fn can_reach_on_foot(&self, from: Vec2, to: Vec2) -> bool {
-        self.fits(to, false)
-            && (self.can_walk_to(from, to, false)
-                || self
-                    .path_where(from, to, |cell| self.is_open(cell, false))
-                    .is_some())
-    }
-
     /// Go straight if possible. Otherwise keep a usable detour or look as far along a new
     /// one as the body can travel in a straight line. A shut door stays a goal to beat on.
     pub fn waypoint(&self, from: Vec2, to: Vec2, aboard: bool, via: Option<Vec2>) -> Option<Vec2> {
@@ -507,18 +498,10 @@ impl Ground {
 
     /// The tile centres on the shortest way to `to`. The last tile may be blocked.
     fn path(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec<Vec2>> {
-        self.path_where(from, to, |next| {
+        let passable = |next| {
             let can_force = !aboard && self.doors.get(&next) == Some(&Latch::Shut);
             can_force || self.is_open(next, aboard)
-        })
-    }
-
-    fn path_where(
-        &self,
-        from: Vec2,
-        to: Vec2,
-        passable: impl Fn(IVec2) -> bool,
-    ) -> Option<Vec<Vec2>> {
+        };
         let (start, goal) = (from.floor().as_ivec2(), to.floor().as_ivec2());
         if start == goal {
             return Some(vec![to]);
