@@ -83,11 +83,11 @@ impl Device {
     }
 
     pub fn offered(self, run: &Run) -> bool {
-        let Journey::Docked(stop) = run.journey else {
+        if !run.is_docked() {
             return false;
-        };
+        }
         match self {
-            Self::Control => !run.expedition.active || stop.land() == Land::Institute,
+            Self::Control => !run.expedition.active,
             Self::Cache => !run.expedition.opened,
             Self::Freight => run.expedition.freight.available(run.turn()),
             Self::Tram { .. } => true,
@@ -100,9 +100,6 @@ impl Device {
             return Prompt::refused(key, "Wait for the train");
         };
         let label = match self {
-            Self::Control if stop.land() == Land::Institute && run.expedition.active => {
-                return Prompt::hold(key, "Return to the platform");
-            }
             Self::Control => operation(stop).0,
             Self::Cache if !run.expedition.active => {
                 return Prompt::refused(key, format!("{} first", operation(stop).0));
@@ -216,11 +213,11 @@ pub fn use_device(
     mut banner: ResMut<Banner>,
     mut cues: MessageWriter<By>,
     mut say: MessageWriter<Say>,
-    player: Single<(&mut Player, &mut Pos, &mut Target)>,
+    player: Single<(&mut Player, &Pos, &mut Target)>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
     brittle: Query<(Entity, &Pos), (With<Brittle>, Without<Player>)>,
 ) {
-    let (mut player, mut pos, mut target) = player.into_inner();
+    let (mut player, pos, mut target) = player.into_inner();
     if player.tram.is_some() {
         player.busy = true;
         return;
@@ -243,12 +240,6 @@ pub fn use_device(
             player.reach = 0.2;
         }
         if !target.work(loading, time.delta_secs(), 0.55) {
-            return;
-        }
-    } else if device == Device::Control && run.expedition.active {
-        // The same key has just thrown the switch, maybe in the hand of somebody else.
-        let calling = allowed && key.held && (key.just || target.held > 0.);
-        if !target.work(calling, time.delta_secs(), 0.55) {
             return;
         }
     } else if !allowed || !key.just {
@@ -325,17 +316,6 @@ pub fn use_device(
                 "Three embers, ammunition, a flare and coal.".into()
             }));
         }
-        Device::Control if run.expedition.active => {
-            // The second throw of the institute switch recalls only its user.
-            // Other players may still be searching for the cache.
-            let home = Vec2::new(5.5, crate::train::DOOR_Y);
-            signal(&mut commands, &art, pos.tile, land);
-            pos.tile = home;
-            player.shove = Vec2::ZERO;
-            player.spared = 0.6;
-            signal(&mut commands, &art, home, land);
-            cues.write(by(Cue::LampsCatch));
-        }
         Device::Control => {
             run.expedition.active = true;
             signal(&mut commands, &art, at, land);
@@ -411,7 +391,7 @@ pub fn use_device(
                 Land::Institute => (
                     Cue::LampsCatch,
                     operation(stop).1,
-                    "It slows them now. Use the switch again to leave.",
+                    "The field slows hunters. Find the gold case.",
                 ),
             };
             let hint = match stop {
@@ -423,7 +403,7 @@ pub fn use_device(
                 }
                 Stop::Post => "Walk in the moving light to get warm.",
                 Stop::Signals => "The green light stuns anything chasing you.",
-                Stop::Array => "Green light slows them. Use the switch to leave.",
+                Stop::Array => "Light slows hunters. Find the gold case.",
                 _ => hint,
             };
             cues.write(by(sound));
@@ -485,7 +465,7 @@ pub fn discovery(stop: Stop) -> &'static str {
             Land::Waste => "Dash through the crosswind to reach the signal.",
             Land::City => "Ride between the green crosses. Power the line.",
             Land::Ice => "Cross cracks fast. Drill through the blue seams.",
-            Land::Institute => "The violet rings slow everything that moves.",
+            Land::Institute => "The violet rings slow you until you switch them.",
         },
     }
 }

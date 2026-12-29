@@ -2972,6 +2972,39 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
 }
 
 #[test]
+fn a_second_player_holding_the_institute_switch_leaves_both_at_the_switch() {
+    let mut pair = Group::playing();
+    let stop = Stop::Laboratory;
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.journey = Journey::leg(stop, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let switch = crate::stops::districts::point(stop, b'!').unwrap();
+    let beside = switch + Vec2::Y;
+    pair.put(0, beside, 0., false);
+    pair.put(1, beside, 0., false);
+    pair.work(0, switch, 0., 0.2);
+    assert!(pair.run(0).expedition.active);
+    pair.work(1, switch, 0., 0.8);
+    pair.wait(2.6);
+    pair.on_all(|world| {
+        for (player, at) in world.query::<(&Player, &Pos)>().iter(world) {
+            assert!(
+                at.tile.distance(beside) < 0.2,
+                "seat {} at {:?}",
+                player.who,
+                at.tile
+            );
+        }
+    });
+    assert!(pair.are_together());
+}
+
+#[test]
 fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
     let mut pair = Group::playing();
     pair.on_all(|world| {

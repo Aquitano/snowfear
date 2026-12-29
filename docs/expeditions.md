@@ -33,7 +33,7 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
 | City | High station, Lux cinema, terminal market | Ride the handcar in either direction. Restore the power, then carry a dash through the red strips and dash again. |
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
-| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
+| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers and unlock the gold case. You walk back to the train. |
 
 ### The yellow stripes
 
@@ -58,7 +58,7 @@ At four of the landmarks, power the equipment to put the moving light to work.
 - **Signal works** — Lead a pursuer into the green beam to interrupt its attack.
 - **Mooring field** — Walk with the amber pool to warm up as you wait for the parachute.
 - **Lux cinema** — Keep clear of the projected skater. The crowd follows the film onto the live strip.
-- **Polar lens** — The green scan chills anything hunting you. Use the controls again to get home.
+- **Polar lens** — The green scan chills anything hunting you. You walk home.
 
 ## What follows you home
 
