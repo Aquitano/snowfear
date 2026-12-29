@@ -54,7 +54,7 @@ pub(super) fn aimed_at(stop: Stop, t: f32) -> Option<Beam> {
         }
         // Keep the projection on the open film strip, between the two rows of streetlights.
         Stop::Boulevard => (
-            Vec3::new(0., 49., 49.),
+            Vec3::new(0., 52., 56.),
             Vec2::new(65. * sin(t * 0.76), 96.),
             26.,
         ),

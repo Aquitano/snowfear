@@ -1,4 +1,4 @@
-//! The last cinema on the line and a cluster of flats above the night market.
+//! The last cinema on the line and the pharmacy at the night market.
 
 use super::*;
 
@@ -62,7 +62,11 @@ pub(super) fn cinema() -> Model {
             .cuboid(q(-41., 37., 23.), q(-31., 38., 36.), LIGHT)
             .cuboid(q(-42., 37., 21.), q(-30., 40., 24.), EDGE);
     }
+    // The projector hangs from the lip of the canopy, above head height.
     m = m
+        .cuboid([-5., 42., 53.], [5., 49., 59.], IRONWORK)
+        .cylinder([0., 49., 56.], 1, 3., 2., COPPER)
+        .cylinder([0., 51., 56.], 1, 2., 1., LIGHT)
         .cuboid([1., 10., 78.], [35., 37., 169.], NIGHT)
         .cuboid([-2., 6., 168.], [38., 40., 173.], EDGE)
         .cuboid([4., 9., 173.], [32., 36., 178.], NEON);
