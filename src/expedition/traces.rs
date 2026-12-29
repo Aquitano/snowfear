@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_stay_off_the_platform_signals_and_working_tiles() {
+    fn tracks_cross_the_service_road_but_spare_signals_and_working_tiles() {
         for stop in Stop::ALL {
             assert!(!stops::takes_prints(stop, Vec2::new(4.5, 7.5)));
             if let Some(at) = districts::point(stop, b'!') {
@@ -119,7 +119,7 @@ mod tests {
             }
             if districts::square(stop).is_some() {
                 let road = Vec2::new(14.5, districts::LINE as f32 - 4.5);
-                assert!(!stops::takes_prints(stop, road));
+                assert!(stops::takes_prints(stop, road));
                 if let Some(at) = districts::point(stop, b':') {
                     assert!(!stops::takes_prints(stop, at));
                 }

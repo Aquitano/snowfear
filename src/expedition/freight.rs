@@ -22,6 +22,8 @@ pub struct Freight {
     used: [bool; SEATS],
     loads: VecDeque<Vec<Loot>>,
     elapsed: f32,
+    /// Seconds left on the receiving post's lamp.
+    receipt: f32,
 }
 
 impl Freight {
@@ -78,6 +80,7 @@ pub(super) fn dispatch(run: &mut Run) {
 
 pub(super) fn arrive(run: &mut Run, dt: f32) -> Option<usize> {
     let line = &mut run.expedition.freight;
+    line.receipt = (line.receipt - dt).max(0.);
     if line.loads.is_empty() {
         return None;
     }
@@ -85,7 +88,9 @@ pub(super) fn arrive(run: &mut Run, dt: f32) -> Option<usize> {
     if line.elapsed < TRIP {
         return None;
     }
-    run.unload_freight()
+    let pieces = run.unload_freight()?;
+    run.expedition.freight.receipt = 3.;
+    Some(pieces)
 }
 
 /// The rail passes above the whole road. The post behind the platform
@@ -98,6 +103,9 @@ pub struct Carrier {
 
 #[derive(Component)]
 pub struct Office(Land);
+
+#[derive(Component)]
+pub struct Landing;
 
 const TRACK: f32 = 91.;
 
@@ -175,14 +183,31 @@ impl Carrier {
 pub fn show(
     run: Res<Run>,
     own: Res<Own>,
+    art: Res<Art>,
     mut carriers: Query<(&Carrier, &mut Pos, &mut Nudge, &mut Visibility, &mut Glow)>,
     mut offices: Query<(&Office, &mut Glow), Without<Carrier>>,
+    mut posts: Query<
+        (&mut Sprite, &mut Anchor, &mut Glow),
+        (With<Landing>, Without<Office>, Without<Carrier>),
+    >,
 ) {
     let Some(_) = district(&run) else {
         return;
     };
     let line = &run.expedition.freight;
     let rolling = line.in_transit();
+    for (mut sprite, mut anchor, mut light) in &mut posts {
+        let signal = line.receipt.min(1.);
+        let lit = signal > 0.;
+        if lit != (light.power > 0.) {
+            let look = Look::Freight(Part::Landing(lit));
+            art.repaint(look, sprite.color, &mut sprite, &mut anchor);
+        }
+        light.power = 2. * signal;
+        if let Some(halo) = &mut light.halo {
+            halo.power = 0.8 * signal;
+        }
+    }
     for (carrier, mut pos, mut order, mut visibility, mut light) in &mut carriers {
         *visibility = if rolling {
             Visibility::Inherited
@@ -222,6 +247,23 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_post_lights_for_each_arrival_even_with_another_car_waiting() {
+        let mut run = Run::new(1, default());
+        run.expedition.freight.send(0, &mut vec![Loot::Coal]);
+        assert_eq!(arrive(&mut run, 1.), None);
+        run.expedition.freight.send(1, &mut vec![Loot::Wood]);
+        assert_eq!(run.expedition.freight.receipt, 0.);
+        assert_eq!(arrive(&mut run, TRIP), Some(1));
+        assert!(run.expedition.freight.receipt > 0.);
+        assert_eq!(arrive(&mut run, 4.), None);
+        assert_eq!(run.expedition.freight.receipt, 0.);
+        assert_eq!(arrive(&mut run, 1.), Some(1));
+        assert!(run.expedition.freight.receipt > 0.);
+        assert_eq!(arrive(&mut run, 4.), None);
+        assert_eq!(run.expedition.freight.receipt, 0.);
+    }
 
     #[test]
     fn a_box_in_transit_and_a_queued_box_both_board_on_departure() {

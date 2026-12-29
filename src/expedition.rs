@@ -7,7 +7,12 @@ pub mod album;
 pub mod breakables;
 pub mod flocks;
 pub mod freight;
-pub mod guides;
+// The legacy film scene still names this component in its query.
+#[cfg(all(test, feature = "measure"))]
+pub mod guides {
+    #[derive(bevy::prelude::Component)]
+    pub struct Guide;
+}
 pub mod kit;
 pub mod lights;
 pub mod searchlight;
@@ -301,7 +306,6 @@ pub fn use_device(
         }
         Device::Cache => {
             run.expedition.opened = true;
-            guides::send(&mut commands, &art, &ground, stop, player.who, at, pos.tile);
             let new_tool = run.kit.unlock(land, player.who);
             // These are handed over at the player's feet. Scattering the embers
             // like combat drops can send them behind the walls of a small vault.

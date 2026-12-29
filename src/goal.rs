@@ -2,12 +2,9 @@
 
 use crate::{
     art::icons::Icon,
-    cold::Stage,
-    fire::Notch,
     interact::Action,
     learn::Recipe,
-    pit::Drill,
-    run::{Journey, Loot, Run, Socket},
+    run::{Loot, Run, Socket},
     train::{Cost, Kind},
 };
 
@@ -296,30 +293,14 @@ pub fn missing(run: &Run, socket: Socket) -> Option<String> {
     })
 }
 
-/// A place that is worth an arrow, because it is urgent or nobody could know it yet.
+/// Show the stove on the first start and the way aboard when the crew calls.
 pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
-    let is_freezing = Stage::of(run.warmth_share()) >= Stage::Freezing;
-    let is_docked = matches!(run.journey, Journey::Docked(_));
-    match aboard {
-        true if run.fire.awake == 0.0 => Some(Action::Stove),
-        true if run.me.is_wounded => Some(Action::Stove),
-        true if run.is_too_late_to_choose() && !run.is_shut_in() => Some(Action::Lever),
-        true if run.is_draughty => Some(Action::Window),
-        true if run.drill == Drill::IceAhead && !run.is_burning() => Some(Action::Stove),
-        true if run.drill == Drill::IceAhead && run.fire.notch != Notch::Full => {
-            Some(Action::Regulator)
-        }
-        // Nobody can know where it goes before they have done it once.
-        true if run.trips == 0 && !run.me.bag.is_empty() || run.is_bag_full() => {
-            Some(Action::Stores)
-        }
-        true if is_docked && run.trips == 0 && run.wood + run.scrap == 0 => Some(Action::StepOut),
-        false if run.rival.is_beside() && !run.rival.is_last() => Some(Action::Coupling),
-        false if is_docked && (run.whistle > 0.0 || is_freezing || run.is_bag_full()) => {
-            Some(Action::Board)
-        }
-        false => run.hinted(),
-        true => None,
+    if aboard && run.awaits_first_coal() {
+        Some(Action::Stove)
+    } else if !aboard && run.is_docked() && run.whistle > 0. {
+        Some(Action::Board)
+    } else {
+        None
     }
 }
 
@@ -327,6 +308,17 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
 mod tests {
     use super::*;
     use crate::{arms::Gun, legacy::Legacy, run::BENCHES};
+
+    #[test]
+    fn a_full_bag_does_not_call_the_player_back_or_point_at_the_stores() {
+        let mut run = Run::new(1, Legacy::default());
+        assert_eq!(marked(&run, true), Some(Action::Stove));
+        run.tally.coal_burnt = 1;
+        run.journey = crate::run::Journey::Docked(crate::stops::Stop::Village);
+        run.me.bag = vec![Loot::Wood; run.bag_size()];
+        assert_eq!(marked(&run, true), None);
+        assert_eq!(marked(&run, false), None);
+    }
 
     #[test]
     fn a_goal_counts_what_is_carried_stored_and_paid() {
