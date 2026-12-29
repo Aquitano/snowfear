@@ -7,18 +7,22 @@ const BARK: Material = plain(DARK_WOOD).grimy(0.72).snowed(0.45);
 const NEEDLE: Material = textured(NEEDLES, Texture::Eaten(GREEN, 0.21)).snowed(0.6);
 const SAP: Material = textured(JADE, Texture::Glowing);
 
-/// The toothed rim just clips the iron flume. The chute carries freshly
-/// peeled trunks to the illuminated cutting floor on the other side.
+/// The race turns the pump shaft. The saw feeds its offcuts to the
+/// firebox beside the door, with the hot return running under the grates.
 pub(super) fn woodmill() -> Model {
     let mut m = Model::new()
         .shadow([0., 0.], [56., 53.])
-        .cuboid([-41., -36., 0.], [41., 36., 8.], SANDSTONE)
-        .cuboid([-43., -36., 8.], [20., 34., 71.], OAK)
+        .cuboid([-41., -36., 0.], [24., 36., 8.], SANDSTONE)
+        .cuboid([-43., -36., 3.], [20., 34., 71.], OAK)
         .cuboid([-40., -37., 48.], [21., 35., 65.], LIGHT)
         .cuboid([-46., -40., 66.], [24., 38., 72.], SLATE)
         .cuboid([-40., -28., 72.], [-3., 0., 105.], OAK)
         .cuboid([-38., -26., 84.], [-2., 1., 98.], LIGHT)
-        .cuboid([25., -52., 1.], [47., 51., 5.], CRYSTAL)
+        .cuboid(
+            [25., -52., 1.],
+            [47., 51., 10.],
+            textured(TEAL, Texture::Pane(3)),
+        )
         .cuboid([24., -52., 5.], [26., 51., 12.], EDGE)
         .cuboid([46., -52., 5.], [49., 51., 12.], EDGE)
         .cylinder([-30., -20., 95.], 2, 5., 51., IRONWORK)
@@ -46,26 +50,37 @@ pub(super) fn woodmill() -> Model {
         30.,
         IRONWORK,
     );
-    for x in [-23., 2.] {
-        m = m.cylinder([x, 46., 3.], 2, 3.8, 24., BARK).capsule(
-            [x, 27., 37.],
-            [x, 58., 17.],
-            3.,
-            IRONWORK,
-        );
+    // The log deck runs along the back wall, clear of the front steps.
+    for x in [-34., 12.] {
+        m = m.cuboid([x, -51., 0.], [x + 4., -32., 14.], BARK);
     }
-    for i in 0..4 {
-        let y = 33. + i as f32 * 9.;
-        let z = 44. - i as f32 * 5.;
-        m = m.cylinder([-36., y, z], 0, 4.7, 51., BARK).cylinder(
-            [15., y, z],
+    for (y, z) in [(-40., 19.), (-50., 19.), (-45., 28.)] {
+        m = m.cylinder([-45., y, z], 0, 5., 63., BARK).cylinder(
+            [18., y, z],
             0,
             4.,
-            1.2,
+            1.,
             plain(WOOD),
         );
     }
-    m.cuboid([-28., 37., 50.], [11., 39., 57.], SAP)
+    m = service_door(m, -24., 35., PAINT);
+    // Ash pan, fire bars and a sloping feed full of pale split ends.
+    m = m
+        .cuboid([-6., 33., 2.], [20., 41., 36.], IRONWORK)
+        .cuboid([-4., 41., 7.], [18., 43., 10.], EDGE)
+        .cuboid([-2., 41., 14.], [16., 42., 26.], HOT)
+        .cuboid([-4., 40., 30.], [18., 45., 34.], EDGE);
+    for x in [0., 5., 10., 15.] {
+        m = m.cylinder([x, 43., 13.], 2, 1., 14., IRONWORK).capsule(
+            [x, 34., 36.],
+            [x, 41., 41. + x % 4.],
+            2.3,
+            plain(WOOD),
+        );
+    }
+    m.capsule([19., 37., 29.], [23., 37., 29.], 2.4, COPPER)
+        .cylinder([23., 37., 0.], 2, 2.4, 29., COPPER)
+        .cylinder([23., 37., 1.], 2, 4., 5., EDGE)
 }
 
 /// The third tin left a clean patch on the sill.
