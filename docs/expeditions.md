@@ -35,7 +35,7 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
 | City | High station, Lux cinema, terminal market | Ride the handcar in either direction. Restore the power, then carry a dash through the red strips and dash again. |
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
-| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
+| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers and unlock the gold case. After opening it, hold **G** and follow the pink trail back to the train. |
 
 ### The yellow stripes
 

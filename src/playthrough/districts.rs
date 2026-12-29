@@ -122,7 +122,7 @@ fn the_airship_drops_its_cargo_and_the_drill_opens_the_ice() {
 }
 
 #[test]
-fn the_institute_switch_reverses_the_field_then_calls_you_home() {
+fn the_institute_switch_reverses_the_field_and_leaves_you_on_foot() {
     let mut game = visit(KeyCode::Digit0, Stop::Laboratory);
     let here = game.place();
     let mark = point(Stop::Laboratory, b':').unwrap();
@@ -134,11 +134,12 @@ fn the_institute_switch_reverses_the_field_then_calls_you_home() {
     game.tap(KeyCode::KeyE);
     assert_eq!(game.place(), here);
     assert_eq!(speed(&mut game), 1.);
-    // A tap too many calls nobody away.
+    assert_ne!(game.target_action(), Some(Action::Device(Device::Control)));
     game.tap(KeyCode::KeyE);
     assert_eq!(game.place(), here);
     game.hold(KeyCode::KeyE, 0.7);
-    assert_eq!(game.place(), Vec2::new(5.5, crate::train::DOOR_Y));
+    assert!(game.player().tram.is_none());
+    assert_eq!(game.place(), here);
     assert!(!game.player().aboard);
 }
 

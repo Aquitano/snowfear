@@ -516,9 +516,7 @@ fn symbol(action: Action, run: &Run) -> Option<Mark> {
         Action::Device(Device::Cache) if run.expedition.active && !run.expedition.opened => {
             Some(Mark::Target)
         }
-        Action::Device(device @ (Device::Tram { .. } | Device::Control)) if device.offered(run) => {
-            Some(Mark::Option)
-        }
+        Action::Device(device @ Device::Tram { .. }) if device.offered(run) => Some(Mark::Option),
         _ => None,
     }
 }
