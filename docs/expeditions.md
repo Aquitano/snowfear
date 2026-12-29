@@ -73,7 +73,7 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 | Grapnel | Waste | Aim down a clear lane and reel yourself forward up to seven tiles. A blocked throw keeps your charge. |
 | Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
 | Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
-| Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
+| Rescue line | Institute | Plant it at a safe spot. A rescue line pays out as you walk. Press **C** again to reel back along the cable. If a door cuts you off, reopen it and press **C** again. The core takes both hands. |
 
 ## Between the windows
 
@@ -86,7 +86,7 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 | Waste | Flare rack | 2 / 3 | Enter this car with no flares to take a spare. Each player gets one per stop. |
 | City | Launch coil | 1 / 3 | Hang it by your usual exit. Crossing that car’s step on the way out readies your dash. |
 | Ice | Brine coils | 2 / 3 | Boarders slow down when they enter this car. The chill follows them for four seconds. |
-| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. A planted beacon must be recalled first. |
+| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. Reel in any rescue line first. |
 
 ## The watch
 
