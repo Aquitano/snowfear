@@ -39,6 +39,7 @@ use crate::{
         models::PUSHED,
         monuments::freight,
         raster::{Shell, grain, upright},
+        reactor::Unit,
         shells::shell_of,
     },
     body::{Above, Stance},
@@ -967,6 +968,10 @@ pub(super) fn set_up(
             }
             // From outside the bellows are around it.
             Look::Gangway if !is_inside => {}
+            // On a direct hit the sleeve comes down around the camera. Leave
+            // the hot rod in the floor, the sparks and the warning in sight.
+            Look::Plant(Unit::Plunger)
+                if at.y < gaze.eyes.y + 0.5 && at.xz().distance(gaze.eyes.xz()) < 0.8 => {}
             // It is in the own hands.
             Look::CoreCase if run.carries_the_core() && away < 2.6 => {}
             // One sees the own bar itself.
@@ -1031,7 +1036,7 @@ pub(super) fn set_up(
                 // Give the shapes of the attack warnings a head start.
                 // And those of its next phase as well, long before it breaks.
                 let next = match look {
-                    Look::Plant(crate::art::reactor::Unit::Folded) => Some(0),
+                    Look::Plant(Unit::Folded) => Some(0),
                     Look::Custodian(_, worn @ 0..2, _) => Some(worn + 1),
                     _ => None,
                 };
