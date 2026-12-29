@@ -19,7 +19,7 @@ pub fn colour(land: Land) -> Vec3 {
         Land::Woods => Vec3::new(0.35, 1., 0.64),
         Land::Works => Vec3::new(1., 0.37, 0.1),
         Land::Waste => Vec3::new(1., 0.81, 0.32),
-        Land::City => Vec3::new(1., 0.2, 0.28),
+        Land::City => Vec3::new(1., 0.58, 0.16),
         Land::Ice => Vec3::new(0.2, 0.77, 1.),
         Land::Institute => Vec3::new(0.68, 0.42, 1.),
     }

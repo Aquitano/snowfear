@@ -95,7 +95,7 @@ fn itinerary(size: IVec2, land: Land, t: f32) -> Scene {
             0x3c3159, 0xc45c52, 0xffd789, 0xa4564c, 0x673a4b, 0x23152e, 0xffb345,
         ],
         Land::City => [
-            0x110e31, 0x742766, 0xff696b, 0x59235c, 0x2a1555, 0x0d1026, 0xfe619a,
+            0x110e31, 0x5a3350, 0xffa24a, 0x4a2f55, 0x2a1f4d, 0x0d1026, 0xffb04a,
         ],
         Land::Ice => [
             0x080e33, 0x1e4478, 0x77ddf8, 0x3461a8, 0x253667, 0x091530, 0x79eeff,
@@ -832,11 +832,11 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
     let violet = 0x291946;
     let purple = 0x180f31;
     let inky = 0x0b102c;
-    let rose = 0xff4a88;
-    let bulb = 0xffb299;
+    let neon = 0xffa52e;
+    let bulb = 0xffd9a0;
     let ice = 0x6cdcfa;
     let hero = x + 14;
-    clouds(s, y, t * 0.37, 0x362355, 0xd5599b);
+    clouds(s, y, t * 0.37, 0x2c2850, 0xb0704a);
     // Two skylines in the haze. A handful of rooms are still heated.
     for pass in 0..2 {
         let w = 12 + 8 * pass;
@@ -844,11 +844,11 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
             let seed = hash(i + 43 * pass);
             let u = i * w;
             let h = seed % 51 + 28;
-            let tint = if pass == 0 { 0x6e3268 } else { 0x482157 };
+            let tint = if pass == 0 { 0x45345c } else { 0x33284e };
             s.bar(u, y - h, w - 1, h, tint);
             s.bar(u + 4, y - h - 5, 6, 6, tint);
             s.bar(u + 6, y - h - 11, 1, 7, tint);
-            s.ink(u + 6, y - h - 11, 0xf87a77);
+            s.ink(u + 6, y - h - 11, 0xffb04a);
             for row in 0..h / 4 {
                 for col in 0..w / 4 {
                     let lamp = hash(81 * i + row * 71 + 7 * col) % 11;
@@ -858,7 +858,7 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
                             y - h + row * 4 + 2,
                             2,
                             2,
-                            if lamp == 8 { 0xd77689 } else { 0x984d8b },
+                            if lamp == 8 { 0xe0a050 } else { 0x80603f },
                         );
                     }
                 }
@@ -878,7 +878,7 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
                 s.tint(
                     beam + k,
                     base - j,
-                    0xffdffd,
+                    0xfff0cf,
                     (1. - j as f32 / base as f32) * 0.46 * edge,
                 );
             }
@@ -894,41 +894,41 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
             for j in 0..(width / 4 - 1) {
                 let on = hash(offset * 11 + 23 * i + 59 * j) % 5;
                 let lit = match on {
-                    0 => 0xdc6e88,
-                    1 => 0x82386d,
+                    0 => 0xf0ac4a,
+                    1 => 0x7a5230,
                     2 => 0x4863a5,
                     _ => 0x40255d,
                 };
                 s.bar(u - width / 2 + j * 4 + 3, y - height + 6 * i + 1, 2, 4, lit);
             }
         }
-        let sign = if offset > 0 { ice } else { rose };
+        let sign = if offset > 0 { ice } else { neon };
         s.bar(u + width / 2 - 3, y - height - 3, 1, height / 2, sign);
         s.bar(u - 5, y - height - 4, 9, 1, sign);
         s.ray(u, y - height - 19, 6, sign);
     }
     // An enamel tower with three setbacks. A second colour runs up
-    // through the middle as the pink light runs down the outside.
+    // through the middle as the amber light runs down the outside.
     let crown = y - 120;
-    s.bar(hero, crown - 22, 1, 31, 0xb38dcc);
-    s.ray(hero, crown - 21, 10, rose);
+    s.bar(hero, crown - 22, 1, 31, 0xa5a0bc);
+    s.ray(hero, crown - 21, 10, neon);
     for (rise, w) in [(0, 9), (8, 17), (19, 29), (44, 41)] {
         let v = crown + rise;
         let left = hero - w / 2;
         s.bar(left, v, w, y - v, purple);
-        s.bar(left + 1, v + 2, w - 2, 2, rose);
+        s.bar(left + 1, v + 2, w - 2, 2, neon);
         s.bar(left + 2, v + 2, w - 4, 1, 0xffd7b1);
         for j in 0..w / 5 {
-            let red = if j % 3 == 1 { 0xff4b87 } else { 0x903165 };
+            let red = if j % 3 == 1 { 0xffa52e } else { 0x8a4a0e };
             s.bar(left + 2 + 5 * j, v + 5, 2, 32, red);
         }
         for u in [left + 1, left + w - 2] {
             s.bar(u, v + 1, 1, 23, bulb);
-            s.light(u, v, 10, rose, 0.68);
+            s.light(u, v, 10, neon, 0.68);
         }
     }
     for u in [hero - 2, hero + 1] {
-        s.bar(u, crown, 2, 80, 0x78358d);
+        s.bar(u, crown, 2, 80, 0x4a3f70);
         s.bar(u, crown, 1, 77, 0x9be5ff);
     }
     for i in 0..6 {
@@ -944,14 +944,14 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
             y - 35 - 2 * i,
             80 - 2 * i,
             1,
-            if i % 2 == 0 { rose } else { 0xffb893 },
+            if i % 2 == 0 { neon } else { 0xffd9a0 },
         );
     }
     let bottom = y - 29;
     s.bar(front - 10, bottom - 39, 21, 41, purple);
-    s.bar(front - 8, bottom - 39, 17, 40, 0xff3f76);
-    s.bar(front - 7, bottom - 38, 15, 37, 0x3e134e);
-    s.light(front, bottom - 21, 28, rose, 0.43);
+    s.bar(front - 8, bottom - 39, 17, 40, 0xffa52e);
+    s.bar(front - 7, bottom - 38, 15, 37, 0x2a1a3a);
+    s.light(front, bottom - 21, 28, neon, 0.43);
     for (row, bits) in [4, 4, 4, 4, 7, 0, 5, 5, 5, 5, 7, 0, 5, 5, 2, 5, 5]
         .into_iter()
         .enumerate()
@@ -992,7 +992,7 @@ fn boulevard(s: &mut Scene, x: i32, y: i32, t: f32) {
     s.bar(0, y - 9, s.width, 6, inky);
     s.bar(0, y - 9, s.width, 1, 0x5ca7dc);
     for u in (0..s.width).step_by(35) {
-        s.ray(u, y - 5, 6, rose);
+        s.ray(u, y - 5, 6, neon);
     }
 }
 fn shelf(s: &mut Scene, x: i32, y: i32, t: f32) {

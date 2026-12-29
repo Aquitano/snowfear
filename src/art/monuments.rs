@@ -55,7 +55,7 @@ pub fn ink(land: Land) -> Ramp {
         Land::Woods => JADE,
         Land::Works => EMBER,
         Land::Waste => LEMON,
-        Land::City => FLARE,
+        Land::City => AMBER,
         Land::Ice => AZURE,
         Land::Institute => VIOLET,
     }
@@ -660,7 +660,7 @@ fn viaduct() -> Model {
         .cuboid(
             [-33., -19., 57.],
             [33., 19., 59.],
-            textured(FLARE, Texture::Glowing),
+            textured(AMBER, Texture::Glowing),
         )
         .cuboid([-28., -12., 60.], [28., 12., 66.], PAINT)
         .cuboid([-27., -11., 66.], [27., 11., 79.], LIGHT)

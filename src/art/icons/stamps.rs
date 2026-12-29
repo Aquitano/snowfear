@@ -18,7 +18,7 @@ fn print(stop: Stop, saved: bool) -> Image {
             Land::Works => [0x58241d, 0xf5b858, 0xfffcce],
             Land::Woods => [0x173b38, 0x7ad5a3, 0xfffbc1],
             Land::Waste => [0x513824, 0xe3ce94, 0xfffdea],
-            Land::City => [0x54223d, 0xef8d94, 0xffefcd],
+            Land::City => [0x4a2c12, 0xf0ac4a, 0xffefcd],
             Land::Ice => [0x183656, 0x83ccde, 0xfffee4],
             Land::Institute => [0x342551, 0xb5a6e2, 0xffffee],
         }

@@ -97,7 +97,7 @@ pub(super) fn forecourt(stop: Stop, p: Vec2, grit: f32, snow: f32) -> Option<u32
             } else if (54.0..72.).contains(&v) && seam(x, 6.) {
                 ground(WOOD, 3.)
             } else if stripe(u + v, 80.) || stripe(u + v, 86.) {
-                rim(FLARE)
+                rim(AMBER)
             } else if v > 49. {
                 metal(x)
             } else if u < 78. {

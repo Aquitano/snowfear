@@ -2,7 +2,7 @@
 
 use super::*;
 
-const NEON: Material = textured(FLARE, Texture::Glowing);
+const NEON: Material = textured(AMBER, Texture::Glowing);
 const NIGHT: Material = textured(DENIM, Texture::Plates(12., 9.)).snowed(0.55);
 const WINDOWS: Material = textured(GLASS, Texture::Pane(5));
 
