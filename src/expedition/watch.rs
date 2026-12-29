@@ -343,6 +343,7 @@ pub fn defend(
     for (source, from) in repairs {
         for (id, mut unit, pos, _) in &mut units {
             if id == source
+                || !unit.breed.is_mechanical()
                 || unit.aboard
                 || !unit.can_be_hurt()
                 || !unit.is_hunting()
