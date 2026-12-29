@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, apart, cap, column,
-    enamel::Plate,
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, Tight, apart, cap, column,
+    enamel::{CHAIN_INSET, CHAIN_WIDTH, Plate},
     friend::{OnlyAlone, spawn_places},
     full_screen, ink, lettering, light_the_row,
     pages::{Pick, Sheet},
@@ -322,7 +322,14 @@ fn spawn_list(
             | MenuKind::Sound { in_round: false }
     );
     let room = Node {
-        padding: UiRect::all(px(if is_in_the_corner { 10 } else { 0 })),
+        padding: match kind {
+            MenuKind::Title => UiRect {
+                top: px(0),
+                ..UiRect::all(px(6))
+            },
+            _ if is_in_the_corner => UiRect::all(px(10)),
+            _ => UiRect::all(px(0)),
+        },
         justify_content: if is_in_the_corner {
             JustifyContent::FlexEnd
         } else {
@@ -348,19 +355,22 @@ fn spawn_list(
             if matches!(kind, MenuKind::Title | MenuKind::Together) {
                 spawn_places(room, font);
             }
-            if kind == MenuKind::Title && crate::tryout::IS_IN {
-                spawn_tour(room, font, art);
+            if kind == MenuKind::Title {
+                if crate::tryout::IS_IN {
+                    spawn_tour(room, font, art);
+                }
+                spawn_title(room, font, choices, legacy);
+                return;
             }
-            let is_title = kind == MenuKind::Title;
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
                     min_width: px(176),
-                    padding: UiRect::all(px(if is_title { 10 } else { 14 })),
-                    ..column(if is_title { 5.0 } else { 8.0 })
+                    padding: UiRect::all(px(14)),
+                    ..column(8.0)
                 },
             ));
-            // A click beside the title does nothing, and one beside the others leaves them.
+            // A click beside a page in the middle leaves it.
             if !is_in_the_corner {
                 page.insert(Sheet);
             }
@@ -377,21 +387,18 @@ fn spawn_list(
                     spawn_trophies(page, font, art, trophies, choices);
                     return;
                 }
-                spawn_head(page, font, kind, legacy);
+                spawn_head(page, font, kind);
                 if kind == MenuKind::Controls {
                     spawn_keys(page, font);
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
                     _ if kind == MenuKind::Lands => (14.0, 1.0),
-                    ..8 if is_title => (18.0, 2.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
                 };
-                let mut ordered: Vec<_> = choices.iter().enumerate().collect();
-                // The one about a newer version is the last one, but stands on top.
-                ordered.sort_by_key(|it| *it.1 != Choice::Update);
+                let ordered: Vec<_> = choices.iter().enumerate().collect();
                 // The long debug pages are two short columns, so every action stays on screen.
                 let column_height = match ordered.len() {
                     11.. => ordered.len().div_ceil(2),
@@ -406,21 +413,6 @@ fn spawn_list(
                         });
                     }
                 });
-                if is_title {
-                    // A home build says which release it comes after.
-                    let version = Version::here().map(|version| version.to_string());
-                    let version =
-                        version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
-                    if let Some(version) = version {
-                        page.spawn((
-                            lettering(font, &version, 1.0, DIM),
-                            Node {
-                                align_self: AlignSelf::FlexEnd,
-                                ..default()
-                            },
-                        ));
-                    }
-                }
                 if kind == MenuKind::Lands {
                     page.spawn(column(2.0)).with_children(|lines| {
                         for index in 0..4 {
@@ -438,6 +430,103 @@ fn spawn_list(
                 }
             });
         });
+}
+
+fn spawn_title(room: &mut ChildSpawnerCommands, font: &Font, choices: &[Choice], legacy: &Legacy) {
+    fn note(font: &Font, line: &str, color: Color) -> impl Bundle {
+        (
+            Tight,
+            lettering(font, line, 1., color),
+            TextLayout::justify(Justify::Center),
+        )
+    }
+
+    // Leave the left side for all four seats, or for the solo tour, even at 640 by 360.
+    room.spawn(Node {
+        width: px(184),
+        max_width: percent(44),
+        height: percent(100),
+        ..column(0.)
+    })
+    .with_children(|hanger| {
+        hanger
+            .spawn(Node {
+                flex_grow: 1.,
+                flex_basis: px(0),
+                min_height: px(10),
+                justify_content: JustifyContent::SpaceBetween,
+                padding: UiRect::horizontal(px(CHAIN_INSET)),
+                ..default()
+            })
+            .with_children(|chains| {
+                for _ in 0..2 {
+                    chains.spawn((
+                        Plate::Chain.node(),
+                        Node {
+                            width: px(CHAIN_WIDTH),
+                            ..default()
+                        },
+                    ));
+                }
+            });
+        hanger
+            .spawn((
+                Plate::Board.node(),
+                Node {
+                    min_height: px(0),
+                    padding: UiRect::all(px(8)),
+                    ..column(1.)
+                },
+            ))
+            .with_children(|board| {
+                board
+                    .spawn((
+                        Plate::Sign.node(),
+                        Node {
+                            flex_shrink: 0.,
+                            justify_content: JustifyContent::Center,
+                            padding: UiRect::vertical(px(1)),
+                            ..default()
+                        },
+                    ))
+                    .with_child((Tight, sized_ink(font, MenuKind::Title.title(), 3., INK)));
+
+                if legacy.rounds > 0 {
+                    board.spawn((OnlyAlone, note(font, &whose_train(legacy), REFUSED)));
+                    let record = record(legacy);
+                    if !record.is_empty() {
+                        board.spawn((OnlyAlone, note(font, &record, DIM)));
+                    }
+                }
+                board.spawn((Word::News, note(font, "", ACCENT)));
+
+                // The update comes first on the board but last under the cursor.
+                let mut ordered: Vec<_> = choices.iter().enumerate().collect();
+                ordered.sort_by_key(|it| *it.1 != Choice::Update);
+                for (index, choice) in ordered {
+                    // The full row takes the click. Its extra height gives way to the rival's warning.
+                    board
+                        .spawn((
+                            Pick(index),
+                            Plate::Row { lit: false }.node(),
+                            Node {
+                                height: px(19),
+                                justify_content: JustifyContent::Center,
+                                ..row(0.)
+                            },
+                        ))
+                        .with_child((Word::Label(index), note(font, choice.label(), TEXT)));
+                }
+
+                // A home build says which release it comes after.
+                let version = Version::here().map(|version| version.to_string());
+                let version =
+                    version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
+                if let Some(version) = version {
+                    board.spawn(note(font, &version, DIM));
+                }
+            });
+    });
 }
 
 /// In the solo test build the station platform doubles as a route selector.
@@ -524,22 +613,18 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
     });
 }
 
-fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, legacy: &Legacy) {
-    let is_title = kind == MenuKind::Title;
+fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind) {
     page.spawn(row(5.0)).with_children(|head| {
         head.spawn((
             Plate::Sign.node(),
             Node {
-                flex_grow: if is_title { 1. } else { 0. },
                 justify_content: JustifyContent::Center,
-                padding: UiRect::axes(px(8), px(if is_title { 0 } else { 1 })),
+                padding: UiRect::axes(px(8), px(1)),
                 ..default()
             },
         ))
         .with_children(|sign| {
-            if is_title {
-                sign.spawn(sized_ink(font, "SNOWFEAR", 3.0, INK));
-            } else if kind == MenuKind::Pause {
+            if kind == MenuKind::Pause {
                 sign.spawn((Word::Pause, ink(font, kind.title(), INK)));
             } else {
                 sign.spawn(ink(font, kind.title(), INK));
@@ -550,24 +635,19 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         spawn_progress(page, font);
         return;
     }
-    let lines = match kind {
-        MenuKind::Title if legacy.rounds > 0 => {
-            vec![(whose_train(legacy), REFUSED), (record(legacy), DIM)]
-        }
-        MenuKind::Friend => vec![(
+    let hint = match kind {
+        MenuKind::Friend => Some(
             "One invites. Friends copy the code and join. To play again without a code, \
-             both choose Remember crew in the lobby."
-                .into(),
-            TEXT,
-        )],
-        MenuKind::Title | MenuKind::Call | MenuKind::Together | MenuKind::Crew { .. } => Vec::new(),
+             both choose Remember crew in the lobby.",
+        ),
+        MenuKind::Call | MenuKind::Together | MenuKind::Crew { .. } => None,
         _ => return,
     };
     page.spawn(column(3.0)).with_children(|words| {
-        for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
+        if let Some(line) = hint {
             words.spawn((
                 OnlyAlone,
-                lettering(font, line, 1.0, *color),
+                lettering(font, line, 1.0, TEXT),
                 Node {
                     max_width: px(164),
                     ..default()
@@ -1011,7 +1091,7 @@ fn spawn_key(
 fn whose_train(legacy: &Legacy) -> String {
     match legacy.gun {
         Some(gun) => format!(
-            "You drive the train behind. You still have the {}.",
+            "You drive the train behind.\nYou still have the {}.",
             gun.recipe().name()
         ),
         None => "You drive the train behind.".into(),

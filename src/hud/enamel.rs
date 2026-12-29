@@ -18,6 +18,9 @@ pub enum Plate {
     Page,
     /// The same in a brass frame, for the one card that would be taken.
     Prize,
+    /// The timber behind the station sign, and the two chains it hangs from.
+    Board,
+    Chain,
     /// Dark enamel, for cards and tabs.
     Note,
     /// White enamel, like the signs on a platform.
@@ -80,6 +83,40 @@ impl Plate {
         };
         let frame = if self == Plate::Prize { &OCHRE } else { &HULL };
         match self {
+            Plate::Chain => {
+                // Count from the board so the last link always meets the iron fitting.
+                let link = CHAIN[from_end.y as usize % CHAIN.len()];
+                match link[at.x as usize % link.len()] {
+                    b'#' => (IRON[0], 255),
+                    b'+' => (IRON[4], 255),
+                    b'=' => (IRON[2], 255),
+                    _ => (0, 0),
+                }
+            }
+            Plate::Board => {
+                let side = at.x.min(from_end.x);
+                let hook = (side - CHAIN_INSET - CHAIN_WIDTH / 2).abs();
+                let colour = match edge {
+                    0 => IRON[0],
+                    _ if hook <= 1 && (3..=4).contains(&at.y) => BRASS[4],
+                    _ if hook <= 4 && at.y <= 7 => match (hook, at.y) {
+                        (4, _) | (_, 7) => IRON[0],
+                        (3, _) | (_, 6) => IRON[3],
+                        _ => IRON[1],
+                    },
+                    _ if let Some(level) = rivet(at, size, 3) => tone(&BRASS, level),
+                    1 => bevel(&BRASS, 2.5, 1.0),
+                    _ if side <= 5 => bevel(&IRON, 1.8, 0.4),
+                    2..=5 => tone(&WOOD, 1.6 + stains * 1.8),
+                    6 => DARK_WOOD[0],
+                    _ => match at.y % 20 {
+                        0 => DARK_WOOD[0],
+                        1 => WOOD[2],
+                        _ => tone(&WOOD, 0.6 + stains * 1.7),
+                    },
+                };
+                (colour, 255)
+            }
             Plate::Glass => match edge {
                 0 => (tone(&BRASS, 1.0), 120),
                 _ => (tone(&GLASS, 0.3), 160),
@@ -174,7 +211,11 @@ impl Plate {
     /// middle takes up the rest.
     fn draw(self, screen: UVec2, zoom: f32) -> Image {
         let size = (screen.as_vec2() / zoom).ceil().as_ivec2();
-        let (from, step) = (Vec2::new(size.x as f32, 0.0), Vec2::new(0.11, 0.17));
+        let from = Vec2::new(size.x as f32, 0.0);
+        let step = match self {
+            Plate::Board => Vec2::new(0.026, 0.65),
+            _ => Vec2::new(0.11, 0.17),
+        };
         let stains = raster::cloud_field(size.as_uvec2(), from, step);
         let small = draw(size.as_uvec2(), |at| {
             self.pixel(at, size, stains[(at.y * size.x + at.x) as usize])
@@ -267,6 +308,24 @@ pub fn paint_plates(
         }
     }
 }
+
+pub const CHAIN_INSET: i32 = 17;
+pub const CHAIN_WIDTH: i32 = 7;
+
+/// One repeat of the chain, read upwards from the board.
+#[rustfmt::skip]
+const CHAIN: [&[u8; CHAIN_WIDTH as usize]; 10] = [
+    b"..#+#..",
+    b".##=##.",
+    b"#++===#",
+    b"#+###=#",
+    b"#+#.#=#",
+    b"#+#.#=#",
+    b"#=###=#",
+    b"#==+==#",
+    b".##+##.",
+    b"..#=#..",
+];
 
 pub const MOUSE_SIZE: UVec2 = UVec2::new(11, 14);
 
