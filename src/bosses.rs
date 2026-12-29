@@ -56,6 +56,8 @@ pub struct Bout {
     pub count: u32,
     /// What the move is aimed at.
     pub aim: Vec2,
+    /// A distant shooter, and whether the answering move has started.
+    pub reply: Option<(usize, bool)>,
 }
 
 impl Bout {
