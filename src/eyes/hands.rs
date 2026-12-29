@@ -604,6 +604,7 @@ pub struct OwnHands {
     loading: f32,
     /// Seconds that the gun takes to be loaded this time.
     loads_for: f32,
+    breech: Breech,
     since_shot: f32,
     fired: Option<Gun>,
     shots: u32,
@@ -703,6 +704,14 @@ impl Sight<'_> {
 }
 
 impl OwnHands {
+    /// The gun may have been reloaded from above while the hands were out of view.
+    pub(super) fn watch_scattergun(&mut self, run: &Run) {
+        match run.me.held(Gun::Scattergun) {
+            Some(gun) => self.breech.see(gun.loaded),
+            None => self.breech = Breech::default(),
+        }
+    }
+
     /// Whether the bar goes from the left to the right.
     pub fn strikes_back(&self) -> bool {
         self.swing.is_back
@@ -1165,7 +1174,9 @@ impl OwnHands {
             on: left_on,
         };
         if loading > 0.0 && gun == Gun::Scattergun {
-            let shells = chambers(weapon, sight.run.me.rounds, share, slide, brings);
+            let shells = self
+                .breech
+                .chambers(sight.run.me.rounds, share, slide, brings);
             for (key, shell) in (keys::ROUNDS..).zip(shells) {
                 if let Some(place) = shell {
                     scene.pieces.push((key, Piece::Shell, frame * place));
@@ -1434,40 +1445,61 @@ fn mechanism(weapon: Held, cycle: f32) -> Option<Transform> {
     })
 }
 
-/// Only the fired shells come out. The extractor pulls them straight back
-/// until they clear the barrels, then they tumble apart. An unfired round
-/// stays in its chamber even when there is only one round in the pack.
-fn chambers(
-    weapon: Held,
-    reserve: u32,
-    share: f32,
-    slide: Transform,
-    fresh: Option<Transform>,
-) -> [Option<Transform>; 2] {
-    let fired = weapon.holds().saturating_sub(weapon.loaded);
-    [0, 1].map(|i| {
-        let side = if i == 0 { -2.5 } else { 2.5 };
-        let from = slide * Transform::from_translation(on_model([12.58, side, 6.]));
-        if i >= fired {
-            return Some(from);
+/// The left barrel fires first and the right one fills first. A drum feeds
+/// the same two chambers. Extra rounds stay inside it.
+#[derive(Default)]
+struct Breech {
+    /// Barrels without a live round, counted from the left.
+    missing: u32,
+    /// How many were already empty when the gun last closed.
+    empty: u32,
+}
+
+impl Breech {
+    fn see(&mut self, loaded: u32) {
+        let missing = 2_u32.saturating_sub(loaded);
+        if missing < self.missing {
+            self.empty = missing;
         }
-        if share < 0.32 {
-            let t = (share - 0.108 - 0.009 * i as f32).max(0.) * 5.;
-            let free = (t - 0.27).max(0.);
-            let leaves = Transform::from_translation(on_model([
-                -31. * t,
-                14. * side * free,
-                free * (17. - 16. * free),
-            ]))
-            .with_rotation(
-                Quat::from_rotation_y(side * free * 2.3) * Quat::from_rotation_z(-5.1 * free),
-            );
-            return Some(from * leaves);
-        }
-        fresh
-            .filter(|_| i < reserve)
-            .map(|at| at * Transform::from_translation(on_model([0., side, 0.])))
-    })
+        self.missing = missing;
+    }
+
+    /// The extractor pulls spent shells straight back until they clear
+    /// the barrels, then they tumble apart.
+    fn chambers(
+        &self,
+        reserve: u32,
+        share: f32,
+        slide: Transform,
+        fresh: Option<Transform>,
+    ) -> [Option<Transform>; 2] {
+        [0, 1].map(|i| {
+            let side = if i == 0 { -2.5 } else { 2.5 };
+            let from = slide * Transform::from_translation(on_model([12.58, side, 6.]));
+            if i >= self.missing {
+                return Some(from);
+            }
+            if share < 0.32 {
+                if i < self.empty {
+                    return None;
+                }
+                let t = (share - 0.108 - 0.009 * i as f32).max(0.) * 5.;
+                let free = (t - 0.27).max(0.);
+                let leaves = Transform::from_translation(on_model([
+                    -31. * t,
+                    14. * side * free,
+                    free * (17. - 16. * free),
+                ]))
+                .with_rotation(
+                    Quat::from_rotation_y(side * free * 2.3) * Quat::from_rotation_z(-5.1 * free),
+                );
+                return Some(from * leaves);
+            }
+            fresh
+                .filter(|_| self.missing - i <= reserve)
+                .map(|at| at * Transform::from_translation(on_model([0., side, 0.])))
+        })
+    }
 }
 
 /// The bolt of the rifle, this far drawn back. Says how far it is turned up as well.
@@ -1584,7 +1616,7 @@ fn loads(gun: Gun, share: f32) -> Loading {
                     _ => nowhere,
                 },
                 right: None,
-                brings: (0.33..0.93).contains(&share).then_some(rounds),
+                brings: (share >= 0.33).then_some(rounds),
             }
         }
         // The right hand draws the bolt back, the left one presses the rounds into the side gate.
@@ -1684,19 +1716,43 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_reload_keeps_the_live_shell_and_shows_only_what_the_pack_holds() {
-        let open = |loaded, share| {
-            let mut gun = Held::full(Gun::Scattergun);
-            gun.loaded = loaded;
-            let pose = loads(gun.gun, share);
-            chambers(gun, 1, share, pose.slide, pose.brings)
+    fn a_single_shell_stays_in_its_barrel_on_the_next_reload() {
+        let mut breech = Breech::default();
+        let mut open = |loaded, share| {
+            breech.see(loaded);
+            let pose = loads(Gun::Scattergun, share);
+            breech.chambers(1, share, pose.slide, pose.brings)
         };
-        let at_rest = open(1, 0.32);
-        assert_eq!(at_rest.iter().flatten().count(), 1);
+        let [empty, live] = open(0, 0.62);
+        // Found another round without firing. There is nothing to eject.
+        let [left, kept] = open(1, 0.2);
+        assert!(empty.is_none() && left.is_none());
+        let movement = live
+            .unwrap()
+            .translation
+            .distance(kept.unwrap().translation);
+        assert!(movement < 1e-5, "the live round moved {movement} tiles");
         let filled = open(1, 0.62);
-        assert_eq!(filled.iter().flatten().count(), 2);
-        assert_eq!(at_rest[1], filled[1]);
-        assert_eq!(open(0, 0.62).iter().flatten().count(), 1);
+        assert!(filled[0].is_some());
+        assert_eq!(filled[1], kept);
+        assert!(open(1, 0.95).iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn the_drum_feeds_the_barrels_before_the_reload() {
+        let mut gun = Held::full(Gun::Scattergun);
+        gun.parts[Part::Drum.place()] = Some(Part::Drum);
+        let mut breech = Breech::default();
+        let pose = loads(gun.gun, 0.32);
+        for loaded in (1..=gun.holds()).rev() {
+            breech.see(loaded);
+            let shells = breech.chambers(1, 0.32, pose.slide, pose.brings);
+            assert!(shells[1].is_some());
+            assert_eq!(shells[0].is_some(), loaded >= 2);
+        }
+        let pose = loads(gun.gun, 0.62);
+        let filled = breech.chambers(1, 0.62, pose.slide, pose.brings);
+        assert!(filled.iter().all(Option::is_some));
     }
 
     #[test]

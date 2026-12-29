@@ -979,9 +979,8 @@ fn ray_to(pixel: vec2<i32>, size: vec2<f32>) -> vec3<f32> {
 }
 
 // The paint of each kind but the first is written below zero in another channel.
-fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
-    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(size) - 1);
-    let texel = textureLoad(canvas, at, 0);
+// The ice sees the same surface even when the crosshair marks it.
+fn read_spot(texel: vec4<f32>) -> Spot {
     var spot = Spot(texel.rgb, THING, vec3<f32>(0.0), abs(texel.a));
     if texel.a < 0.0 && texel.r < 0.0 {
         spot.kind = HANDS;
@@ -998,6 +997,12 @@ fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
         spot.kind = MARKED;
         spot.paint.b = -texel.b - 1.0;
     }
+    return spot;
+}
+
+fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
+    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(size) - 1);
+    var spot = read_spot(textureLoad(canvas, at, 0));
     spot.place = lighting.eye.xyz + ray_to(at, size) * spot.far;
     return spot;
 }
@@ -1173,10 +1178,11 @@ fn in_the_ice(here: Spot, ray: vec3<f32>, normal: vec3<f32>, size: vec2<f32>) ->
         if texel.a <= 0.0 || behind < 0.0 || behind > 6.0 * step + 4.0 {
             continue;
         }
-        if texel.r < 0.0 {
-            paint = (-texel.rgb - 1.0) * 1.6;
-        } else if texel.g >= 0.0 && texel.b >= 0.0 {
-            let base = texel.rgb - 32.0 * floor(texel.rgb / 32.0);
+        let hit = read_spot(texel);
+        if hit.kind == GLOWS {
+            paint = hit.paint * 1.6;
+        } else if hit.kind != HAZE {
+            let base = hit.paint - 32.0 * floor(hit.paint / 32.0);
             paint = base * (lighting.fill.rgb + lighting.beam.rgb * 0.62);
         }
         break;

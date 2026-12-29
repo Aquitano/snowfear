@@ -237,6 +237,9 @@ pub struct Solid {
     material: Handle<Painted>,
     /// In tiles from where it stands, with y up.
     pub bounds: (Vec3, Vec3),
+    /// What the crosshair can pick out. Grass and needles can still enter
+    /// the picture at its edges, so only aiming uses the smaller box.
+    pub aim_bounds: (Vec3, Vec3),
     /// Its corners, three to a triangle.
     pub sides: Arc<[[Vec3; 3]]>,
 }
@@ -366,18 +369,19 @@ impl Workshop<'_> {
         picture.texture_descriptor.mip_level_count = shell.sizes;
         picture.data = Some(shell.pixels.clone());
         let picture = self.images.add(picture);
-        // Aiming at a tree should find the wood, not the transparent spaces
-        // between needles or a tuft of grass in front of a box.
-        let (corners, end) = shell
-            .solid
-            .unwrap_or((shell.places.len(), shell.indices.len()));
+        let visible = bounds(&shell.places);
+        let (aim_bounds, end) = match shell.solid {
+            Some((corners, end)) => (bounds(&shell.places[..corners]), end),
+            None => (visible, shell.indices.len()),
+        };
         Some(Solid {
             mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone(), false),
             material: self.materials.add(Painted {
                 picture,
                 grain: GRAIN,
             }),
-            bounds: bounds(&shell.places[..corners]),
+            bounds: visible,
+            aim_bounds,
             sides: sides(&shell.places, &shell.indices[..end]),
         })
     }
@@ -392,6 +396,7 @@ impl Workshop<'_> {
             mesh: self.mesh(shell, places, indices, true),
             material: solid.material.clone(),
             bounds: (solid.bounds.0.zyx(), solid.bounds.1.zyx()),
+            aim_bounds: (solid.aim_bounds.0.zyx(), solid.aim_bounds.1.zyx()),
         }
     }
 
@@ -870,6 +875,7 @@ pub(super) fn set_up(
     mut copies: Local<Copies>,
     mut hands: Hands,
 ) {
+    crowd.own_hands.watch_scattergun(&run);
     if !gaze.is_used {
         if !copies.all.is_empty() {
             stage.is_set_up = false;
@@ -1314,6 +1320,40 @@ fn speck(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needles_stay_visible_after_the_trunk_leaves_the_picture() {
+        use bevy::{camera::primitives::MeshAabb, ecs::system::RunSystemOnce};
+
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<Painted>>();
+        world
+            .run_system_once(|mut workshop: Workshop, mut hands: Hands| {
+                let shell = shell_of(Look::Tree(1)).unwrap();
+                let tree = workshop.build(&shell).unwrap();
+                let mirror = workshop.mirrored(&shell, &tree);
+                let mut copies = Copies::default();
+                for (key, solid) in [(0, tree), (1, mirror)] {
+                    assert_ne!(solid.bounds, solid.aim_bounds);
+                    copies.show(
+                        &mut hands,
+                        (Entity::PLACEHOLDER, key),
+                        &solid,
+                        Transform::IDENTITY,
+                        Coat::new(LinearRgba::WHITE, Kind::Thing),
+                    );
+                }
+            })
+            .unwrap();
+        let mut visible = world.query::<(&Mesh2d, &Aabb)>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        assert_eq!(visible.iter(&world).count(), 2);
+        for (mesh, shown) in visible.iter(&world) {
+            assert_eq!(Some(*shown), meshes.get(&mesh.0).unwrap().get_aabb());
+        }
+    }
 
     #[test]
     fn a_single_mesh_turns_freely_in_first_person() {
