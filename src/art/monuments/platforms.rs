@@ -244,7 +244,7 @@ fn platform(land: Land) -> Model {
             }
         }
         Land::City => {
-            // Enamel wings, pink neon above and timetables behind glass.
+            // Enamel wings, amber neon above and timetables behind glass.
             for i in 0..3 {
                 let x = 20. + i as f32 * 1.5;
                 let z = 43. + i as f32 * 4.;

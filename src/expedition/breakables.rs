@@ -67,7 +67,6 @@ impl Reaction {
         match self {
             Self::Arc => Vec3::new(0.35, 0.94, 1.),
             Self::Blow => Vec3::new(0.74, 0.88, 1.),
-            Self::Lure if stop == Stop::Boulevard => Vec3::new(1., 0.26, 0.64),
             Self::Warm if stop != Stop::Glasshouse => Vec3::new(1., 0.44, 0.12),
             Self::Roll => Vec3::new(1., 0.74, 0.27),
             _ => districts::colour(stop.land()),

@@ -7,7 +7,6 @@ const COAL_DUST: Material = plain(COAL);
 const ICE_CAP: Material = plain(SNOW);
 const TILE: Material = textured(PALE, Texture::Plates(6., 4.));
 const GILT: Material = plain(OCHRE);
-const GLOW_PINK: Ramp = [0x591e42, 0x9c3059, 0xf64f80, 0xff85ad, 0xffc7cf];
 const TURQUOISE: Ramp = [0x0f474c, 0x207477, 0x28adab, 0x59dcc8, 0xbdffdf];
 const AMBER: Ramp = [0x622810, 0x953411, 0xd66b19, 0xffa62b, 0xffeb84];
 const CANDLE: Ramp = [0x722422, 0xbd4130, 0xec6d44, 0xffad6a, 0xffdfaf];
@@ -25,7 +24,7 @@ pub(super) fn glass(kind: Shelter, hot: bool) -> Material {
         Apiary => AMBER,
         TeaHouse => CANDLE,
         Kitchen => LEMON,
-        Kiosk => GLOW_PINK,
+        Kiosk => crate::art::palette::AMBER,
         Baths => TURQUOISE,
         Incubator => VIOLET,
     };
@@ -329,7 +328,7 @@ fn field_tent(mut m: Model, light: Material) -> Model {
 }
 
 // An oversized broadsheet with a red masthead stands above the piles
-// of papers. Its cyan trim comes on with the pink light inside.
+// of papers. Its cyan trim comes on with the amber light inside.
 fn news(mut m: Model, light: Material, hot: bool) -> Model {
     let edge = if hot {
         textured(AZURE, Texture::Glowing)
