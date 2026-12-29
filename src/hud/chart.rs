@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use super::{ACCENT, DIM, Font, Plate, TEXT, column, lettering, padded, placed, row};
 use crate::{
     art::{Art, icons::Icon, raster},
-    expedition::{Device, guides::Guide, kit},
+    expedition::{Device, kit},
     ground::Ground,
     interact::Action,
     iso::Pos,
@@ -135,7 +135,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         (Mark::Friend, "Crew"),
                         (Mark::Train, "Train"),
                         (Mark::Target, "Goal"),
-                        (Mark::Guide, "Guide"),
                         (Mark::Option, "Extra"),
                         (Mark::Door, "Shut"),
                         (Mark::Fire, "Heat"),
@@ -204,7 +203,6 @@ enum Mark {
     Friend,
     Train,
     Target,
-    Guide,
     Option,
     Door,
     Fire,
@@ -221,16 +219,6 @@ impl Mark {
             Self::Friend => (diamond <= 3, diamond == 2, CREW),
             Self::Train => (edge <= 3, edge <= 2, BRASS),
             Self::Target => (edge <= 4, edge == 3 || edge == 0, GOAL),
-            Self::Guide => {
-                let pole = offset.x == -2 && v.y <= 3;
-                let tip = 3 - (offset.y + 2).abs() - i32::from(pulse);
-                let flag = (-3..=0).contains(&offset.y) && (-1..=tip).contains(&offset.x);
-                (
-                    edge <= 4 && (offset.x < 0 || offset.y <= 1),
-                    pole || flag,
-                    0xffb0df,
-                )
-            }
             Self::Option => (
                 edge < 4 && v.min_element() <= 1,
                 edge < 3 && v.min_element() == 0,
@@ -339,12 +327,11 @@ impl Plan {
         }
     }
 
-    // Moving dashes point along the guide’s remaining walk. Draw the
-    // stops first-to-last, keeping the spacing across bends.
-    fn trail(&mut self, at: Vec2, guide: &Guide, now: f32) {
+    // Keep the spacing between dashes across bends.
+    fn trail(&mut self, at: Vec2, route: &[Vec2], now: f32) {
         let mut start = self.project(at.floor().as_ivec2()).as_vec2();
         let mut off = (now * 6.) % 4.;
-        for &there in guide.ahead() {
+        for &there in route {
             let end = self.project(there.floor().as_ivec2()).as_vec2();
             let length = end.distance(start);
             let dir = (end - start).normalize_or_zero();
@@ -434,6 +421,44 @@ impl Plan {
     }
 }
 
+pub(crate) fn home_route(
+    ground: &Ground,
+    stop: Stop,
+    from: Vec2,
+    can_ship: bool,
+) -> Option<Vec<Vec2>> {
+    const DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 1.5, crate::train::DOOR_Y);
+    let origin = from.floor().as_ivec2();
+    let safe = |tile| ground.is_open(tile, false) && !ground.ice.contains(&tile);
+    // Someone tucked up against a post can be standing on a
+    // partially blocked tile. Start in the open beside them.
+    let start = if safe(origin) {
+        origin.as_vec2() + 0.5
+    } else {
+        (-1..=1)
+            .flat_map(|x| (-1..=1).map(move |y| origin + IVec2::new(x, y)))
+            .filter(|&tile| safe(tile))
+            .map(|tile| tile.as_vec2() + 0.5)
+            .filter(|&at| ground.is_clear(from, at))
+            .min_by(|a, b| {
+                a.distance_squared(from)
+                    .total_cmp(&b.distance_squared(from))
+            })?
+    };
+
+    // Don't send somebody who has passed the desk back across the road.
+    if can_ship
+        && let Some(office) = districts::point(stop, b'}').map(|desk| desk + Vec2::Y)
+        && start.x >= office.x
+        && let Some(mut route) = ground.trail(start, office)
+        && let Some(back) = ground.trail(office, DOOR)
+    {
+        route.extend(back);
+        return Some(route);
+    }
+    ground.trail(start, DOOR)
+}
+
 fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
     if stop == Stop::Station {
         if let Some(carrier) = run.station.carrier() {
@@ -473,7 +498,7 @@ fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
         {
             return "Hold E at the blue crate to ship your load.";
         }
-        return crate::expedition::guides::directions(stop.land());
+        return "Case opened. Bring your haul aboard.";
     }
     if run.expedition.active {
         return "Follow the gold square to the case.";
@@ -581,12 +606,11 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    (foes, sites, tanks, freight, guides): (
+    (foes, sites, tanks, freight): (
         Query<(&crate::strangers::Stranger, &Pos)>,
         Query<(&crate::expedition::shelters::Burner, &Pos)>,
         Query<&Pos, With<crate::bosses::Tank>>,
         Query<&Pos, With<crate::expedition::freight::Carrier>>,
-        Query<(&Guide, &Pos)>,
     ),
     mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
@@ -657,8 +681,7 @@ pub fn update(
             &mut node,
             match symbol.0 {
                 Mark::Door => stop == Stop::Station,
-                Mark::Target => guides.is_empty(),
-                Mark::Guide => !guides.is_empty(),
+                Mark::Target => !run.expedition.opened,
                 Mark::Fire => !sites.is_empty(),
                 Mark::Freight => {
                     !freight.is_empty()
@@ -671,9 +694,11 @@ pub fn update(
     let mut plan = Plan::new(stop);
     plan.draw(&ground, stop, run.cars_open);
     let cell = |tile: Vec2| tile.floor().as_ivec2();
-    for (guide, pos) in &guides {
-        plan.trail(pos.tile, guide, now);
-        plan.mark(cell(pos.tile), Mark::Guide, now.fract() > 0.5);
+    if run.expedition.opened
+        && !own.player.aboard
+        && let Some(route) = home_route(&ground, stop, own.tile, Device::Freight.offered(&run))
+    {
+        plan.trail(own.tile, &route, now);
     }
     for (site, pos) in &sites {
         plan.mark(cell(pos.tile), Mark::Fire, site.lit);
@@ -707,6 +732,24 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spent_ticket_or_a_passed_desk_means_a_direct_walk_home() {
+        let stop = Stop::Village;
+        let ground = Ground {
+            stop: Some(stop),
+            ..default()
+        };
+        let office = districts::point(stop, b'}').unwrap() + Vec2::Y;
+        let from = office + Vec2::new(5., -10.);
+        let path = home_route(&ground, stop, from, true).unwrap();
+        assert!(path.contains(&office));
+        let direct = home_route(&ground, stop, from, false).unwrap();
+        assert!(!direct.contains(&office));
+        assert_eq!(path.last(), direct.last());
+        let past = home_route(&ground, stop, office - Vec2::X * 5., true).unwrap();
+        assert!(!past.contains(&office));
+    }
 
     #[test]
     fn every_stop_and_car_fits_the_same_sheet_including_the_player_marker() {

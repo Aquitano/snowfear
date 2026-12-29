@@ -6,21 +6,25 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Part {
+    Pole,
     Pier,
     Desk,
     Office(Stop),
     Track(bool),
     Cargo(Land),
-    Landing,
+    Landing(bool),
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     let mut add = |part, model| models.push((Look::Freight(part), model));
+    add(Part::Pole, pole());
     add(Part::Pier, pier(false));
     add(Part::Desk, pier(true));
-    add(Part::Landing, landing());
     for collar in [true, false] {
         add(Part::Track(collar), track(collar));
+    }
+    for lit in [false, true] {
+        add(Part::Landing(lit), landing(lit));
     }
     for land in Land::ALL {
         add(Part::Cargo(land), cargo(land));
@@ -100,7 +104,21 @@ fn pier(load: bool) -> Model {
     m.outlined()
 }
 
-fn landing() -> Model {
+/// The crossarm reaches one tile over the road. The wheels pass below it.
+fn pole() -> Model {
+    Model::new()
+        .cuboid([-3., -3., 0.], [3., 3., 12.], IRONWORK)
+        .cuboid([-2., -2., 11.], [2., 2., 100.], OAK)
+        .cuboid([-3., -3., 73.], [3., 3., 77.], ENAMEL)
+        .capsule([0., 1., 76.], [0., 12., 98.], 1.2, IRONWORK)
+        .cuboid([-2., -5., 97.], [2., 20., 101.], IRONWORK)
+        .cuboid([-3., -6., 101.], [3., 21., 103.], CAP)
+        .cuboid([-1., 12., 92.], [1., 14., 97.], COPPER)
+        .outlined()
+}
+
+fn landing(lit: bool) -> Model {
+    let lens = if lit { LIGHT } else { plain(GLASS) };
     let mut m = pier(false)
         .cuboid([-5., -5., 55.], [5., 5., 94.], SLATE)
         .cuboid([-9., -21., 88.], [9., 8., 96.], ENAMEL)
@@ -110,7 +128,7 @@ fn landing() -> Model {
         .cylinder([6., -12., 92.], 0, 6., 4., FRAME)
         .cylinder([9., -12., 92.], 0, 3., 2., BLACK)
         .cuboid([-10., -6., 42.], [10., 9., 50.], IRONWORK)
-        .cuboid([-8., 8., 43.], [8., 10., 48.], LIGHT)
+        .cuboid([-8., 8., 43.], [8., 10., 48.], lens)
         .cuboid([-10., -6., 49.], [10., 9., 52.], CAP);
     for z in [62., 69., 76.] {
         m = m.cuboid([-6., -6., z], [6., 6., z + 2.], PAINT);

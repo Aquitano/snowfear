@@ -505,14 +505,13 @@ impl Ground {
         seen.or(path.first()).map(|at| at - from)
     }
 
-    /// An outdoor walk for a guide. Keep the corners a player needs and
+    /// An outdoor walk on the survey. Keep the corners a player needs and
     /// skip intervening tile centres. Nobody has to break down a door.
     pub fn trail(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
         if !self.fits(from, false) || !self.fits(to, false) {
             return None;
         }
-        // The crew may be carrying everything in the case. A guide
-        // never counts on thin ice holding up under that load.
+        // Thin ice may not support a crew member carrying the whole case.
         let safe = |tile| self.is_open(tile, false) && !self.ice.contains(&tile);
         let mut path = self.path_where(from, to, safe)?;
         if path.last() != Some(&to) {

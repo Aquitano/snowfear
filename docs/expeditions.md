@@ -1,12 +1,12 @@
 # Beyond the platform
 
-Follow the striped road by the last car. It connects the old stop to a district on the far side of the snow. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
+The road by the last car leads to a district beyond the platform. Follow the worn planks and bootprints under the freight cable. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
 
 Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
 
 Look up on the street by the platform. Each of the 21 stops has a different building or piece of scenery above the path. On the way back, check the porch light. It burns brighter once you’ve started the machinery across town.
 
-The blue crate on the map marks the freight office over the road. Its sign names the district ahead. Each person can ship one bag back to the train per stop. Hold **E** at the brass desk under the right pillar. The carrier runs above the street, and its gold marker moves on the map. The stores fill when the load reaches the platform. You keep any shipment already sent if the crew moves on early.
+The blue crate on the map marks the freight office over the road. Its sign names the district ahead. Each person can ship one bag back to the train per stop. Hold **E** at the brass desk under the right pillar. The carrier runs above the street, and its gold marker moves on the map. When the load arrives, the receiving post lights up and the cargo goes into the stores. You keep any shipment already sent if the crew moves on early.
 
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
@@ -14,7 +14,7 @@ Each of the eleven kinds of shelter has its own sign of life. Listen for the fla
 
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. The shelf above each case holds a clue to the town’s story. Look at the stamp for its meaning. Your book stays with you between runs. The solo tour leaves it untouched.
 
-A small guide comes out of the drawer and walks you home by way of the freight office. Watch for the little engine in the Works, a marten in the woods, a mail plane in the waste, the neon hare in the city, a whale calf on the ice and a survey dragonfly at the Institute. Stop to pick something up and your guide will wait. Hold **G** to see its pink flag and the walk left to go. You can still take a shortcut.
+After the crew opens the case, hold **G** on foot to see a pink trail back to the train. It takes you past the freight office unless you've already shipped your bag or walked past the desk.
 
 Walk across a lit step to get on or off. You can also use **Space** by a door. The signs above the four doors match the ones on the map. A flame marks the living car, a mint cross the infirmary, two chevrons the armoury and an anvil the foundry. Even with the fire out the steps stay lit. Look up at the windows to see which cars have power.
 

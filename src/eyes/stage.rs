@@ -710,7 +710,6 @@ fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
     let (fixed, direction) = match look {
         Look::Custodian(frame, worn, direction) => (Look::Custodian(frame, worn, 0), direction),
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
-        Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
         // Only from above it counts how high it is.
         Look::Bridge(Part::FallingDeck) => return (Look::Bridge(Part::Deck), Quat::IDENTITY),
@@ -980,7 +979,6 @@ pub(super) fn set_up(
                             look,
                             Look::Custodian(..)
                                 | Look::Watch(..)
-                                | Look::Guide(..)
                                 | Look::Bloom(_)
                                 | Look::Roller(..)
                                 | Look::Rotor(..)
@@ -1222,10 +1220,6 @@ mod tests {
         for eighth in 0..8 {
             let axis = Vec2::from_angle(f32::from(eighth) * std::f32::consts::FRAC_PI_4);
             for (look, canonical) in [
-                (
-                    Look::Guide(crate::stops::Land::Woods, 2, eighth),
-                    Look::Guide(crate::stops::Land::Woods, 2, 0),
-                ),
                 (
                     Look::Roller(crate::stops::Land::Works, 2, eighth),
                     Look::Roller(crate::stops::Land::Works, 2, 0),

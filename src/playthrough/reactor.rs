@@ -299,12 +299,30 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
             assert!(!game.run().expedition.opened);
             game.tap(KeyCode::KeyE);
             assert!(game.run().expedition.opened, "drawer in {stop:?}");
-            let world = game.0.world_mut();
-            let mut guides = world.query::<&crate::expedition::guides::Guide>();
-            let guide = guides
-                .single(world)
-                .unwrap_or_else(|_| panic!("missing guide in {stop:?}"));
-            guide.check_route(world.resource::<Ground>(), stop);
+            let from = game.place();
+            let ground = game.0.world().resource::<Ground>();
+            let desk = crate::stops::districts::point(stop, b'}').unwrap() + Vec2::Y;
+            let door = Vec2::new(5.5, crate::train::DOOR_Y);
+            let route = crate::hud::chart::home_route(ground, stop, from, true).unwrap();
+            assert!(route.contains(&desk), "missing office in {stop:?}");
+            assert_eq!(route.last(), Some(&door), "train in {stop:?}");
+            let direct = crate::hud::chart::home_route(ground, stop, from, false).unwrap();
+            assert_eq!(direct.last(), Some(&door), "spent ticket in {stop:?}");
+            let reachable = crate::ground::within_reach(door.floor().as_ivec2(), |cell| {
+                ground.is_open(cell, false)
+            });
+            for x in -1..=1 {
+                for y in -1..=1 {
+                    let approach = case + Vec2::new(x as f32, y as f32);
+                    if reachable.contains(&approach.floor().as_ivec2()) {
+                        let route = crate::hud::chart::home_route(ground, stop, approach, true);
+                        assert!(
+                            route.is_some_and(|path| path.contains(&desk)),
+                            "approach {approach:?} at {stop:?}"
+                        );
+                    }
+                }
+            }
 
             // The same swing must work even with no mouse or aim input.
             game.tap(KeyCode::KeyI);
@@ -482,7 +500,8 @@ fn whoever_is_stuck_gets_clearer_hints_until_they_get_on() {
     game.wait(10.0);
     assert_eq!(game.run().hint(), Hint::DrawsTheEye);
     game.wait(60.0);
-    assert_eq!(game.run().hinted(), Some(Action::Works(Works::Wheel)));
+    assert_eq!(game.run().hint(), Hint::Line);
+    assert_eq!(crate::goal::marked(&game.run(), false), None);
     game.run().station.let_the_wheel_be_found();
     game.frame();
     game.frame();

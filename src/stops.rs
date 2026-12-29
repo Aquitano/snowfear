@@ -1666,14 +1666,13 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
     })
 }
 
-/// Leave the snow that collects on top of a sign, grating or path marking
-/// alone. Feet on the surrounding drifts can leave tracks.
+/// Boots leave tracks in drifts and on the snowy boards, clear of signs
+/// and working surfaces.
 pub fn takes_prints(stop: Stop, tile: Vec2) -> bool {
     let map = Map::of(stop);
     let at = tile - MAP_CORNER.as_vec2();
     let IVec2 { x, y } = at.floor().as_ivec2();
     let symbol = map.at(x, y);
-    let off_the_line = (at.y - districts::LINE as f32 - 0.5).abs() > 0.95;
     x >= 2
         && matches!(
             symbol,
@@ -1683,7 +1682,7 @@ pub fn takes_prints(stop: Stop, tile: Vec2) -> bool {
         && !map.is_ice(x, y)
         && map
             .square
-            .is_none_or(|center| off_the_line && tile.distance_squared(center) > 30.)
+            .is_none_or(|center| tile.distance_squared(center) > 30.)
         && (stop != Stop::Station || station::floor::markings(at * 16., 0.5).is_none())
 }
 
@@ -2187,7 +2186,7 @@ fn half_of(symbol: u8) -> Option<Vec2> {
         b'G' => (36.0, 22.0),
         b't' => TRAM_HALF.into(),
         b'U' => BUS_HALF.into(),
-        b'j' => (3.0, 3.0),
+        b'j' | b'(' => (3.0, 3.0),
         b'O' => (18.0, 18.0),
         b'D' => (10.0, 11.0),
         _ => return None,
@@ -2469,14 +2468,18 @@ pub fn spawn_stop(
                 ));
                 rich = Some((stand, RichKind::Salvage(stop)));
             }
+            b'(' => stand(Look::Freight(crate::art::monuments::freight::Part::Pole)),
             b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
             b';' => {
-                let post = put(Look::Freight(crate::art::monuments::freight::Part::Landing));
+                let post = put(Look::Freight(
+                    crate::art::monuments::freight::Part::Landing(false),
+                ));
                 commands.entity(post).insert((
                     Soft,
-                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 1.24)
+                    crate::expedition::freight::Landing,
+                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 0.)
                         .lifted(47.)
-                        .halo(24., 0.43, 47.),
+                        .halo(24., 0., 47.),
                 ));
             }
             b'!' | b'?' | b'<' | b'>' | b'}' => {

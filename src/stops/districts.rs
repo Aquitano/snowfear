@@ -7,7 +7,11 @@ mod paving;
 mod squares;
 
 use super::{Land, MAP_CORNER, Map, Stop};
-use crate::art::{monuments::ink, palette::*, raster::tone};
+use crate::art::{
+    monuments::ink,
+    palette::*,
+    raster::{noise, tone},
+};
 use bevy::prelude::*;
 
 pub fn colour(land: Land) -> Vec3 {
@@ -25,7 +29,7 @@ pub fn colour(land: Land) -> Vec3 {
 // + cover, : working surface, < > tram stops, ^ ~ $ sentry positions.
 // I lit sign or column, [ broken foot, ] a service cabinet.
 // | local signal mast, _ local cargo large enough to duck behind.
-// { and } support the freight office. Its line runs home to the ; post.
+// { and } support the freight office. ( cable pole, ; receiving post.
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,
@@ -167,8 +171,38 @@ pub(super) fn paved(stop: Stop, from_square: Vec2) -> bool {
     paving::forecourt(stop, from_square * 16., 0.5, 0.).is_some()
 }
 
-/// A band on the service line is visible in the snow. At the square the
-/// same colour picks out the equipment and the edge of its working floor.
+/// Crosswise boards with worn centres and snow caught at the ends.
+/// The handcar still runs on two dull rails in the City.
+fn boardwalk(x: f32, across: f32, grit: f32, snow: f32, city: bool) -> u32 {
+    let edge = across.abs();
+    let board = (x / 8.) as i32;
+    let grain = noise(board, 0);
+    let along = x.rem_euclid(8.);
+    if city && (edge - 7.).abs() < 1. {
+        return tone(&IRON, 1.8 + grit);
+    }
+    // Old prints in patches of tracked-in snow. Leave a gap between heel and toe.
+    let step = (x / 10.) as i32;
+    let side = if step % 2 == 0 { 2.5 } else { -2.5 };
+    let sole = (across - side - noise(step, 2) * 2.).abs();
+    let toe = x.rem_euclid(10.);
+    if sole < 1.7
+        && ((1.0..3.).contains(&toe) || (4.0..8.).contains(&toe))
+        && snow + grit * 0.3 > 0.64
+    {
+        return tone(&SNOW, 1.8 + snow);
+    }
+    if edge > 13. + 3. * grain || snow + edge * 0.035 > 1.07 {
+        return tone(&SNOW, 0.7 + snow * 2.2);
+    }
+    if along < 1. || ((edge - 11.).abs() < 1. && (along - 4.).abs() < 1.) {
+        return tone(&DARK_WOOD, 0.65 + grit);
+    }
+    let wear = (1. - edge / 11.).max(0.);
+    tone(&WOOD, 1.3 + grain + wear * 0.65 + grit * 0.5)
+}
+
+/// Working tiles keep their own markings even beside the service line.
 pub(super) fn surface(
     stop: Stop,
     at: Vec2,
@@ -182,31 +216,6 @@ pub(super) fn surface(
     let [x, y] = at.to_array();
     let [u, v] = at.rem_euclid(Vec2::splat(16.)).to_array();
     let level = 1.55 + 0.78 * grit;
-    let line = (y - LINE as f32 * 16. - 8.).abs();
-    if line < 16. {
-        let edge = (line - 13.).abs() < 1.;
-        let metal = if land == Land::City {
-            (line - 7.).abs() < 1.6
-        } else {
-            line > 14.
-        };
-        let worn = if grit > 0.95 { -1.15 } else { 0. };
-        let colour = if edge {
-            tone(&hue, 2.45 + grit + worn)
-        } else if metal {
-            tone(&PANEL, level + 0.75)
-        } else {
-            let sleeper = x.rem_euclid(9.) < 2.;
-            let floor = match land {
-                Land::Woods => WOOD,
-                Land::Ice => ICE,
-                Land::City | Land::Works => HULL,
-                Land::Waste | Land::Institute => STONE,
-            };
-            tone(&floor, level - if sleeper { 0.7 } else { 0. })
-        };
-        return Some(colour);
-    }
     if symbol == b':' {
         let edge = u.min(16. - u).min(v.min(16. - v));
         let (base, mark) = match land {
@@ -222,6 +231,10 @@ pub(super) fn surface(
         } else {
             tone(&base, level - if edge < 1. { 1. } else { 0. })
         });
+    }
+    let across = y - LINE as f32 * 16. - 8.;
+    if across.abs() < 16. {
+        return Some(boardwalk(x, across, grit, snow, land == Land::City));
     }
     if matches!(symbol, b'.' | b'#' | b'=') {
         return None;
@@ -279,6 +292,10 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
     }
     // The line hangs over the road. Keep the centre strip clear for
     // dashes and the handcar, and leave the northbound path under the sign.
+    // The poles stand on the north shoulder, clear of both crossings.
+    for column in (10..join - 5).step_by(8) {
+        rows[LINE - 1][column] = b'(';
+    }
     rows[LINE - 1][join - 3] = b'{';
     rows[LINE - 1][join + 1] = b'}';
     rows[LINE + 1][4] = b';';

@@ -1,6 +1,5 @@
-//! How the crew learns what to do next without being told. At first there is only the world itself.
-//! Whoever does not get on finds that something out there draws the eye, then reads a line, and at last
-//! gets an arrow. A stop takes part in it by naming its next goal in `goal`.
+//! When progress stalls the next objective flashes, then a line of text
+//! explains what to look for. Each stop names its next step in `goal`.
 
 use bevy::prelude::*;
 
@@ -21,7 +20,6 @@ use crate::{
 /// Seconds without any progress after which each hint comes.
 const DRAWS_THE_EYE_AFTER: f32 = 35.0;
 const SAYS_IT_AFTER: f32 = 65.0;
-const POINTS_AFTER: f32 = 95.0;
 /// Seconds between two flashes at the place.
 const FLASHES_EVERY: f32 = 6.0;
 /// Nobody has to see to a district. Only somebody within so many tiles of its next step looks for it.
@@ -44,7 +42,6 @@ pub enum Hint {
     /// It flashes now and then.
     DrawsTheEye,
     Line,
-    Arrow,
 }
 
 /// Is part of the run, so that all of them are stuck at the same moment.
@@ -93,17 +90,10 @@ fn goal(run: &Run) -> Option<Goal> {
 impl Run {
     pub fn hint(&self) -> Hint {
         match self.hints.stuck_for {
-            POINTS_AFTER.. => Hint::Arrow,
             SAYS_IT_AFTER.. => Hint::Line,
             DRAWS_THE_EYE_AFTER.. => Hint::DrawsTheEye,
             _ => Hint::World,
         }
-    }
-
-    /// Where the arrow of the hints points.
-    pub fn hinted(&self) -> Option<Action> {
-        let goal = self.hints.seen.filter(|_| self.hint() == Hint::Arrow);
-        goal.map(|goal| goal.at)
     }
 }
 

@@ -84,10 +84,12 @@ fn underfoot(stop: Stop, map: &Map, cell: IVec2, symbol: u8) -> Finish {
     }
     if let Some(at) = map.square {
         let delta = (MAP_CORNER + cell).as_vec2() + 0.5 - at;
-        let on_road = (y - districts::LINE as i32).abs() <= 1;
-        if on_road || symbol == b':' || districts::paved(stop, delta) {
+        if symbol != b':' && (y - districts::LINE as i32).abs() <= 1 {
+            return Matte;
+        }
+        if symbol == b':' || districts::paved(stop, delta) {
             return match stop.land() {
-                Land::Works if stop == ColdStore && !on_road => Wet,
+                Land::Works if stop == ColdStore => Wet,
                 Land::Works => Steel,
                 Land::City | Land::Institute => Wet,
                 Land::Ice => Ice,
@@ -136,16 +138,17 @@ mod tests {
     }
 
     #[test]
-    fn the_neon_road_reflects_light_and_the_wooden_one_does_not() {
+    fn the_boardwalk_stays_matte_beside_reflective_working_tiles() {
         for (stop, expected) in [
             (Stop::Boulevard, Finish::Wet),
-            (Stop::Timber, Finish::Matte),
             (Stop::DrillCamp, Finish::Ice),
             (Stop::Yard, Finish::Steel),
         ] {
             let map = Map::of(stop);
             let at = IVec2::new(13, districts::LINE as i32);
-            assert_eq!(underfoot(stop, map, at, map.at(at.x, at.y)), expected);
+            assert_eq!(underfoot(stop, map, at, map.at(at.x, at.y)), Finish::Matte);
+            let work = map.cells().find(|(_, symbol)| *symbol == b':').unwrap();
+            assert_eq!(underfoot(stop, map, work.0, work.1), expected);
         }
     }
 }
