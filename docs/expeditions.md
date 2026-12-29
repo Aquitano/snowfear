@@ -14,8 +14,6 @@ Each of the eleven kinds of shelter has its own sign of life. Listen for the fla
 
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. The shelf above each case holds a clue to the town’s story. Look at the stamp for its meaning. Your book stays with you between runs. The solo tour leaves it untouched.
 
-After the crew opens the case, hold **G** on foot to see a pink trail back to the train. It takes you past the freight office unless you've already shipped your bag or walked past the desk.
-
 Walk across a lit step to get on or off. You can also use **Space** by a door. The signs above the four doors match the ones on the map. A flame marks the living car, a mint cross the infirmary, two chevrons the armoury and an anvil the foundry. Even with the fire out the steps stay lit. Look up at the windows to see which cars have power.
 
 Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
@@ -90,7 +88,7 @@ Every new tool comes with a plan. Back aboard, press **Q** away from the furnitu
 
 ## The watch
 
-**Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
+The woods have no mechanical patrols. Institute **Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair. It can only repair other machines.
 
 ## Eight branch lines
 

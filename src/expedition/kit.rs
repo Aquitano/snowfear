@@ -104,6 +104,10 @@ impl Field {
             .filter(|c| c.tool != Land::Institute)
             .map(|c| c.left)
     }
+
+    pub fn remove(&mut self, who: usize) {
+        self.active[who] = None;
+    }
 }
 
 pub fn name(tool: Land) -> &'static str {
