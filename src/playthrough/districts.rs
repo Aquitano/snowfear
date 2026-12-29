@@ -649,7 +649,7 @@ fn the_solo_tour_can_start_each_of_the_forty_two_workshops_with_a_flare() {
 
 #[test]
 fn somebody_can_fly_over_every_map_and_land_on_open_ground() {
-    let mut game = Game::begin(KeyCode::KeyP);
+    let mut game = Game::begin(KeyCode::KeyF);
     let maps = tryout::every_map();
     for (number, &stop) in maps.iter().enumerate() {
         game.get_to(stop, 6.);

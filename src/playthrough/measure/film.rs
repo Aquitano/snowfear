@@ -614,7 +614,7 @@ fn maps(game: &mut Game) {
     advance(game, 20);
     take_picture(&mut game.0, "title".into());
     game.frame();
-    tap(game, KeyP);
+    tap(game, KeyF);
     for (i, stop) in crate::tryout::every_map().into_iter().enumerate() {
         if i > 0 {
             tap(game, KeyE);
@@ -629,11 +629,11 @@ fn maps(game: &mut Game) {
         game.put(map.as_rect().center(), 0., false);
         advance(game, 24);
         // So much of the map takes long to draw, so it is only wide for the picture.
-        tap(game, KeyF);
+        tap(game, KeyR);
         advance(game, 2);
         take_picture(&mut game.0, format!("map-{:02}-{stop:?}", i + 1));
         game.frame();
-        tap(game, KeyF);
+        tap(game, KeyR);
     }
 }
 

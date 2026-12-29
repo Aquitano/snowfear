@@ -214,7 +214,7 @@ pub const TOUR: [(KeyCode, &str, Stop); 7] = [
 pub fn from_title(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
     destination(keys)
         .or_else(|| keys.just_pressed(KeyCode::KeyB).then_some(Stop::Foundry))
-        .or_else(|| keys.just_pressed(KeyCode::KeyP).then(|| every_map()[0]))
+        .or_else(|| keys.just_pressed(KeyCode::KeyF).then(|| every_map()[0]))
 }
 
 /// Every map there is, land by land.
@@ -391,7 +391,7 @@ pub fn take_key(
                     return;
                 }
             }
-            if keys.just_pressed(KeyCode::KeyF) {
+            if keys.just_pressed(KeyCode::KeyR) {
                 tries.write(Try::Wide);
                 return;
             }

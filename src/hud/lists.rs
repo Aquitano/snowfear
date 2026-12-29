@@ -618,7 +618,7 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
             });
         panel
             .spawn((
-                Presses(Some(KeyCode::KeyP)),
+                Presses(Some(KeyCode::KeyF)),
                 Plate::Row { lit: false }.node(),
                 Node {
                     padding: UiRect::horizontal(px(3)),
@@ -627,7 +627,7 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                 },
             ))
             .with_children(|entry| {
-                cap(entry, font, "P");
+                cap(entry, font, "F");
                 entry.spawn(ink(font, "Fly over every map", ACCENT));
             });
     });
