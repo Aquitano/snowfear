@@ -1,7 +1,7 @@
 use bevy::{math::ops, prelude::*};
 
 use crate::{
-    arms::Held,
+    arms::{Held, SWING_SECONDS},
     art::{
         Art, Look,
         figures::{Legs, Pose, Tool},
@@ -44,6 +44,8 @@ pub struct Player {
     pub stride: f32,
     /// Counts down through the visible swing, then through the recovery.
     pub swing: f32,
+    /// Seconds for which a click on the bar still counts as one that has just come.
+    pub clicked: f32,
     /// Knocked off balance.
     pub dazed: f32,
     /// Seconds in which nothing hurts, right after something did. A crowd takes turns.
@@ -94,6 +96,7 @@ impl Default for Player {
             feet: Vec2::Y,
             stride: 0.0,
             swing: 0.0,
+            clicked: 0.0,
             dazed: 0.0,
             spared: 0.0,
             shove: Vec2::ZERO,
@@ -139,10 +142,12 @@ impl Player {
 const OWN_LIGHT: f32 = 0.42;
 const OWN_RADIUS: f32 = 104.0;
 const DASH_SECONDS: f32 = 0.17;
-const DASH_SPEED: f32 = 13.0;
-pub const DASH_RESTS: f32 = 0.75;
+const DASH_SPEED: f32 = 10.0;
+pub const DASH_RESTS: f32 = 1.1;
 /// How early a tap for the next dodge can come, in seconds of game time.
 pub const DASH_BUFFER: f32 = 0.1;
+/// Seconds after a click with the bar in which a dash still waits.
+const BLOW_COMMITS: f32 = 0.12;
 const LEAP_SECONDS: f32 = 0.42;
 /// How much of a blow gets through the padded coat.
 const COAT_TAKES: f32 = 0.8;
@@ -230,6 +235,7 @@ pub fn walk(
     let dt = time.delta_secs().min(0.05);
     let (mut player, mut pos) = player.into_inner();
     player.swing = (player.swing - dt).max(0.0);
+    player.clicked = (player.clicked - dt).max(0.0);
     player.dazed = (player.dazed - dt).max(0.0);
     player.spared = (player.spared - dt).max(0.0);
     player.rests = (player.rests - dt).max(0.0);
@@ -360,7 +366,9 @@ pub fn walk(
             direction
         });
     }
+    // A blow goes on until the bar has met something.
     if player.rests == 0.0
+        && player.swing <= SWING_SECONDS - BLOW_COMMITS
         && let Some(way) = player.queued_dash.take()
     {
         let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };

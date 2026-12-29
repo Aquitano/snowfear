@@ -137,10 +137,12 @@ fn take_step(world: &mut World, time: &mut Time, deeds: [Deeds; SEATS]) {
     };
     // A heavy blow holds everything still for a moment.
     let here = world.resource::<Party>().me;
+    let players = world.resource::<Run>().players() as u32;
     let mut effects = world.resource_mut::<Effects>();
     effects.here = here;
     let is_frozen = effects.freeze > 0;
-    effects.freeze = effects.freeze.saturating_sub(1);
+    // The more play, the shorter, or the blows of the others would stop everybody all the time.
+    effects.freeze = effects.freeze.saturating_sub(players);
     time.advance_by(if is_paused || is_frozen {
         Duration::ZERO
     } else {

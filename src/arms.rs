@@ -8,6 +8,7 @@ use crate::{
     body::{MUZZLE_AHEAD, muzzle, on_screen_by},
     bosses::{HotRod, Tank, crack_tank},
     controls::{Button, Controls},
+    country::hardship,
     dread::Face,
     effects::{Effects, Met, Particle, Say, flash, speck, spray},
     fire::steam,
@@ -476,6 +477,8 @@ const SHOT_SOUND: f32 = 2.0;
 
 pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
+/// How early a click for the next blow can come.
+const CLICK_COUNTS: f32 = 0.12;
 const REACH: f32 = 1.75;
 
 /// Whether a swing from here hits something there.
@@ -509,8 +512,18 @@ pub fn swing(
     (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
 ) {
     let (mut player, pos, target) = player.into_inner();
+    let by_right = controls.of(Button::Hit);
+    let by_left = match run.me.item() {
+        Some(Item::Bar) => controls.of(Button::Fire),
+        _ => default(),
+    };
+    // A click that comes a little early still counts.
+    if (by_right.just || by_left.just) && player.placing.is_none() && !menu.is_open() {
+        player.clicked = CLICK_COUNTS;
+    }
     let is_able = player.swing == 0.0
         && player.dazed == 0.0
+        && !player.is_dashing()
         && player.leap.is_none()
         && player.placing.is_none()
         && !player.busy
@@ -518,17 +531,19 @@ pub fn swing(
     if !is_able {
         return;
     }
-    let by_right = controls.of(Button::Hit).held;
-    let by_left = controls.of(Button::Fire).held && run.me.item() == Some(Item::Bar);
+    let (by_right, by_left) = (by_right.held, by_left.held);
     // The hands break open what is in front of them, wherever the pointer is.
     let work = target
         .entity
         .filter(|_| player.is_breaking && target.action == Some(Action::Rich))
         .and_then(|entity| rich.get(entity).ok())
         .map(|(_, thing, at)| thing.nearest(at.tile, pos.tile));
-    if !by_right && !by_left && work.is_none() {
+    if !by_right && !by_left && player.clicked == 0.0 && work.is_none() {
         return;
     }
+    let is_fresh = std::mem::take(&mut player.clicked) > 0.0;
+    // From the first hard stop on they learn from every blow.
+    let they_learn = hardship(run.trips) > 0;
     let from = pos.tile;
     if let Some(at) = work.or(aim.at) {
         player.facing = (at - from).normalize_or(player.facing);
@@ -563,6 +578,14 @@ pub fn swing(
 
     // What is outlined is hit, also at the very end of the bar.
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
+    let counters = is_fresh
+        && strangers.iter().any(|(other, at)| {
+            let meets_at = other.nearest(at.tile, from);
+            other.aboard == player.aboard
+                && other.is_open()
+                && hits(meets_at)
+                && ground.wall_between(from, meets_at).is_none()
+        });
     let mut has_hit = false;
     let mut wall_in_the_way = None;
     for (mut other, at) in &mut strangers {
@@ -574,12 +597,19 @@ pub fn swing(
             wall_in_the_way.get_or_insert(wall);
             continue;
         }
+        if other.dodges((at.tile - from).normalize_or(facing), facing) {
+            cues.write(by(Cue::Dashes));
+            continue;
+        }
         has_hit = true;
-        let is_open = other.is_open();
+        let is_open = other.is_countered(is_fresh, counters);
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
-        let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
+        let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 3.0 };
         let damage = other.takes(Harm::Bar, damage);
         other.hurt(damage, push, is_open, Some(run.turn()));
+        if !is_open {
+            other.takes_a_blow(they_learn);
+        }
         let metal = other.breed.is_mechanical();
         fragments(
             &mut commands,
@@ -804,6 +834,7 @@ pub fn shoot(
     trigger.wait = (trigger.wait - dt).max(0.0);
     let click = controls.of(Button::Fire);
     let is_able = player.dazed == 0.0
+        && !player.is_dashing()
         && player.leap.is_none()
         && player.placing.is_none()
         && !player.busy

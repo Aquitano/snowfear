@@ -89,6 +89,8 @@ pub struct Aim {
     pub over: Option<Vec2>,
     /// What can be used and is drawn there, the best first.
     pub on: Vec<Entity>,
+    /// The body it means. Only for the picture.
+    pub body: Option<Entity>,
     /// Comes from a pointer, and goes with it.
     pub is_pointed: bool,
 }
@@ -145,7 +147,7 @@ pub fn point(
     ground: Res<Ground>,
     menu: Res<Menu>,
     player: Single<(&Player, &Pos)>,
-    strangers: Query<(&Stranger, &Pos)>,
+    strangers: Query<(Entity, &Stranger, &Pos)>,
     things: Things,
     images: Option<Res<Assets<Image>>>,
     mut aim: ResMut<Aim>,
@@ -164,11 +166,12 @@ pub fn point(
     let floor = if is_high { FLOOR } else { 0.0 };
     let body = strangers
         .iter()
-        .filter_map(|(other, there)| Some((there, means(at, other, there)?)))
-        .filter(|(there, _)| ground.is_clear(pos.tile, there.tile))
+        .filter_map(|(entity, other, there)| Some((there, means(at, other, there)?, entity)))
+        .filter(|(there, ..)| ground.is_clear(pos.tile, there.tile))
         .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
-    aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
+    aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, ..)| there.tile));
+    aim.body = body.map(|(.., entity)| entity);
     aim.over = player.placing.is_some().then_some(on_floor);
     aim.is_pointed = true;
     aim.on = match &images {

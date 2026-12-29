@@ -14,7 +14,7 @@ use crate::{
     player::Player,
     run::{Run, SEATS},
     sound::{Cue, CueAt},
-    strangers::{Breed, Stranger},
+    strangers::{Breed, OPENS_FOR, Stranger},
 };
 
 /// How far one hears a shot, a blow or a dash, somebody who runs, and a flare that burns, in tiles.
@@ -266,5 +266,10 @@ pub(super) fn act(
         };
         // A little longer than a step, so that the ordinary hunt never comes in between.
         other.play(0.2, act);
+        let was_about_to = other.is_about_to_land;
+        other.is_about_to_land = ears.doing == Doing::Winds && ears.left <= OPENS_FOR;
+        if other.is_about_to_land && !was_about_to {
+            other.shows_the_gap(&mut commands, *at);
+        }
     }
 }
