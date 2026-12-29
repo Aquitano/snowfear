@@ -1173,17 +1173,23 @@ fn in_the_ice(here: Spot, ray: vec3<f32>, normal: vec3<f32>, size: vec2<f32>) ->
         if ahead <= 0.0 || any(at < vec2<f32>(0.0)) || any(at >= size) {
             break;
         }
-        let texel = textureLoad(canvas, vec2<i32>(at), 0);
-        let behind = length(point) - texel.a;
-        if texel.a <= 0.0 || behind < 0.0 || behind > 6.0 * step + 4.0 {
+        // People and hands both store a negative distance. Only the hands
+        // float in front of the world and should be left out of the reflection.
+        let hit = read_spot(textureLoad(canvas, vec2<i32>(at), 0));
+        let behind = length(point) - hit.far;
+        if hit.kind == HANDS || hit.far == 0.0 || behind < 0.0 || behind > 6.0 * step + 4.0 {
             continue;
         }
-        let hit = read_spot(texel);
         if hit.kind == GLOWS {
             paint = hit.paint * 1.6;
         } else if hit.kind != HAZE {
             let base = hit.paint - 32.0 * floor(hit.paint / 32.0);
-            paint = base * (lighting.fill.rgb + lighting.beam.rgb * 0.62);
+            if hit.kind == PERSON && base.b >= 2.0 {
+                // A hit leaves the same flash as in through_own_eyes.
+                paint = (base - 2.0) * 1.6;
+            } else {
+                paint = base * (lighting.fill.rgb + lighting.beam.rgb * 0.62);
+            }
         }
         break;
     }
