@@ -70,6 +70,12 @@ In co-op everyone picks their own starting skills under Legacy in the lobby. The
 | Lever | On its own stand at the open side, in front of the route table, held for 0.7 s. It takes 5 coal or all there is, half of their heat reaches the fire, the ride goes at low, and the stop is one of the poorer ones |
 | Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
+| The gap | Whoever comes close raises an arm. In the last 0.3 s before the blow the arm goes all the way up, the body flashes and one hears it. A fresh click with the bar then hits twice as hard and throws them off their feet. A held button never does. A blow that comes earlier in the warning braces them, and that warning opens no gap. Those who leap can be hit in the air. Bosses have openings of their own |
+| Aside | In those 0.3 s nobody turns any more, and a blow only meets who is ahead of it, so one step aside is enough. After a miss they aim the next one at where you are walking |
+| A crowd | At most two strike at the same person at once. The others go around to their back. Shooters and those with a move of their own do not count |
+| Hopping aside | From the first hard stop on, a light one that has just been hit with the bar hops aside from the next blow within 1.5 s. It cannot do that while it winds up |
+| Dash | 1.7 tiles in 0.17 s, ready again after 1.1 s. It waits until 0.12 s after a click with the bar, and nobody strikes or shoots during it |
+| Aiming | From above, a line runs around the body the pointer means: pale while it is too far, red as soon as the bar or the loaded gun reaches it |
 | Brute | Lifts its hammer for 0.75 s. Before a charge it no longer turns in the last 0.45 s, and it hits what is within 0.95 tiles of its way. Whoever steps back from a blow is not charged |
 | Kill | What it is worth jumps out 0.33 s after the last blow at the latest |
 | Other train alongside | The fire burns as at a stop, and the stove gives next to no warmth back |

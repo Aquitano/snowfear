@@ -1000,9 +1000,10 @@ fn play_with_many(count: usize, seed: u64) -> Seen {
 
 #[test]
 fn three_and_four_stay_in_the_same_world_as_well() {
+    // From the fourth game on somebody is also pulled up again.
     let seen = play_games(4, |seed| match seed % 2 {
-        0 => play_with_many(3, seed),
-        _ => play_with_many(4, seed),
+        0 => play_with_many(3, seed + 4),
+        _ => play_with_many(4, seed + 4),
     });
     assert_all_seen(
         &seen,

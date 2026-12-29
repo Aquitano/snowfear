@@ -38,6 +38,9 @@ use library::Clip;
 use mix::{Director, Scene, Walker, Work};
 use speaker::Speaker;
 
+/// Where those who never stand open are heard to reach for the player, in tiles.
+const ARMS_LENGTH: f32 = 1.05;
+
 /// Something that makes a sound once. What sounds all the time follows the state of the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
 pub enum Cue {
@@ -390,6 +393,10 @@ fn play(
                 away: pos.tile - at,
                 tile: pos.tile,
                 hunting: stranger.is_hunting(),
+                reaches: match stranger.can_open() {
+                    true => stranger.is_open(),
+                    false => stranger.is_hunting() && pos.tile.distance(at) < ARMS_LENGTH,
+                },
                 lurking: !stranger.is_hunting() && stranger.can_be_hurt(),
             })
             .collect(),

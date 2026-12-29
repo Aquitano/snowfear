@@ -440,7 +440,13 @@ impl Crowd<'_, '_> {
         if !other.is_some_and(Stranger::is_performing) {
             coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
         }
-        coat.heat = life.hit.heat;
+        // It glows a little while a blow would throw it off its feet.
+        let glows = if other.is_some_and(Stranger::is_open) {
+            0.45
+        } else {
+            0.0
+        };
+        coat.heat = life.hit.heat.max(glows);
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
             life.set_up(copies, hands, entity, body, [None, None], at, coat);
         }
