@@ -186,6 +186,7 @@ fn lay_out_frames(app: &mut App) {
     .init_resource::<art::wears::Closet>()
     .init_resource::<hud::boss::Fight>()
     .init_resource::<hud::moment::Moment>()
+    .init_resource::<hud::return_trip::Reel>()
     .add_systems(PreStartup, hud::load_font)
     .add_systems(
         Update,
@@ -884,6 +885,7 @@ fn back_to_title(
     run: Res<Run>,
     mut screen: ResMut<NextState<Screen>>,
     mut shown_for: Local<f32>,
+    reel: Option<ResMut<hud::return_trip::Reel>>,
 ) {
     /// Whoever was still hitting the keys gets to see the page.
     const TIME_TO_LOOK: f32 = 0.6;
@@ -894,6 +896,20 @@ fn back_to_title(
     let hands: Vec<&Controls> = [&*controls].into_iter().chain(theirs).collect();
     // Only the host begins, here as on the title page.
     let page_comes_at = hud::moment::page_waits(&run);
+    // Nobody has to watch the town twice.
+    let film = hud::return_trip::FILM;
+    let is_film = run.ending == Some(run::Ending::TookTheCore) && *shown_for < film;
+    if is_film {
+        let has_enough =
+            controls.clicks_beside_keys() || hands.iter().any(|it| it.pause || it.confirm);
+        if has_enough && *shown_for > TIME_TO_LET_GO {
+            *shown_for = film;
+            if let Some(mut reel) = reel {
+                reel.cut();
+            }
+        }
+        return;
+    }
     let is_clicked = controls.clicks_beside_keys() && *shown_for > page_comes_at + TIME_TO_LET_GO;
     let is_again = controls.confirm || is_clicked;
     if *shown_for < page_comes_at + TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {
