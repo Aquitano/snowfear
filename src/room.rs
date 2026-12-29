@@ -48,9 +48,9 @@ impl Shown {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum When {
-    /// The engine has its whole blade only behind the title.
+    /// Whole blade and running lights on the title, damaged blade during play.
     Engine {
-        plough: bool,
+        on_title: bool,
     },
     /// Seen from outside, with lit windows once the car is in use.
     ClosedFromOutside {
@@ -133,13 +133,23 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
     for plough in [false, true] {
         commands.spawn((
             crate::InRun,
-            Shown::new(0, When::Engine { plough }),
+            Shown::new(0, When::Engine { on_title: plough }),
             Pos::new(0.0, 0.0, 0.0),
             Layer::Train,
             Nudge(-30.0),
             art.sprite(Look::Engine { plough }),
         ));
     }
+    // Spill from the side lamp catches the crank and connecting rod.
+    commands.spawn((
+        crate::InRun,
+        Shown::new(0, When::Engine { on_title: true }),
+        Pos::new(4.6, -2.9, 20.),
+        Layer::Train,
+        Visibility::default(),
+        Soft,
+        Glow::new(LAMP_COLOR, 71., 1.35),
+    ));
     let lamp = |radius, power, halo| {
         Glow::new(COLD_LAMP_COLOR, radius, power)
             .flickers(0.02)
@@ -584,7 +594,7 @@ pub fn show_parts(
         let share = hull[shown.car];
         let see_in = share < 1.;
         let visible = match shown.when {
-            When::Engine { plough } => plough == matches!(run.journey, Journey::Rolling),
+            When::Engine { on_title } => on_title == matches!(run.journey, Journey::Rolling),
             When::Hull { lit, open } => {
                 let active = share > 0. && lit == run.is_lit(shown.car) && open == run.is_docked();
                 if active && let Some(mut sprite) = sprite {

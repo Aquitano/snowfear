@@ -100,7 +100,7 @@ pub fn plough(mut commands: Commands, run: Res<Run>, motion: Res<Motion>, art: R
     }
     for (side, layer) in [(-1, Layer::FarSide), (1, Layer::NearSide)] {
         // The blade sweeps back 58 pixels for every 40 out from the centre.
-        let across = 1.0 + noise(step, side) * 1.5;
+        let across = 1.8 + noise(step, side) * 1.15;
         let along = -17.5 + across * 58.0 / 40.0;
         let out = side as f32;
         let powder = step % 2 == 0;
@@ -112,8 +112,8 @@ pub fn plough(mut commands: Commands, run: Res<Run>, motion: Res<Motion>, art: R
         let (mut sprite, anchor) = art.sprite(look);
         sprite.color = Color::srgb(0.88, 0.94, 1.0);
         sprite.custom_size = Some(Vec2::splat(2.0 + noise(step, side * 2).round()));
-        let rise = 70.0 + noise(step, side * 4) * 30.0;
-        let gravity = 360.0;
+        let rise = 96.0 + noise(step, side * 4) * 42.0;
+        let gravity = 430.0;
         let seconds = 2.0 * rise / gravity;
         let mut flurry = commands.spawn((
             crate::InRun,
@@ -123,7 +123,7 @@ pub fn plough(mut commands: Commands, run: Res<Run>, motion: Res<Motion>, art: R
             sprite,
             anchor,
             Particle {
-                drift: Vec2::new(out * (5.2 + noise(step, side * 3) * 1.6), motion.speed),
+                drift: Vec2::new(out * (7.0 + noise(step, side * 3) * 3.0), motion.speed),
                 rise,
                 gravity,
                 left: seconds,
@@ -132,9 +132,9 @@ pub fn plough(mut commands: Commands, run: Res<Run>, motion: Res<Motion>, art: R
         if powder {
             flurry.insert(Cloud {
                 seconds,
-                from: Vec2::new(14.0, 9.0),
-                to: Vec2::new(36.0, 24.0),
-                alpha: 0.85,
+                from: Vec2::new(25.0, 16.0),
+                to: Vec2::new(64.0, 39.0),
+                alpha: 0.95,
             });
         }
     }
