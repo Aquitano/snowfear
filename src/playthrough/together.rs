@@ -2486,6 +2486,54 @@ fn a_guest_can_change_their_own_skills_before_another_player_joins() {
 }
 
 #[test]
+fn a_guest_taking_another_guests_place_keeps_their_own_skills() {
+    let mut computers = [SMOOTH; 4].map(computer);
+    let mut previous = Run::new(1, Legacy::default());
+    previous.ending = Some(Ending::Frozen);
+    previous.trips = 1;
+    previous.learn(Card::Perk(Perk::Skin));
+    computers[2].world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    previous.trips = 8;
+    previous.learn(Card::Perk(Perk::Hands));
+    let replacement = Legacy::after(&previous);
+    computers[3].world_mut().resource_mut::<Run>().legacy = replacement;
+
+    let mut group = Group::apart(7, computers.into());
+    group.join(1, 2, way_for(6));
+    group.wait(0.5);
+    group.set_off();
+    group.wait(1.);
+    group.join(2, 2, way_for(4));
+    group.wait(1.);
+    group.give_up();
+    // Replace the waiting guest while the host's request to play again is on the way.
+    group.keys(0).press(KeyCode::Enter);
+    group.tick();
+    group.hang_up(2);
+    group.keys(0).release(KeyCode::Enter);
+    group.wait(0.05);
+    group.join(3, 2, way_for(4));
+    group.wait(1.);
+    let seat = group.party(3).me;
+    assert!(seat > 0);
+    for who in [0, 1, 3] {
+        assert_eq!(
+            group.run(who).person(seat).unwrap().perks,
+            [Perk::Skin, Perk::Hands]
+        );
+    }
+    group.tap(3, KeyCode::KeyW);
+    group.tap(3, KeyCode::Enter);
+    assert_eq!(group.page(3), Some(MenuKind::Legacy));
+    group.tap(3, KeyCode::Enter);
+    group.hang_up(3);
+    group.wait(0.5);
+    let mut expected = replacement.progress;
+    assert!(expected.toggle(Perk::Skin));
+    assert_eq!(group.run(3).legacy.progress, expected);
+}
+
+#[test]
 fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() {
     let mut computers = [SMOOTH; 2].map(computer);
     let mut previous = Run::new(1, Legacy::default());
@@ -3014,6 +3062,11 @@ fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
         }
     }
     assert!(pair.are_together());
+    pair.hang_up(1);
+    pair.wait(0.5);
+    let field = &pair.run(0).expedition.field;
+    assert_eq!(field.active(0), Some(Land::Woods));
+    assert_eq!(field.active(1), None);
 }
 
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.

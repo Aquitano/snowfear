@@ -39,7 +39,6 @@ use crate::{
     body::{Above, Stance},
     bridge::OfBridge,
     effects::Cloud,
-    expedition::kit::Cable,
     feed::Flying,
     furnish::Ghost,
     ground::Ground,
@@ -735,7 +734,6 @@ type Traits = (
     Option<&'static MeshTag>,
     Option<&'static Cloud>,
     Option<&'static Bullet>,
-    Option<&'static Cable>,
     Has<Ghost>,
     Option<&'static Stranger>,
     Option<&'static Drop>,
@@ -805,7 +803,7 @@ pub(super) fn set_up(
         return;
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
-        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, cable, ..) = traits;
+        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
         let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich, is_of_bridge) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let car = shown.map_or(CARS, |shown| shown.car);
@@ -851,11 +849,11 @@ pub(super) fn set_up(
                 if away > FAR {
                     continue;
                 }
-                let (solid, place, coat) = match (cloud, bullet, cable) {
+                let (solid, place, coat) = match (cloud, bullet) {
                     // What one breathes out oneself hangs right before the eyes.
-                    (Some(_), ..) if away < 1.3 => continue,
-                    (Some(_), ..) => haze(&shapes, at, color, transform, tag),
-                    (_, Some(bullet), _) => {
+                    (Some(_), _) if away < 1.3 => continue,
+                    (Some(_), _) => haze(&shapes, at, color, transform, tag),
+                    (_, Some(bullet)) => {
                         let color = dot_of(sprite, transform, tag).1;
                         let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
                         let line = match muzzle {
@@ -863,11 +861,6 @@ pub(super) fn set_up(
                             None => [at, at - in_space(bullet.way(), 0.0) * 0.8],
                         };
                         shot(&shapes, line, color, gaze.eyes)
-                    }
-                    (_, _, Some(cable)) => {
-                        let half = in_space(cable.0, 0.) * 0.5;
-                        let color = dot_of(sprite, transform, tag).1;
-                        shot(&shapes, [at + half, at - half], color, gaze.eyes)
                     }
                     _ => {
                         let dot = dot_of(sprite, transform, tag);
