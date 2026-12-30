@@ -11,42 +11,73 @@ use crate::art::raster::{Shell, grain::Finish, upright};
 #[derive(Clone, Copy)]
 pub(super) struct Ink(pub u32, pub Finish);
 
-#[derive(Default)]
+/// Where a weapon is put together. Ahead is x, y goes to the right and z up.
 pub(super) struct Bench {
     shell: Shell,
+    /// -1 while the left half of a pair is made.
+    side: f32,
+}
+
+/// What `Bench::with` begins. It lies along x.
+pub(super) struct Piece<'a> {
+    bench: &'a mut Bench,
+    ink: Ink,
+    y: f32,
+    z: f32,
+    power: f32,
+    r: f32,
 }
 
 type Point = [f32; 3];
 
+/// So many places evenly around a circle, as sine and cosine.
+pub(super) fn around(count: usize) -> impl Iterator<Item = (f32, f32)> {
+    (0..count).map(move |i| (TAU * i as f32 / count as f32).sin_cos())
+}
+
 impl Bench {
-    pub fn finish(mut self) -> Shell {
+    pub fn make(build: impl FnOnce(&mut Self)) -> Shell {
+        let mut bench = Self {
+            shell: Shell::default(),
+            side: 1.,
+        };
+        build(&mut bench);
         // Each paint needs only a swatch. The grain has its own coordinates.
-        let shell = &mut self.shell;
+        let mut shell = bench.shell;
         shell.sizes = 1;
         shell.size = UVec2::new(shell.pixels.len() as u32 / 4, 1);
-        let mut bottom = f32::MAX;
-        let mut top = f32::MIN;
-        for &[_, y, _] in &shell.places {
-            bottom = bottom.min(y);
-            top = top.max(y);
-        }
+        let heights = shell.places.iter().map(|&[_, y, _]| y);
+        let bottom = heights.clone().fold(f32::MAX, f32::min);
+        let top = heights.fold(f32::MIN, f32::max);
         for (&[_, y, _], uv) in shell.places.iter().zip(&mut shell.uvs) {
             uv[0] /= shell.size.x as f32;
             shell.shares.push([(y - bottom) / (top - bottom), 0.]);
         }
-        self.shell
+        shell
+    }
+
+    /// Builds something on the left and again on the right. It says how far from the middle it is.
+    pub fn both_sides(&mut self, build: impl Fn(&mut Self)) {
+        for side in [-1., 1.] {
+            self.side = side;
+            build(self);
+        }
+    }
+
+    fn at(&self, [x, y, z]: Point) -> Vec3 {
+        Vec3::new(x, y * self.side, z)
     }
 
     fn swatch(&mut self, ink: Ink) -> f32 {
         let [lit, r, g, b] = ink.0.to_be_bytes();
         let rgba = [r, g, b, if lit == 0 { 255 } else { 200 }];
         let pixels = &mut self.shell.pixels;
-        if let Some(i) = pixels.as_chunks::<4>().0.iter().position(|p| *p == rgba) {
-            return i as f32 + 0.5;
-        }
-        let x = (pixels.len() / 4) as f32 + 0.5;
-        pixels.extend(rgba);
-        x
+        let known = pixels.as_chunks::<4>().0.iter().position(|p| *p == rgba);
+        let index = known.unwrap_or_else(|| {
+            pixels.extend(rgba);
+            pixels.len() / 4 - 1
+        });
+        index as f32 + 0.5
     }
 
     fn add(&mut self, point: Vec3, normal: Vec3, uv: Vec2, ink: Ink, x: f32) {
@@ -80,8 +111,7 @@ impl Bench {
         self.sweep(ink, sides, power, &rings);
     }
 
-    /// The bar turns a corner. Give each ring its own two short axes.
-    pub fn sweep(&mut self, ink: Ink, sides: usize, power: f32, rings: &[(Vec3, Vec3, Vec3)]) {
+    fn sweep(&mut self, ink: Ink, sides: usize, power: f32, rings: &[(Vec3, Vec3, Vec3)]) {
         let swatch = self.swatch(ink);
         let full = |f: f32| {
             if f.abs() < 1e-5 {
@@ -155,32 +185,20 @@ impl Bench {
         }
     }
 
-    /// A section is distance ahead, height of the centre, half width, half height.
-    /// Power 1 is oval. Lower numbers make squarer shoulders.
-    pub fn carve(&mut self, ink: Ink, y: f32, power: f32, sections: &[[f32; 4]]) {
-        self.turn(
+    /// Begins a piece whose shape follows as a list, round and in the middle unless it is told otherwise.
+    pub fn with(&mut self, ink: Ink) -> Piece<'_> {
+        Piece {
+            bench: self,
             ink,
-            Vec3::X,
-            20,
-            sections
-                .iter()
-                .map(|&[x, z, w, h]| (Vec3::new(x, y, z), w, h)),
-            power,
-        );
-    }
-
-    pub fn lathe(&mut self, ink: Ink, y: f32, z: f32, profile: &[[f32; 2]]) {
-        self.turn(
-            ink,
-            Vec3::X,
-            24,
-            profile.iter().map(|&[x, r]| (Vec3::new(x, y, z), r, r)),
-            1.,
-        );
+            y: 0.,
+            z: 0.,
+            power: 1.,
+            r: 1.,
+        }
     }
 
     pub fn rod(&mut self, ink: Ink, a: Point, b: Point, r: f32) {
-        let (a, b) = (Vec3::from(a), Vec3::from(b));
+        let (a, b) = (self.at(a), self.at(b));
         let sides = if r < 0.5 {
             8
         } else if r < 1.6 {
@@ -191,9 +209,14 @@ impl Bench {
         self.turn(ink, (b - a).normalize(), sides, [(a, r, r), (b, r, r)], 1.);
     }
 
+    /// A band around the middle of the gun, at this height and from where to where along it.
+    pub fn ring(&mut self, ink: Ink, z: f32, [from, to]: [f32; 2], r: f32) {
+        self.band(ink, [from, 0., z], [to, 0., z], r);
+    }
+
     /// A cylinder with broken edges at both ends.
     pub fn band(&mut self, ink: Ink, a: Point, b: Point, r: f32) {
-        let (a, b) = (Vec3::from(a), Vec3::from(b));
+        let (a, b) = (self.at(a), self.at(b));
         let axis = (b - a).normalize();
         let bevel = (r * 0.12).min(a.distance(b) * 0.28);
         let step = axis * bevel;
@@ -211,26 +234,18 @@ impl Bench {
         );
     }
 
-    pub fn bead(&mut self, ink: Ink, [x, y, z]: Point, r: f32) {
+    pub fn bead(&mut self, ink: Ink, at: Point, r: f32) {
+        let at = self.at(at);
         self.turn(
             ink,
             Vec3::X,
             12,
             (-3..=3).map(|i| {
                 let (s, c) = (i as f32 * 0.47).sin_cos();
-                (Vec3::new(x + s * r, y, z), r * c, r * c)
+                (at + Vec3::X * (s * r), r * c, r * c)
             }),
             1.,
         );
-    }
-
-    pub fn wire(&mut self, ink: Ink, r: f32, points: &[Point]) {
-        for pair in points.windows(2) {
-            self.rod(ink, pair[0], pair[1], r);
-        }
-        for &p in &points[1..points.len() - 1] {
-            self.bead(ink, p, r);
-        }
     }
 
     pub fn facet(&mut self, ink: Ink, [a, b, c]: [Vec3; 3]) {
@@ -241,5 +256,54 @@ impl Bench {
             self.add(p, n, p.xy(), ink, x);
         }
         self.shell.indices.extend([at, at + 1, at + 2]);
+    }
+}
+
+impl Piece<'_> {
+    pub fn beside(self, y: f32) -> Self {
+        Self { y, ..self }
+    }
+
+    pub fn up(self, z: f32) -> Self {
+        Self { z, ..self }
+    }
+
+    /// 1 is oval. Lower numbers make squarer shoulders.
+    pub fn square(self, power: f32) -> Self {
+        Self { power, ..self }
+    }
+
+    pub fn thick(self, r: f32) -> Self {
+        Self { r, ..self }
+    }
+
+    /// Each section says how far ahead it is, how high its middle is, and half its width and height.
+    pub fn carve(self, sections: &[[f32; 4]]) {
+        self.along(20, sections.iter().copied());
+    }
+
+    /// How far ahead, and the radius there.
+    pub fn lathe(self, profile: &[[f32; 2]]) {
+        self.along(24, profile.iter().map(|&[x, r]| [x, 0., r, r]));
+    }
+
+    fn along(self, sides: usize, sections: impl Iterator<Item = [f32; 4]>) {
+        let middle = self.bench.at([0., self.y, self.z]);
+        let sections = sections.map(|[x, z, w, h]| (middle + Vec3::new(x, 0., z), w, h));
+        (self.bench).turn(self.ink, Vec3::X, sides, sections, self.power);
+    }
+
+    /// For a bar that turns a corner. Each ring is its middle and its two short axes.
+    pub fn sweep(self, rings: &[(Vec3, Vec3, Vec3)]) {
+        self.bench.sweep(self.ink, 16, self.power, rings);
+    }
+
+    pub fn wire(self, points: &[Point]) {
+        for pair in points.windows(2) {
+            self.bench.rod(self.ink, pair[0], pair[1], self.r);
+        }
+        for &p in &points[1..points.len() - 1] {
+            self.bench.bead(self.ink, p, self.r);
+        }
     }
 }
