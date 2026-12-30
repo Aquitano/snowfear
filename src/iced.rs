@@ -40,9 +40,9 @@ fn scene(stop: Stop) -> &'static [Person] {
     match stop {
         // Two are still waiting for the train, and the conductor has something to tell them.
         Stop::Halt => &[
-            ([5, 15], Conductor, Reaches, 7),
-            ([7, 13], Student, Carries, 3),
-            ([8, 14], Hunter, Idle, 3),
+            ([6, 13], Conductor, Reaches, 7),
+            ([8, 11], Student, Carries, 3),
+            ([9, 12], Hunter, Idle, 3),
         ],
         // Two hands on one crate.
         Stop::ColdStore => &[
