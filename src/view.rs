@@ -648,13 +648,17 @@ fn fit_canvas(
         *deep_fitted = physical;
         **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
     }
-    if is_used
-        && let Some(mut material) = light_materials.get_mut(&table.2.0)
+    if let Some(mut material) = light_materials.get_mut(&table.2.0)
         && material.mountains == Handle::default()
     {
-        let task = painting
-            .get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async { range::picture() }));
-        if let Some(range) = check_ready(task) {
+        // Paint it while the game starts, and only hand it to the graphics card if somebody looks. A browser has only
+        // one thread, so there it waits for that too.
+        if is_used || !cfg!(target_arch = "wasm32") {
+            painting.get_or_insert_with(|| {
+                AsyncComputeTaskPool::get().spawn(async { range::picture() })
+            });
+        }
+        if is_used && let Some(range) = painting.as_mut().and_then(check_ready) {
             material.mountains = images.add(range);
             *painting = None;
         }

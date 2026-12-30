@@ -448,7 +448,13 @@ fn learn_the_looks(
 /// Start close to the camera. There is only one thread on the web. Give
 /// several small things a turn in the same frame but stop after a costly
 /// one. Neither the order nor the budget is used by the game clock.
-fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>, gaze: Res<Gaze>) {
+fn bake(
+    mut stage: ResMut<Stage>,
+    mut workshop: Workshop,
+    time: Res<Time<Real>>,
+    gaze: Res<Gaze>,
+    mut painting: Local<Option<Task<Image>>>,
+) {
     let stage = &mut *stage;
     let mut finish = |shell: Shell| {
         let solid = workshop.build(&shell)?;
@@ -493,12 +499,24 @@ fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>,
             }
         }
     }
-    if stage.shapes.is_none() && gaze.is_used {
-        workshop
-            .images
-            .insert(GRAIN.id(), grain::picture())
-            .expect("fixed asset ID");
-        stage.shapes = shapes(&mut workshop);
+    if stage.shapes.is_none() {
+        // It takes longer than a frame. Begin with the game, so that nobody waits for it at the first look. A browser
+        // has only one thread, and there it would hold up everybody's start.
+        if gaze.is_used || !cfg!(target_arch = "wasm32") {
+            painting.get_or_insert_with(|| {
+                AsyncComputeTaskPool::get().spawn(async { grain::picture() })
+            });
+        }
+        if gaze.is_used
+            && let Some(picture) = painting.as_mut().and_then(check_ready)
+        {
+            *painting = None;
+            workshop
+                .images
+                .insert(GRAIN.id(), picture)
+                .expect("fixed asset ID");
+            stage.shapes = shapes(&mut workshop);
+        }
     }
 }
 
