@@ -7,7 +7,7 @@ import numpy as np
 import body
 from body import bend, seams, unit
 from colours import BLACK, INK, RAMP
-from creatures import ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, JAW, LEG, PIPE, SHOULDER, SIDES, SKIRT, Creature, Frames, Pose, claws, stepping
+from creatures import ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, JAW, LEG, PIPE, SHOULDER, SIDES, SKIRT, Creature, Frames, Pose, burning_pipe, claws, stepping
 from flesh import Bone, bloodied, cloth, finish, iron, leather, limb, lump, shade, trunk
 from kit import Lying, noise, tones
 
@@ -267,11 +267,15 @@ class Specimen(Creature):
 
         lump(look, Bone(pose.hips, pose.turn * 0.7, pose.lean * 0.3), np.array([0, 0, 2.0]) * s, np.array([15.0, 18.0, 5.6]) * s, SKIRT, ring, nearer=2.0, square=0.6)
         self.tubes(look, bone, pose)
+        self.pipes(look, bone, pose)
         for index, side in SIDES:
             self.arm(look, bone, pose, index, side, (25.0, 16.0, 19.0), pose.low[index], pose.low_claws[index], (31.0, 29.0), 0.78, 20)
         for index, side in SIDES:
             self.arm(look, bone, pose, index, side, (42.0, 21.0, 0.0), pose.hands[index], pose.claws[index], (39.0, 38.0), 1.0, 0)
         self.head(look, bone, pose)
+
+    def pipes(self, look, bone, pose):
+        burning_pipe(look, bone.at([(-4, 0, 6), (-13, 0, 9), (-17, 0, 20), (-21, 0, 34), (-18, 1, 45), (-13, 13, 55), (-14, 15, 69)]), -bone.axes[0], 4.4, pose)
 
     def tubes(self, look, bone, pose):
         s = self.size
@@ -329,6 +333,9 @@ class Copied(Specimen):
     about = "Two of these do whatever the one from the vault has just done. Nothing hurts them."
     size = 0.56
     tiles = 1.4
+
+    def pipes(self, look, bone, pose):
+        pass
 
 
 FROM_THE_INSTITUTE = [Subject(), Specimen(), Copied()]

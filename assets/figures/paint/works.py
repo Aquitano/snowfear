@@ -6,7 +6,7 @@ import numpy as np
 
 from body import bend, seams, unit
 from colours import BLACK, INK, RAMP
-from creatures import ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, LEG, PIPE, RIGHT, SHOULDER, SIDES, SKIRT, Brute, Frames, Shooter, Walker, claws
+from creatures import ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, LEG, PIPE, RIGHT, SHOULDER, SIDES, SKIRT, Brute, Frames, Shooter, Walker, burning_pipe, claws
 from flesh import Bone, cloth, ember_glow, frosted, iron, leather, limb, lit_by_fire, lump, skin, trunk
 from kit import noise, on_screen, tones
 
@@ -96,6 +96,7 @@ class Smelter(Brute):
         # A blast pipe around its back, down on one side.
         line = [bone.at(at) for at in ((-22, 20, 12), (-31, 14, 26), (-32, 0, 34), (-30, -14, 40), (-20, -22, 50))]
         limb(look, line, [4.6, 4.8, 4.8, 4.8, 4.4], PIPE, lambda seen, share: self.sooty(seen, share, pose), detail=(200, 110))
+        burning_pipe(look, bone.at([(-18, 2, -2), (-31, 2, 8), (-35, 2, 20), (-34, 2, 38), (-27, 5, 52), (-22, 20, 60), (-21, 24, 74)]), -bone.axes[0], 5.2, pose)
 
     def arms(self, look, bone, pose):
         for index, side in SIDES:
@@ -157,6 +158,8 @@ class Stargazer(Walker):
     name = "stargazer"
     about = "The boss of the observatory. Raises both arms to the sky before stars fall, and lowers its tube before the beam."
     tiles = 2.2
+    # With those of the pipe.
+    colours = 36
     arm, forearm = 34.0, 36.0
     TALL = 16.0
 
@@ -215,7 +218,7 @@ class Stargazer(Walker):
         return bone
 
     def pipes(self, look, bone, pose):
-        pass
+        burning_pipe(look, bone.at([(-4, 0, 0), (-9, 0, 6), (-10, 0, 20), (-12, 0, 36), (-15, 3, 46), (-15, 13, 54), (-15, 14, 63)]), -bone.axes[0], 4.0, pose)
 
     def arms(self, look, bone, pose):
         for index, side in SIDES:
@@ -256,6 +259,7 @@ class Stargazer(Walker):
     def paint(self, look, pose):
         self.legs(look, pose)
         bone = self.chest(look, pose)
+        self.pipes(look, bone, pose)
         self.arms(look, bone, pose)
         self.head(look, bone, pose)
 

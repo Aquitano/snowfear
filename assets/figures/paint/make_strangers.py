@@ -29,7 +29,6 @@ from creatures import CREATURES, GUISES  # noqa: E402
 HERE = Path(__file__).parent
 PEOPLE = HERE.parent
 OUT = PEOPLE / "strangers"
-MOST_COLOURS = 28
 
 
 def painted(creature, row):
@@ -76,7 +75,7 @@ def paint(creature, cells):
             for row in range(len(creature.directions)):
                 sheet[row * high : (row + 1) * high, column * wide : (column + 1) * wide] = cells.get((name, index, row), cells[name, index, 0])[top:bottom, left:right]
             column += 1
-    sheet = small.fewer_colours(sheet, MOST_COLOURS)
+    sheet = small.fewer_colours(sheet, creature.colours)
     colours = len(np.unique(sheet)) - 1
     save(sheet, OUT / f"{creature.name}.png")
     entry = {"about": creature.about, "sheet": f"{creature.name}.png", "cell": [wide, high], "feet": feet,

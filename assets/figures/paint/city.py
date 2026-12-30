@@ -5,7 +5,7 @@ import numpy as np
 
 from body import bend, seams, unit
 from colours import BLACK, INK, RAMP
-from creatures import (ARM, BOOT, CHEST, EXTRA, HAND, HEAD, ICE, JAW, LEG, PIPE, SHOULDER, SIDES, SKIRT, Creature, Frames, Pose, Walker, claws, stepping)
+from creatures import (ARM, BOOT, CHEST, EXTRA, HAND, HEAD, ICE, JAW, LEG, PIPE, SHOULDER, SIDES, SKIRT, Creature, Frames, Pose, Walker, burning_pipe, claws, stepping)
 from flesh import Bone, bloodied, cloth, ember_glow, frosted, icicles, iron, limb, lit_by_fire, lump, shade, skin, trunk
 from kit import Lying, noise, on_screen, tones
 
@@ -114,6 +114,8 @@ class Tenant(Creature):
     name = "tenant"
     about = "The boss of the city. A walking tower with a searchlight for a head. It lifts the street lamp before it throws light, and runs bent over when the power has failed."
     tiles = 2.4
+    # With those of the pipe.
+    colours = 36
     opened = {2: 0.36, 3: 0.10}
 
     def frames(self):
@@ -216,6 +218,8 @@ class Tenant(Creature):
     def roof(self, look, bone, pose):
         slab = lambda seen, around, up: frosted(seen, iron(seen, 831, 0.22, 0.44), 0.55 + pose.snow, 833)
         lump(look, bone, np.array([0, 0, 57.5]), np.array([14.5, 25.5, 3.6]), SHOULDER, slab, nearer=1.6, square=0.35)
+        # Where the others have a back it goes up the wall and out through the roof.
+        burning_pipe(look, bone.at([(-8, 2, 0), (-15, 2, 5), (-15, 2, 28), (-16, 2, 54), (-15, 6, 64), (-12, 17, 72), (-12, 18, 85)]), -bone.axes[0], 4.6, pose)
         wire = lambda seen, share: iron(seen, 835, 0.1, 0.40)
         for number, (x, y, long) in enumerate(((-6, 17, 25), (-8, -19, 19), (-9, 10, 13))):
             root, top = bone.at([x, y, 60]), bone.at([x - 1.5, y * 1.06, 60 + long])

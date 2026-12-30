@@ -77,6 +77,8 @@ class Creature:
     tiles = 1.8
     # The rows of its sheet.
     directions = (0, 1, 2, 3, 4)
+    # How many colours its sheet may have.
+    colours = 28
     # Its cell before that is halved, and where the feet are in it.
     canvas = (224, (112, 176))
 
@@ -113,6 +115,25 @@ def claws(look, wrist, way, spread, part, length=14.0, count=3, thick=1.6):
         joint = root + (way + side * aside * spread + over * 0.25) * length * 0.5
         tip = joint + (way + side * aside * spread * 0.4 - over * 0.45) * length * (0.62 - 0.10 * abs(aside))
         limb(look, [root, joint, tip], [thick, thick, thick, 0.8], part, lambda seen, share: iron(seen, 5, 0.05, 0.72 - 0.30 * (share < 0.25)), nearer=1.5, detail=(70, 40))
+
+
+def burning_pipe(look, points, behind, thick, pose, part=PIPE + 40):
+    """The pipe that a boss has along its back. It has burst on the side that points `behind`, between its
+    second and its third last place, and in it is the fire of the crack in the walker's back."""
+    points = np.asarray(points, float)
+    out = np.broadcast_to(behind, points.shape)[1:-2] * thick
+
+    def rusty(seen, share):
+        colours = frosted(seen, iron(seen, 121, 0.42), 0.14 + pose.snow, 123)
+        colours[seen.mask & (np.abs(share - 0.88) < 0.015)] = INK
+        return colours
+
+    fire = lambda seen, *_: ember_glow(seen, 0.25 + 0.5 * pose.heat, 67)
+    limb(look, points, [thick] * 4, part, rusty, nearer=1.0, ends=(1.0, 0.1), detail=(420, 90))
+    lump(look, Bone(points[-1]), np.zeros(3), np.array([0.70, 0.70, 0.45]) * thick, part, fire, nearer=3.0)
+    crack = points[1:-2]
+    limb(look, crack + out * 0.66, np.array([0.50, 0.62, 0.52, 0.64, 0.50, 0.58, 0.46]) * thick, part, lambda seen, share: 0 * seen.mask + RAMP["burnt"][0], nearer=1.4, detail=(420, 60))
+    limb(look, crack + out * 0.92, np.array([0.22, 0.38, 0.42, 0.32, 0.44, 0.38, 0.20]) * thick, part, fire, nearer=1.8, detail=(420, 50))
 
 
 # ---- the walker -------------------------------------------------------------------------------------

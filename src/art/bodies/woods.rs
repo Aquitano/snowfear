@@ -81,6 +81,7 @@ pub(super) fn sawyer() -> Limbs {
             stiff(WINE).frosted(0.36),
         )
         .drawn(AHEAD, (0.0, 19.0), HARNESS, ink)
+        .drawn(BEHIND, (0.0, 19.0), BURNING_SPINE, ink)
         .drawn(AHEAD, (0.0, 18.4), BURNT_THROUGH, ink)
         .turned(
             [0.0; 3],
@@ -165,6 +166,19 @@ pub(super) fn icebound() -> Limbs {
             .capsule(root, middle, thick, ice())
             .capsule(middle, tip, thick * 0.45, ice())
     });
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-7.0, 0.0, -2.0],
+            [-12.0, 0.0, 2.0],
+            [-14.0, 0.0, 8.0],
+            [-14.2, 0.0, 17.0],
+            [-12.0, 2.0, 24.0],
+            [-9.0, 6.0, 30.0],
+            [-9.0, 6.5, 38.0],
+        ],
+        2.4,
+    );
     let head = Model::body()
         .lump([1.6, 0.0, 4.4], [6.8, 6.8, 7.6], ice())
         .drawn(AHEAD, (-0.6, 9.4), IN_THE_ICE, ink);
@@ -267,6 +281,19 @@ pub(super) fn drowned() -> Limbs {
             ];
             trunk.bent(&line, thick, rubber)
         });
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-8.0, -1.4, -1.0],
+            [-13.0, -1.4, 3.0],
+            [-14.6, -1.4, 9.0],
+            [-13.0, -1.4, 17.0],
+            [-11.0, -3.0, 22.0],
+            [-10.0, -11.0, 28.0],
+            [-9.0, -12.6, 37.0],
+        ],
+        2.4,
+    );
     let head = Model::body()
         .turned(
             [0.0, 0.0, 6.4],
