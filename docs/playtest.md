@@ -203,11 +203,11 @@ Each stop where shots, blows and dashes draw visitors has one crawler that hunts
 For a quick test, run `mise run play-debug` and press **1** on the title page. For co-op, join the same debug build first. The practice train arrives at Pit 4 with a hot stove, four spare coal and a nailer for everyone. Practice earns no ranks or trophies. Follow the little rails from the platform into the hill. You can still take the lamp and the ordinary coal without touching the red valve.
 
 - Leave the switch blue to send **8 coal** straight to the stores. Press E at the switch to change it to amber and spend the load breaking through the boards instead. Two pieces of coal survive that and lie beside the wreck. You can change your mind until the steam is on.
-- Hold E at the red valve. Two miners thaw and the cart trembles under the steam. The rime jumps off the rails as far as the cart will go, and after 1.5 seconds it sets off, faster and faster. Draw them or any other creatures onto the line. It throws them off the rails. The cart passes safely through friends. The route table and the lever wait for the cart to stop, at most six seconds.
+- Hold E at the red valve. The noise draws two creatures out of the old chambers, and the cart trembles under the steam. The rime jumps off the rails as far as the cart will go, and after 1.5 seconds it sets off, faster and faster. Draw them or any other creatures onto the line. It throws them off the rails. The cart passes safely through friends. The route table and the lever wait for the cart to stop, at most six seconds.
 - If you broke the boards, go through and hold E at the drill to fit it to the engine for this round. On another visit the cart can still deliver coal.
 - Set off at the route table. On the next ride without a chase, the ice warning wakes anyone resting. Use E on the regulator beside the route table to reach **Full** before the countdown ends. Breaking through saves 8 seconds of track at normal speed and gives the crew **4 scrap**. Two rides pass before another chance. Go round at low or normal and only one ride passes before the drill is ready again.
 
-Try both routes with a short coal supply. Does anyone risk the drill when the fire is low? With two people, stand near the rails while a friend opens the valve. Draw the miners onto the line as soon as they thaw.
+Try both routes with a short coal supply. Does anyone risk the drill when the fire is low? With two people, stand near the rails while a friend opens the valve. Draw the two creatures onto the line as soon as they come. The frozen miners are dead and stay where they are, until something hits them.
 
 ### What lies at one stop only
 

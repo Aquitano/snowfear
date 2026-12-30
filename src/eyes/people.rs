@@ -453,6 +453,35 @@ impl Crowd<'_, '_> {
         }
     }
 
+    /// Somebody who froze in this pose.
+    pub fn show_iced(
+        &mut self,
+        copies: &mut Copies,
+        hands: &mut Hands,
+        entity: Entity,
+        (skin, pose, direction): (Skin, Pose, u8),
+        at: Vec3,
+        coat: Coat,
+    ) {
+        let facing = eighth(direction);
+        let stance = Stance {
+            pose,
+            ..Stance::of(skin)
+        };
+        let wanted = Wanted {
+            posture: posture_of(&stance, 0.0),
+            facing,
+            legs: facing,
+            walks: false,
+            is_backwards: false,
+            is_down: false,
+        };
+        let life = (self.all).live(entity, &wanted, at, (Vec2::ZERO, 0.0), 0.0);
+        if let Some(body) = self.all.body(Whose::Iced(skin), &mut self.workshop) {
+            life.set_up(copies, hands, entity, body, [None, None], (at, 1.0), coat);
+        }
+    }
+
     /// Somebody who lies there and is only a picture to the rules.
     pub fn show_dead(
         &mut self,

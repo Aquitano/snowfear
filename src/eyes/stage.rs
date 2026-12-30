@@ -1082,6 +1082,15 @@ pub(super) fn set_up(
                 let body = (skin, guise, direction);
                 crowd.show_dead(&mut copies, &mut hands, entity, body, at, coat);
             }
+            Look::Iced {
+                skin,
+                pose,
+                direction,
+            } => {
+                let coat = Coat::new(color, Kind::Person);
+                let body = (skin, pose, direction);
+                crowd.show_iced(&mut copies, &mut hands, entity, body, at, coat);
+            }
             Look::Figure { .. } | Look::Carried { .. } | Look::Icon(_) => {}
             _ => {
                 let look = match look {

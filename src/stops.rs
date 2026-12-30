@@ -2375,6 +2375,7 @@ pub fn spawn_stop(
     } else {
         fronts::install(commands, art, stop, offset);
     }
+    crate::iced::stand(commands, art, stop, offset, &mut blocked);
     let mut finds = run.still_out_there();
     run.rng.mix(&mut finds);
     let mut places = Vec::new();
@@ -3198,6 +3199,9 @@ mod tests {
                 for tile in footprint(MAP_CORNER + cell, symbol) {
                     assert!(blocked.insert(tile), "{stop:?} objects overlap at {tile}");
                 }
+            }
+            for tile in crate::iced::tiles(stop) {
+                assert!(blocked.insert(tile), "{stop:?} somebody stands in {tile}");
             }
             // Doors can be broken down, but the space they open must be clear.
             for (cell, _) in map.cells().filter(|(_, symbol)| *symbol == b'J') {

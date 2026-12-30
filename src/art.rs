@@ -239,7 +239,6 @@ pub enum Look {
     MinePoints {
         to_drill: bool,
     },
-    FrozenMiner,
     Barricade,
     IceDrill,
     MinersChest,
@@ -340,6 +339,12 @@ pub enum Look {
         /// What it is if it only looks like somebody.
         guise: Option<Guise>,
         half: Half,
+        direction: u8,
+    },
+    /// All of somebody who froze where they stood.
+    Iced {
+        skin: Skin,
+        pose: Pose,
         direction: u8,
     },
     /// Something in the hands of a figure.
@@ -567,11 +572,13 @@ fn all_looks() -> Vec<Look> {
         .flat_map(|skin| GUISES.map(|guise| (skin, guise)))
         .flat_map(|(skin, guise)| figure_looks(skin, guise));
     let creatures = creatures::cut_all().map(|cut| cut.look());
+    let iced = Skin::ALL.into_iter().flat_map(iced_looks);
     let looks = all_models()
         .into_iter()
         .map(|(look, _)| look)
         .chain(crew)
         .chain(creatures)
+        .chain(iced)
         .chain(flat)
         .chain(snowfields())
         .chain(seeded)
@@ -835,7 +842,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::MineCart, pit::cart()),
         (Look::MinePoints { to_drill: false }, pit::points(false)),
         (Look::MinePoints { to_drill: true }, pit::points(true)),
-        (Look::FrozenMiner, pit::miner()),
         (Look::Barricade, pit::barricade()),
         (Look::IceDrill, pit::drill()),
         (Look::MinersChest, pit::chest()),
@@ -1100,6 +1106,12 @@ fn figure_looks(skin: Skin, guise: Option<Guise>) -> impl Iterator<Item = Look> 
     })
 }
 
+/// Everything that the scenes at the stops need of somebody.
+fn iced_looks(skin: Skin) -> impl Iterator<Item = Look> {
+    crate::iced::everybody()
+        .filter(move |look| matches!(look, Look::Iced { skin: who, .. } if *who == skin))
+}
+
 fn standing(skin: Skin, guise: Option<Guise>) -> Look {
     Look::Figure {
         skin,
@@ -1307,6 +1319,26 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             footprints.insert(picture.image.id(), footprint);
         }
         pictures.insert(look, picture);
+    }
+    for skin in Skin::ALL {
+        let mut looks = iced_looks(skin).peekable();
+        let Some(sheet) = looks.peek().and_then(|_| Sheet::of(skin, None)) else {
+            continue;
+        };
+        for look in looks {
+            let Look::Iced {
+                pose, direction, ..
+            } = look
+            else {
+                continue;
+            };
+            let Some(cut) = sheet.iced(pose, direction) else {
+                continue;
+            };
+            let picture = drawn(cut, &mut images);
+            footprints.insert(picture.image.id(), figures::stand_in().footprint());
+            pictures.insert(look, picture);
+        }
     }
     for planned in Planned::all() {
         let whole = &pictures[&planned.look()];

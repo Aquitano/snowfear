@@ -28,6 +28,7 @@ mod goal;
 mod ground;
 mod haunt;
 mod hud;
+mod iced;
 mod interact;
 mod intro;
 mod iso;
