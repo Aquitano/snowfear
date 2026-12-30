@@ -610,6 +610,8 @@ pub struct OwnHands {
     loading: f32,
     /// Seconds that the gun takes to be loaded this time.
     loads_for: f32,
+    /// How far the gun in the hands is loaded, 0 to 1. One that is put away before that stays as it is.
+    loaded_by: Option<f32>,
     breech: Breech,
     since_shot: f32,
     fired: Option<Gun>,
@@ -1105,7 +1107,7 @@ impl OwnHands {
     }
 
     fn hold_the_gun(
-        &self,
+        &mut self,
         scene: &mut Scene,
         gun: Gun,
         sight: &Sight,
@@ -1118,11 +1120,10 @@ impl OwnHands {
         );
         let weapon = sight.held(gun);
         // The old gun is still seen while it goes down, but only the new one can be loaded.
-        let loading = match sight.run.me.item() == Some(Item::Gun(gun)) {
-            true => sight.run.me.loading,
-            false => 0.0,
-        };
-        let share = 1.0 - loading / self.loads_for.max(0.01);
+        if sight.run.me.item() == Some(Item::Gun(gun)) {
+            let left = sight.run.me.loading;
+            self.loaded_by = (left > 0.0).then(|| 1.0 - left / self.loads_for.max(0.01));
+        }
         let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
         let cycle = match self.fired == Some(gun) {
             true => self.since_shot * weapon.marks().speed / quick,
@@ -1135,7 +1136,7 @@ impl OwnHands {
             right: None,
             brings: None,
         };
-        if loading > 0.0 {
+        if let Some(share) = self.loaded_by {
             pose = loads(gun, share);
         } else if gun == Gun::Longarm && (0.2..0.92).contains(&cycle) {
             // The bolt goes back for the next round while the rules let it wait.
@@ -1164,7 +1165,9 @@ impl OwnHands {
             }
         }
         let rounds = sight.run.me.rounds;
-        if gun == Gun::Scattergun && loading > 0.0 {
+        if let Some(share) = self.loaded_by
+            && gun == Gun::Scattergun
+        {
             let shells = (self.breech).chambers(rounds, share, pose.slide, pose.brings);
             for (key, shell) in (keys::ROUNDS..).zip(shells) {
                 if let Some(place) = shell {
