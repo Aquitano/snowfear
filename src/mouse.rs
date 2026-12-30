@@ -19,6 +19,7 @@ use crate::{
     controls::Controls,
     ground::{Ground, Side},
     hud::pointer::read_pointer,
+    iced::{self, Iced},
     interact::Action,
     intro::Opening,
     iso::{Layer, Pos, by_place, project, set_place, unproject},
@@ -151,6 +152,7 @@ pub fn point(
     menu: Res<Menu>,
     player: Single<(&Player, &Pos)>,
     strangers: Query<(Entity, &Stranger, &Pos)>,
+    frozen: Query<&Pos, With<Iced>>,
     things: Things,
     images: Option<Res<Assets<Image>>>,
     mut aim: ResMut<Aim>,
@@ -173,7 +175,16 @@ pub fn point(
         .filter(|(there, ..)| ground.is_clear(pos.tile, there.tile))
         .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
-    aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, ..)| there.tile));
+    // Whoever is alive comes first.
+    let frozen = frozen
+        .iter()
+        .filter_map(|there| Some((there, iced::means(at, there)?)))
+        .filter(|(there, _)| ground.is_clear(pos.tile, there.tile))
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
+    let meant = body
+        .map(|(there, ..)| there)
+        .or(frozen.map(|(there, _)| there));
+    aim.at = Some(meant.map_or(unproject(at, floor + CHEST * 0.5), |there| there.tile));
     aim.body = body.map(|(.., entity)| entity);
     aim.over = player.placing.is_some().then_some(on_floor);
     aim.is_pointed = true;

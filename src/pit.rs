@@ -337,7 +337,7 @@ pub fn work(
             run.make_sound(3.0);
             ground.unblock(FACE.as_ivec2());
             // Nobody comes out of the chamber that somebody is looking through.
-            let is_empty = |tile: &Vec2| crew.iter().all(|at| at.tile.distance(*tile) > 3.0);
+            let is_empty = |tile: &Vec2| crew.iter().all(|at| at.tile.distance(*tile) > 2.0);
             let [near, far] = CHAMBERS;
             for (tile, other) in [(near, far), (far, near)] {
                 let tile = if is_empty(&tile) { tile } else { other };

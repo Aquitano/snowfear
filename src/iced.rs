@@ -10,8 +10,9 @@ use crate::{
     },
     effects::{Met, chunks, spray},
     ground::Ground,
-    iso::{Layer, Pos, by_place},
+    iso::{Layer, Pos, by_place, project},
     lamps::Soft,
+    mouse::CHEST,
     sound::{Cue, CueAt},
     spots::UnderTheHill,
     stops::{AtStop, MAP_CORNER, Stop},
@@ -22,6 +23,8 @@ use crate::{
 const SHARDS: Color = Color::srgb(0.66, 0.86, 0.94);
 /// How close a shot has to come, in tiles.
 const GIRTH: f32 = 0.45;
+/// How close to their middle the pointer means them, in pixels.
+const SNAPS: f32 = 12.0;
 
 #[derive(Component)]
 pub struct Iced {
@@ -162,6 +165,12 @@ pub fn shatter(
         });
     }
     has_hit
+}
+
+/// How close the pointer is to somebody, if it means them from there.
+pub fn means(at: Vec2, there: &Pos) -> Option<f32> {
+    let away = project(there.tile, there.height + CHEST).distance(at);
+    (away < SNAPS).then_some(away)
 }
 
 /// Whether a shot at this place meets somebody who stands there.
