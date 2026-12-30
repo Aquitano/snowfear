@@ -95,17 +95,6 @@ impl Bursts {
         self.pieces.push(Piece { slot, ..piece });
     }
 
-    fn star(&mut self, at: Vec3, size: f32, color: LinearRgba, lives: f32) {
-        self.throw(Piece {
-            at,
-            size: Vec3::splat(size),
-            color,
-            turn: f32::from(self.next) * 2.4,
-            lives,
-            ..FLASH
-        });
-    }
-
     /// Something has been met by a blow or a shot.
     fn meet(&mut self, met: &Met, gaze: &Gaze, own: &Own) {
         let way = in_space(met.way, 0.0).normalize_or(Vec3::X);
@@ -122,7 +111,14 @@ impl Bursts {
         let lives = if met.is_over { 0.14 } else { 0.09 };
         // A load of shot is one flash, and the other pellets only let it bleed.
         if force > 0.0 {
-            self.star(at - way * 0.12, size * near, hot, lives);
+            self.throw(Piece {
+                at: at - way * 0.12,
+                size: Vec3::splat(size * near),
+                color: hot,
+                turn: f32::from(self.next) * 2.4,
+                lives,
+                ..FLASH
+            });
         }
 
         let up = Vec3::Y;
@@ -170,12 +166,11 @@ impl Bursts {
 
     /// The own gun has gone off with this much of a kick.
     fn fire(&mut self, at: Vec3, kick: f32, light: Vec3) {
-        let tint = light * light * 5.4;
         self.throw(Piece {
             shape: Shape::Flare,
             at,
             size: Vec3::splat(0.18 + 0.019 * kick),
-            color: LinearRgba::rgb(tint.x, tint.y, tint.z),
+            color: LinearRgba::from_vec3(light * light * 5.4),
             // Share the depth range of the barrel. The picture itself glows.
             kind: Kind::Hands,
             turn: f32::from(self.next) * 2.4,

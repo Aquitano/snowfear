@@ -3,6 +3,8 @@
 //!
 //! Each is made around the place where it holds something, in the same fine measure as what it holds.
 
+use std::f32::consts::PI;
+
 use super::{
     bodies::own_sleeve,
     palette::{BRASS, LEATHER, LINEN},
@@ -65,7 +67,8 @@ fn fist(
         .capsule(at(-1.8, 3.6, 3.6), at(-1.8, 3.6, -3.8), 2.0, worn);
     for (finger, up) in [3.9, 1.3, -1.3, -3.9].into_iter().enumerate() {
         let short = [0.18, 0.0, 0.3, 0.85][finger];
-        let line = if finger == 0 && is_on_trigger {
+        let pulls = finger == 0 && is_on_trigger;
+        let line = if pulls {
             [
                 at(-1.0, 4.4, up),
                 at(4.4, 4.2, up + 0.4),
@@ -91,7 +94,7 @@ fn fist(
         }
         // Pads over the knuckles and the seam where the leather turns under each fingertip.
         model = model.ellipsoid(line[1], [1.32, 1.67, 1.25], worn);
-        if finger != 0 || !is_on_trigger {
+        if !pulls {
             model = model.capsule(
                 at(1.63, -3.95 + short, up - 0.85),
                 at(2.84, -3.96 + short, up - 0.76),
@@ -165,20 +168,19 @@ pub fn sleeve(skin: Skin, trim: Option<Trim>) -> Model {
             [0.0; 3],
             &[around(4.7, -4.6), around(4.9, 0.6), around(4.2, 1.8)],
             knitted,
+        )
+        // A leather keeper with a pair of press studs, between the knit cuff and the service stripes.
+        .turned(
+            [0.0; 3],
+            &[
+                around(6.6, -6.42),
+                around(6.96, -5.76),
+                around(7.0, -4.38),
+                around(6.66, -3.82),
+            ],
+            plain(LEATHER),
         );
-    // A leather keeper with a pair of press studs, between the knit cuff and the service stripes.
-    sleeve = sleeve.turned(
-        [0.0; 3],
-        &[
-            around(6.6, -6.42),
-            around(6.96, -5.76),
-            around(7.0, -4.38),
-            around(6.66, -3.82),
-        ],
-        plain(LEATHER),
-    );
-    let pi = std::f32::consts::PI;
-    for angle in [0.0, 0.37, pi, pi + 0.37] {
+    for angle in [0.0, 0.37, PI, PI + 0.37] {
         sleeve = sleeve.ellipsoid(
             [6.9 * angle.cos(), 6.9 * angle.sin(), -5.0],
             [0.36, 0.62, 0.62],
