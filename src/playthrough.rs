@@ -1548,9 +1548,11 @@ fn a_shot_hits_whoever_stands_right_in_front() {
         run.me.hand = 0;
         for eighth in 0..8 {
             let prey = me + Vec2::from_angle(eighth as f32 * std::f32::consts::FRAC_PI_4) * 0.8;
-            // Until the last shot is over.
+            // Until the last shot is over, also when a hit has held everything still for a moment.
             game.clear_the_deck();
-            game.wait(0.8);
+            game.wait(1.0);
+            // Those who fall here are worth a card, and its page stops the world.
+            game.skip_lessons();
             game.put(me, FLOOR, true);
             let mut run = game.run();
             run.me.loading = 0.0;

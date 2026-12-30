@@ -174,7 +174,10 @@ impl Recipe {
 
     fn words(self) -> (&'static str, &'static str) {
         match self {
-            Recipe::Nailer => ("Nailer", "Your first gun. Fires rivets."),
+            Recipe::Nailer => (
+                "Nailer",
+                "Your first gun. Fires rivets. Best just before they strike.",
+            ),
             Recipe::Scattergun => ("Scattergun", "Two barrels. Throws them off their feet."),
             Recipe::Longarm => ("Longarm", "Slow. Goes through everything in a line."),
             Recipe::Organ => ("Organ gun", "Hold the button down. Eats rounds."),

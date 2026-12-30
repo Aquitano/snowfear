@@ -760,7 +760,12 @@ const AT_ONCE: usize = 2;
 const WAITS_BEYOND: f32 = 0.4;
 const HOLDS_WITHIN: f32 = 0.6;
 const CIRCLES_AT: f32 = 0.7;
-/// For how long a shot stops the light ones.
+/// Whoever holds a gun could walk backwards for ever. So the light ones come so many tiles closer with the
+/// last of their warning, but no closer than this, and walk to where somebody will be in so many seconds.
+const LUNGES: f32 = 1.2;
+const LUNGES_UP_TO: f32 = 0.9;
+const CUTS_OFF: f32 = 0.4;
+/// For how long something small stops the light ones.
 const STAGGERS: f32 = 0.16;
 /// After a blow it watches the bar for so long, and hops aside from the next one this fast.
 const WARY_FOR: f32 = 1.5;
@@ -921,6 +926,17 @@ impl Stranger {
         self.breed != Breed::Double && !self.is_boss() && !self.is_facility_guardian()
     }
 
+    /// Whether a shot in the gap throws it off its feet. Those that do everything in moves of their own
+    /// hardly ever show one.
+    pub fn can_be_thrown(&self) -> bool {
+        use Breed::{Ballista, Burrower, Custodian, Drifter, Driver, Skimmer};
+        self.can_open()
+            && !matches!(
+                self.breed,
+                Driver | Custodian | Drifter | Burrower | Ballista | Skimmer
+            )
+    }
+
     /// Whether it winds up for a blow. The blind one does so in a move of its own.
     fn warns(&self) -> bool {
         match self.performs > 0.0 {
@@ -973,13 +989,18 @@ impl Stranger {
         true
     }
 
-    /// An ordinary blow of the bar stops nobody but the drifter, whose aim it spoils. From the first hard stop on the light ones also learn from
-    /// it. The blind one sees nothing coming.
-    pub fn takes_a_blow(&mut self, learns: bool) {
+    /// A hit beside the gap stops nobody but the drifter, whose aim it spoils.
+    pub fn goes_on(&mut self) {
         let staggers = matches!(self.mood, Mood::Reeling(left) if left == STAGGERS);
         if staggers && self.breed != Breed::Drifter {
             self.mood = Mood::Hunting;
         }
+    }
+
+    /// From the first hard stop on the light ones learn from an ordinary blow of the bar. The blind one
+    /// sees nothing coming.
+    pub fn takes_a_blow(&mut self, learns: bool) {
+        self.goes_on();
         if learns && self.breed.traits().light >= 1.0 && self.breed != Breed::Listener {
             self.wary = WARY_FOR;
         }
@@ -1793,6 +1814,20 @@ pub fn hunt(
             let is_deep = |it: &(Pos, f32)| it.0.tile.distance(at.tile) < it.1 - meets_from;
             ground.can_walk_to(here, ends, is_aboard) && (is_aboard || !flares.iter().any(is_deep))
         };
+        let faces_a_gun = sees
+            && side == Side::Snow
+            && traits.light >= 1.0
+            && !is_ranged
+            && run.me.gun().is_some();
+        // How far they get in this time if they go on like this.
+        let (way, is_walking) = (player.feet * run.walking_speed(), player.stride > 0.0);
+        let goes_in = |seconds: f32| {
+            if is_walking {
+                way * seconds
+            } else {
+                Vec2::ZERO
+            }
+        };
         // They do not all stand in the same place.
         let spread = other.lane as f32 - 2.0;
         let shoots_from = || {
@@ -1833,6 +1868,8 @@ pub fn hunt(
         let must_climb = side == Side::Snow
             && other.visit == Some(Visit::Comes)
             && (player.aboard || across > LOSES_SIGHT);
+        // At the door it jumps as well.
+        let leaps = must_climb || matches!(other.breed, Breed::Crawler | Breed::Stalker);
         other.mood = match other.mood {
             Mood::Waiting => {
                 if !other.is_asleep && flare.is_none() && (motion.storm > 0.5 || distance < 1.6) {
@@ -1918,10 +1955,13 @@ pub fn hunt(
                     _ => OPENS_FOR,
                 };
                 if left > commits && (!is_ranged || is_clear()) {
-                    let goes = player.feet * run.walking_speed() * commits;
-                    let is_led = other.leads && player.stride > 0.0 && !is_ranged;
-                    let ahead = if is_led { goes } else { Vec2::ZERO };
+                    let is_led = other.leads && !is_ranged;
+                    let ahead = if is_led { goes_in(commits) } else { Vec2::ZERO };
                     other.facing = (away + ahead).normalize_or(towards);
+                } else if faces_a_gun && !leaps && distance > LUNGES_UP_TO {
+                    let step = other.facing * (LUNGES / OPENS_FOR * dt);
+                    pos.tile = step_in_the_dark(&ground, shunned, here, step, false);
+                    other.stride += here.distance(pos.tile);
                 }
                 if left > OPENS_FOR && left - dt <= OPENS_FOR {
                     other.shows_the_gap(&mut commands, *pos);
@@ -2280,7 +2320,10 @@ pub fn hunt(
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting if distance < LOSES_SIGHT || other.aboard || is_beside => {
-                pursuit = Some((at.tile, traits.speed));
+                let will_be = at.tile + goes_in(CUTS_OFF * (distance / 4.0).min(1.0));
+                let cuts_off = faces_a_gun && distance > 1.5 && ground.is_clear(here, will_be);
+                let goal = if cuts_off { will_be } else { at.tile };
+                pursuit = Some((goal, traits.speed));
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),

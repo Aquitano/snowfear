@@ -49,7 +49,7 @@ impl Game {
             // Letting go of the button takes a frame as well.
             seconds += THINKS + FRAME;
             self.run().me.warmth = 90.0;
-            let here = self.place();
+            let (here, is_aboard) = (self.place(), self.player().aboard);
             let omens = self.omens();
             let is_hit = |at: Vec2| {
                 let near = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
@@ -72,6 +72,8 @@ impl Game {
                     good(a).total_cmp(&good(b))
                 });
             let way = match out {
+                // Nothing hurts it from the train.
+                _ if is_aboard => Some(Vec2::X),
                 Some(out) if is_hit(here) => Some(out),
                 _ if away.length() > keeps + 0.8 => ground.way(here, boss, false),
                 _ if away.length() < keeps - 0.8 => Some(-away.normalize_or(Vec2::X)),
