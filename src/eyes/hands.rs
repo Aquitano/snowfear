@@ -1119,6 +1119,7 @@ impl OwnHands {
             Vec3::new(2.0, -13.0, 4.0) * self.lowered,
         );
         let weapon = sight.held(gun);
+        let rounds = sight.run.me.rounds;
         // The old gun is still seen while it goes down, but only the new one can be loaded.
         if sight.run.me.item() == Some(Item::Gun(gun)) {
             let left = sight.run.me.loading;
@@ -1152,7 +1153,9 @@ impl OwnHands {
         let mut show = |key, piece, place| scene.pieces.push((key, piece, place));
         show(keys::FRAME, Piece::Frame(gun), frame);
         show(keys::SLIDE, Piece::Slide(gun), moving);
-        if let Some(place) = mechanism(weapon, cycle) {
+        // The new magazine sits in its place before the time is over.
+        let fills = self.loaded_by.map_or(0.0, |share| (share - 0.66) / 0.3);
+        if let Some(place) = mechanism(weapon, cycle, fills, rounds) {
             show(keys::WORKS, Piece::Works(gun), frame * place);
         }
         for (key, part) in (keys::FITTED..).zip(weapon.parts) {
@@ -1164,7 +1167,6 @@ impl OwnHands {
                 show(key, Piece::Fitted(gun, part), on);
             }
         }
-        let rounds = sight.run.me.rounds;
         if let Some(share) = self.loaded_by
             && gun == Gun::Scattergun
         {
@@ -1403,10 +1405,10 @@ fn from_the_elbow(wrist: Vec3, side: f32) -> Transform {
 }
 
 /// Driven by the same clock as the bolt. The empty throwers stay discharged
-/// until the magazine actually has ammunition again.
-fn mechanism(weapon: Held, cycle: f32) -> Option<Transform> {
+/// until a new magazine is in its place and `fills` them, from 0 to 1.
+fn mechanism(weapon: Held, cycle: f32, fills: f32, rounds: u32) -> Option<Transform> {
     let along = |distance| Transform::from_translation(Vec3::X * (distance / TILE));
-    let empty = weapon.loaded == 0;
+    let charge = if weapon.loaded == 0 { fills } else { cycle };
     Some(match weapon.gun {
         Gun::Nailer => along(-3.1 * between(cycle, [0., 0.12, 0.22, 0.87])),
         Gun::Organ => {
@@ -1417,19 +1419,21 @@ fn mechanism(weapon: Held, cycle: f32) -> Option<Transform> {
         }
         Gun::Slag => {
             let falling = 1. - part(cycle, 0., 0.24);
-            let full = (weapon.loaded as f32 + falling) / weapon.holds() as f32;
+            let fresh = rounds.min(weapon.holds().saturating_sub(weapon.loaded));
+            let rising = fresh as f32 * part(fills, 0., 1.);
+            let full = (weapon.loaded as f32 + falling + rising) / weapon.holds() as f32;
             let angle = full.min(1.) * 4.38 - 2.19;
             turned_around(on_model([0., 0., 9.]), Quat::from_rotation_x(angle))
         }
-        Gun::Saw if empty || cycle < 0.11 => return None,
+        Gun::Saw if charge < 0.11 => return None,
         Gun::Saw => {
-            let seats = part(cycle, 0.11, 0.43);
-            let angle = -4.8 * (1. - part(cycle, 0.11, 0.93));
+            let seats = part(charge, 0.11, 0.43);
+            let angle = -4.8 * (1. - part(charge, 0.11, 0.93));
             let blade = turned_around(on_model([27., 0., 6.]), Quat::from_rotation_y(angle));
             Transform::from_translation(Vec3::NEG_Y * (2.1 / TILE) * (1. - seats)) * blade
         }
         Gun::Arc | Gun::Lance => {
-            let charged = if empty { 0. } else { part(cycle, 0.22, 0.85) };
+            let charged = part(charge, 0.22, 0.85);
             let travel = if weapon.gun == Gun::Lance { 9.6 } else { 1.12 };
             along((charged - 1.) * travel)
         }
@@ -1733,6 +1737,17 @@ mod tests {
         let pose = loads(gun.gun, 0.62);
         let filled = breech.chambers(1, 0.62, pose.slide, pose.brings);
         assert!(filled.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn what_a_new_magazine_fills_does_not_jump_when_the_loading_is_over() {
+        for gun in Gun::ALL {
+            let full = Held::full(gun);
+            for loaded in 0..full.loaded {
+                let last = mechanism(Held { loaded, ..full }, f32::INFINITY, 1.0, 500);
+                assert_eq!(last, mechanism(full, f32::INFINITY, 0.0, 500), "{gun:?}");
+            }
+        }
     }
 
     #[test]
