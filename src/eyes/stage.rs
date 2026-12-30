@@ -1007,7 +1007,12 @@ pub(super) fn set_up(
                     (Some(_), _) if away < 1.3 => continue,
                     (Some(_), _) => haze(&shapes, at, color, transform, tag),
                     (_, Some(bullet)) => {
-                        let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
+                        // One that comes back from a wall no longer comes out of the gun.
+                        let flies_ahead =
+                            in_space(bullet.way(), 0.0).dot(gaze.ahead().with_y(0.0)) > 0.0;
+                        let muzzle = bursts
+                            .muzzle
+                            .filter(|_| flies_ahead && bullet.is_by(own.player.who));
                         let line = match muzzle {
                             Some(muzzle) => {
                                 // The rules spread a load of shot only to the sides.
