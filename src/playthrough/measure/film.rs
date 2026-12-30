@@ -641,6 +641,98 @@ fn maps(game: &mut Game) {
     }
 }
 
+/// Turns the head until it looks at something so high over that tile.
+fn look_at(game: &mut Game, tile: Vec2, height: f32) {
+    for _ in 0..42 {
+        let world = game.0.world_mut();
+        let pan = world.resource::<Gaze>().pan_toward(in_space(tile, height));
+        world.write_message(pan);
+        game.frame();
+    }
+}
+
+/// Through one's own eyes: the train, every gun at rest, firing and loading, and the landmarks of
+/// the twenty-one stops from their control and from the street. `PART=guns` or `PART=stops` takes only those.
+fn eyes(game: &mut Game) {
+    use crate::{expedition::album::STAMPS, stops::districts::square, tryout::TOUR};
+    use KeyCode::*;
+    let part = from_env("PART");
+    let wants = |name: &str| part.as_deref().is_none_or(|it| it == name);
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )));
+    let shoot = |game: &mut Game, name: String| {
+        take_picture(&mut game.0, name);
+        game.frame();
+    };
+    // Not at a stop of the round below, because its key leads on to the next one.
+    tap(game, Digit4);
+    game.get_to(Stop::Station, 6.);
+    tap(game, KeyO);
+    tap(game, KeyV);
+    if wants("guns") {
+        game.win_cars(CARS);
+        game.clear_the_deck();
+        for car in 0..CARS {
+            game.put(
+                Vec2::new(TRAIN_WIDTH * 0.5, car_start(car) + 2.),
+                crate::ground::Side::Train.floor(),
+                true,
+            );
+            let ahead = game.place() + Vec2::Y * 6.;
+            look_at(game, ahead, 20.);
+            shoot(game, format!("car-{car}"));
+        }
+        for gun in Gun::ALL {
+            let mut run = game.run();
+            run.me.guns.clear();
+            run.me.assign(Item::Gun(gun), 0);
+            run.take_gun(gun);
+            run.me.hand = 0;
+            run.me.rounds = 500;
+            advance(game, 20);
+            shoot(game, format!("gun-{gun:?}-0-rest"));
+            game.buttons().press(MouseButton::Left);
+            for i in 1..=4 {
+                advance(game, 1);
+                shoot(game, format!("gun-{gun:?}-{i}-fires"));
+            }
+            game.buttons().release(MouseButton::Left);
+            advance(game, 6);
+            game.keys().press(KeyR);
+            game.frame();
+            game.keys().release(KeyR);
+            for i in 5..=8 {
+                advance(game, 5);
+                shoot(game, format!("gun-{gun:?}-{i}-loads"));
+            }
+            advance(game, 30);
+        }
+    }
+    if !wants("stops") {
+        return;
+    }
+    for (i, stamp) in STAMPS.iter().enumerate() {
+        let stop = stamp.stop;
+        let (key, _, _) = TOUR
+            .into_iter()
+            .find(|(_, _, first)| *first != Stop::Station && first.land() == stop.land())
+            .unwrap();
+        tap(game, key);
+        game.get_to(stop, 6.);
+        game.clear_the_deck();
+        game.run().hour = [15.9, 22., 12., 7.7][i % 4];
+        for place in ["control", "street"] {
+            if place == "street" {
+                tap(game, KeyI);
+            }
+            look_at(game, square(stop).unwrap(), 40.);
+            shoot(game, format!("eyes-{}-{place}", stamp.key));
+        }
+    }
+}
+
 fn cool_the_plant(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit4);
@@ -787,6 +879,7 @@ fn shoot(name: &str, stride: usize) {
             | "departure"
             | "roads"
             | "maps"
+            | "eyes"
     ) {
         match name {
             "album" => book(&mut game),
@@ -802,6 +895,7 @@ fn shoot(name: &str, stride: usize) {
             "departure" => departure(&mut game),
             "roads" => roads(&mut game),
             "maps" => maps(&mut game),
+            "eyes" => eyes(&mut game),
             "workshop" => workshop(&mut game),
             _ => streets(&mut game, name),
         }
