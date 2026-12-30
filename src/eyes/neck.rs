@@ -4,9 +4,7 @@
 use bevy::prelude::*;
 
 use super::eased;
-use crate::{
-    art::figures::TWO_STEPS, cold::Stage, iso::unproject, own::Own, ride::Ride, train::TRAIN_WIDTH,
-};
+use crate::{art::figures::TWO_STEPS, cold::Stage, iso::unproject, own::Own, ride::Ride};
 
 /// Is knocked away from its place, and comes back without swinging past it.
 #[derive(Clone, Copy, Default)]
@@ -72,9 +70,6 @@ const KEEPS_UP_TO: f32 = 4.0;
 /// How quickly the head comes back, for each second, and how quickly it follows through a door.
 const COMES_BACK: f32 = 15.0;
 const FOLLOWS: f32 = 19.0;
-/// Whoever goes through a door is on the other side in one step. The head takes a moment for the way from the
-/// wall on, or it would look out of the middle of it. So far away from the wall it begins, in tiles.
-const BEHIND_THE_WALL: f32 = 0.3;
 /// Nobody comes farther than this through a door.
 const DOOR: f32 = 3.0;
 
@@ -130,9 +125,8 @@ impl Neck {
         self.aboard = own.player.aboard;
         let is_door = has_crossed && !self.leaps && gone.length() < DOOR;
         if is_door {
-            let beyond = (own.tile.x - TRAIN_WIDTH).abs() - BEHIND_THE_WALL;
-            self.behind.off -= gone * (beyond / gone.x.abs().max(0.1)).clamp(0.0, 1.0);
-            self.shift.knock(Vec3::new(0.0, -0.07, 0.0), COMES_BACK);
+            // The body is on the other side in one step. The head goes all of that way, and the door stands open.
+            self.behind.off -= gone;
         }
         is_door
     }
@@ -145,8 +139,8 @@ impl Neck {
         self.followed = after;
         if !has_jumped {
             self.behind.speed += (self.speed - speed).clamp_length_max(KEEPS_UP_TO);
+            self.speed = speed;
         }
-        self.speed = speed;
     }
 
     /// `blow` is where the player has been hit from, on the flat picture.

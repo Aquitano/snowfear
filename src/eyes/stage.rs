@@ -271,6 +271,7 @@ pub struct Stage {
 struct Shapes {
     cube: Solid,
     ball: Solid,
+    slug: Solid,
     slash: Solid,
     star: Solid,
     flare: Solid,
@@ -524,6 +525,7 @@ fn shapes(workshop: &mut Workshop) -> Option<Shapes> {
     Some(Shapes {
         cube: workshop.build(&cube())?,
         ball: workshop.build(&ball())?,
+        slug: workshop.build(&slug())?,
         slash: workshop.build(&slash())?,
         star: workshop.build(&star())?,
         flare: workshop.build(&flare())?,
@@ -599,6 +601,34 @@ fn ball() -> Shell {
             let at = ring * (AROUND + 1) + index;
             let above = at + AROUND + 1;
             indices.extend([at, above + 1, at + 1, at, above, above + 1]);
+        }
+    }
+    white(places, indices)
+}
+
+/// A shot in the air: a round tip at the place where it is, and thinner and thinner to its end at -1 along x.
+fn slug() -> Shell {
+    const AROUND: u32 = 8;
+    const RINGS: [[f32; 2]; 6] = [
+        [0.0, 0.0],
+        [-0.02, 0.3],
+        [-0.07, 0.46],
+        [-0.16, 0.5],
+        [-0.5, 0.26],
+        [-1.0, 0.0],
+    ];
+    let (mut places, mut indices) = (Vec::new(), Vec::new());
+    for [ahead, thick] in RINGS {
+        for index in 0..AROUND {
+            let turn = index as f32 / AROUND as f32 * std::f32::consts::TAU;
+            places.push([ahead, turn.cos() * thick, turn.sin() * thick]);
+        }
+    }
+    for ring in 0..RINGS.len() as u32 - 1 {
+        for index in 0..AROUND {
+            let [a, b] = [index, (index + 1) % AROUND].map(|it| ring * AROUND + it);
+            let [c, d] = [a + AROUND, b + AROUND];
+            indices.extend([a, d, b, a, c, d]);
         }
     }
     white(places, indices)
@@ -910,7 +940,7 @@ pub(super) fn set_up(
     };
     copies.begin(&clock);
     let mut is_set_up = true;
-    let is_inside = own.player.aboard && outlook.0.is_none();
+    let is_inside = gaze.is_aboard(&own) && outlook.0.is_none();
     // One can walk in and out there, so one also sees in.
     let is_open = |car: usize| ground.is_door_open || ground.is_open_side(car);
     let stage = &mut *stage;
@@ -924,7 +954,11 @@ pub(super) fn set_up(
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
         let is_there = match shown.map(|shown| shown.when) {
-            Some(When::InsideThisCarOrBehind) => is_inside,
+            // The rules change sides one step before the head is through the wall.
+            Some(When::Hull { lit, open }) => {
+                !is_inside && lit == run.is_lit(car) && open == run.is_docked()
+            }
+            Some(When::InsideThisCarOrBehind) => is_inside || opens,
             Some(When::Inside) if opens => true,
             Some(When::UnderIce) if opens => car >= run.cars_open,
             _ => is_roof || *visibility != Visibility::Hidden,
@@ -944,7 +978,11 @@ pub(super) fn set_up(
             continue;
         }
         let lies = match layer {
-            Layer::Ground => 0.3 + (nudge.map_or(0.0, |nudge| nudge.0) + 30.0) * 0.012,
+            // Two of them at the same height would flicker.
+            Layer::Ground => {
+                let apart = (entity.index_u32() % 8) as f32 * 0.0022;
+                0.3 + (nudge.map_or(0.0, |nudge| nudge.0) + 30.0) * 0.018 + apart
+            }
             _ => 0.0,
         };
         // From above nobody minds that the lamps hang before one's nose.
@@ -969,13 +1007,24 @@ pub(super) fn set_up(
                     (Some(_), _) if away < 1.3 => continue,
                     (Some(_), _) => haze(&shapes, at, color, transform, tag),
                     (_, Some(bullet)) => {
-                        let color = dot_of(sprite, transform, tag).1;
-                        let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
+                        // One that comes back from a wall no longer comes out of the gun.
+                        let flies_ahead =
+                            in_space(bullet.way(), 0.0).dot(gaze.ahead().with_y(0.0)) > 0.0;
+                        let muzzle = bursts
+                            .muzzle
+                            .filter(|_| flies_ahead && bullet.is_by(own.player.who));
                         let line = match muzzle {
-                            Some(muzzle) => flies_from(muzzle, bullet, &gaze),
-                            None => [at, at - in_space(bullet.way(), 0.0) * 0.8],
+                            Some(muzzle) => {
+                                // The rules spread a load of shot only to the sides.
+                                let spreads = f32::from(u8::from(bullet.is_shot()));
+                                let up = ((entity.index_u32() * 7 % 11) as f32 / 10.0 - 0.5) * 0.11;
+                                flies_from(muzzle, bullet, &gaze, up * spreads)
+                            }
+                            None => [at, at - in_space(bullet.way(), 0.0) * 0.45],
                         };
-                        shot(&shapes, line, color, gaze.eyes)
+                        let [tip, trace] = shot(line, bullet.trace(), gaze.eyes);
+                        copies.show(&mut hands, (entity, 1), &shapes.ball, tip.0, tip.1);
+                        (&shapes.slug, trace.0, trace.1)
                     }
                     _ => {
                         let dot = dot_of(sprite, transform, tag);
@@ -984,8 +1033,8 @@ pub(super) fn set_up(
                 };
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
             }
-            // From outside the bellows are around it.
-            Look::Gangway if !is_inside => {}
+            // Around a closed car are its own bellows.
+            Look::Gangway if !is_inside && !opens => {}
             // On a direct hit the sleeve comes down around the camera. Leave
             // the hot rod in the floor, the sparks and the warning in sight.
             Look::Plant(Unit::Plunger)
@@ -1211,7 +1260,8 @@ pub(super) fn set_up(
             }
         }
     }
-    let is_watched = outlook.0.is_some() || gaze.away > 1.2;
+    // On its way into the head the camera would come close enough to look at the own back and legs.
+    let is_watched = outlook.0.is_some() || gaze.away > 9.0;
     let (camera, place) = *camera;
     crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
     bursts.muzzle = crowd.own_hands.muzzle;
@@ -1263,47 +1313,52 @@ fn haze<'a>(
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 
-/// The trace of a shot, from its tip back to its end.
-fn shot(
-    shapes: &Shapes,
-    [tip, end]: [Vec3; 2],
-    color: LinearRgba,
-    eyes: Vec3,
-) -> (&Solid, Transform, Coat) {
+/// The bright bullet of a shot, and the glow that it draws behind it.
+fn shot([tip, end]: [Vec3; 2], color: Vec3, eyes: Vec3) -> [(Transform, Coat); 2] {
     let long = tip.distance(end).max(0.05);
     let way = (tip - end).normalize_or(Vec3::X);
     // Seen from behind it must not hide what it flies to.
-    let thick = (0.0065 * tip.distance(eyes)).clamp(0.004, 0.05);
-    let place = Transform::from_translation((tip + end) / 2.0)
-        .with_rotation(Quat::from_rotation_arc(Vec3::X, way))
-        .with_scale(Vec3::new(long, thick, thick));
-    // It has been painted for the flat picture, where the night takes most of it.
-    let color = LinearRgba::rgb(color.red, color.green, color.blue) * 0.42;
-    (
-        &shapes.cube,
-        place,
-        Coat::new(color.with_alpha(1.0), Kind::Glows),
-    )
+    let thick = (0.022 * tip.distance(eyes)).clamp(0.02, 0.14);
+    let place = |at: Vec3, size: Vec3| {
+        Transform::from_translation(at)
+            .with_rotation(Quat::from_rotation_arc(Vec3::X, way))
+            .with_scale(size)
+    };
+    let core = LinearRgba::from_vec3(color.lerp(Vec3::ONE, 0.55) * 1.2);
+    let color = LinearRgba::from_vec3(color);
+    let shape = Vec3::new((thick * 2.4).min(long), thick * 0.6, thick * 0.6);
+    [
+        (
+            place(tip - way * shape.x * 0.3, shape),
+            Coat::new(core, Kind::Glows),
+        ),
+        (
+            place(tip, Vec3::new(long, thick, thick)),
+            Coat::new(color, Kind::Glows),
+        ),
+    ]
 }
 
 /// The own shots leave the gun that one sees in the hands, and go to where one looks.
-fn flies_from(muzzle: Vec3, bullet: &Bullet, gaze: &Gaze) -> [Vec3; 2] {
+fn flies_from(muzzle: Vec3, bullet: &Bullet, gaze: &Gaze, up: f32) -> [Vec3; 2] {
     /// Tiles after which it is in the line of sight.
     const MEETS: f32 = 4.0;
-    /// Closer to the muzzle there is only its flash.
-    const FROM: f32 = 0.45;
     let (tile, gone) = bullet.flown();
-    let long = 1.3 + 0.55 * bullet.pierces() as f32;
+    let long = 1.1 + 0.4 * bullet.pierces() as f32;
     let way = in_space(bullet.way(), 0.0);
     let look = gaze.ahead();
-    let climbs = look.y / look.xz().length().max(0.35);
-    let beside = muzzle - gaze.eyes;
-    let beside = beside - way * beside.dot(way);
-    [gone.max(FROM + 0.2), (gone - long).max(FROM)].map(|gone_there| {
+    let climbs = look.y / look.xz().length().max(0.35) + up;
+    let sight = |gone_there: f32| {
         let at = in_space(tile, 0.0) - way * (gone - gone_there);
         let far = at.xz().distance(gaze.eyes.xz());
-        let line = at.with_y((gaze.eyes.y + climbs * far).max(0.2));
-        line + beside * (1.0 - gone_there / MEETS).max(0.0)
+        at.with_y((gaze.eyes.y + climbs * far).max(0.2))
+    };
+    let from = (muzzle - gaze.eyes).dot(way).max(0.1);
+    let beside = muzzle - sight(from);
+    // Closer to the muzzle there is only its flash.
+    [gone.max(from + 0.35), (gone - long).max(from + 0.05)].map(|gone_there| {
+        let still = 1.0 - (gone_there - from) / MEETS;
+        sight(gone_there) + beside * still.clamp(0.0, 1.0)
     })
 }
 

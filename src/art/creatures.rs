@@ -47,6 +47,16 @@ pub enum Creature {
     Copied,
 }
 
+impl Creature {
+    pub fn is_a_boss(self) -> bool {
+        use Creature::*;
+        matches!(
+            self,
+            Smelter | Sawyer | Stargazer | Icebound | Drowned | Tenant | Maw | Specimen
+        )
+    }
+}
+
 /// What has taken the place of somebody.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]

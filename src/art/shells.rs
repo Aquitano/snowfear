@@ -12,7 +12,7 @@ use super::{
     Frozen, Look, all_models, arsenal, city, custodian, halts, hull, ice, models, monuments,
     paint_flat,
     raster::{Model, Seen, Shell},
-    tunnel, wilds,
+    station, tunnel, wilds,
 };
 use crate::{
     stops,
@@ -103,13 +103,19 @@ fn whole(look: Look) -> Option<Shell> {
             lit,
             has_side,
         } => {
-            let hull = hull::open_car(number, lit, has_side);
+            let hull = hull::open_car(number, lit, has_side, true);
             if has_side { coach::handles(hull) } else { hull }
         }
         Look::ClosedCar { number, lit } => coach::handles(hull::closed_car(number, lit)),
         // Is part of the near side.
         Look::CarLip | Look::LastCarLip => return Some(Shell::default()),
         Look::Gangway => models::whole_gangway(),
+        // Whoever walks through it would bump their head from close by.
+        Look::SteelDoor {
+            along_x,
+            is_open,
+            is_heavy,
+        } => station::door(along_x, is_open, is_heavy, if is_heavy { 3.0 } else { 9.0 }),
         Look::TunnelWall(kind) => tunnel::whole(kind, false),
         Look::TunnelEdge => tunnel::whole(0, true),
         Look::Wall {

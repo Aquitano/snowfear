@@ -710,6 +710,12 @@ fn eyes(game: &mut Game) {
             advance(game, 30);
         }
     }
+    if wants("door") {
+        door(game, &shoot);
+    }
+    if wants("fits") {
+        fits(game, &shoot);
+    }
     if !wants("stops") {
         return;
     }
@@ -730,6 +736,83 @@ fn eyes(game: &mut Game) {
             look_at(game, square(stop).unwrap(), 40.);
             shoot(game, format!("eyes-{}-{place}", stamp.key));
         }
+    }
+}
+
+/// Walks out of the train and back in, a picture for each frame.
+fn door(game: &mut Game, shoot: &impl Fn(&mut Game, String)) {
+    use crate::{ground::Side, train::DOOR_Y};
+    let frame = Duration::from_secs_f32(1. / 30.);
+    advance(game, 60);
+    game.clear_the_deck();
+    game.put(
+        Vec2::new(TRAIN_WIDTH - 1.6, DOOR_Y),
+        Side::Train.floor(),
+        true,
+    );
+    for (name, ahead) in [("out", 9.), ("in", -2.)] {
+        look_at(game, Vec2::new(ahead, DOOR_Y), 26.);
+        game.0
+            .insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+        game.keys().press(KeyCode::KeyW);
+        for i in 0..26 {
+            shoot(game, format!("door-{name}-{i:02}"));
+        }
+        game.keys().release(KeyCode::KeyW);
+        advance(game, 20);
+        shoot(game, format!("door-{name}-after"));
+    }
+}
+
+/// Everything that a playtest found out of place: the tallest of the ordinary ones in a doorway, shots in the
+/// air and the line around what one can break.
+fn fits(game: &mut Game, shoot: &impl Fn(&mut Game, String)) {
+    use crate::{
+        loot::Rich,
+        strangers::{Breed, new_stranger},
+    };
+    advance(game, 60);
+    game.clear_the_deck();
+    // `Door::Gate`.
+    let gate = crate::stops::MAP_CORNER.as_vec2() + Vec2::new(18.5, 33.5);
+    game.put(gate + Vec2::Y * 3.2, 0., false);
+    look_at(game, gate, 34.);
+    shoot(game, "gate-shut".into());
+    for breed in [Breed::Stoker, Breed::Brute, Breed::Stalker] {
+        game.send(new_stranger(breed, false).wait(), gate + Vec2::Y * 0.4, 0.);
+        look_at(game, gate, 34.);
+        shoot(game, format!("gate-{breed:?}"));
+        game.clear_the_deck();
+    }
+    let mut rich = game.0.world_mut().query::<(&Rich, &Pos)>();
+    let heaps: Vec<_> = (rich.iter(game.0.world()).take(3))
+        .map(|(rich, at)| (rich.kind, at.tile))
+        .collect();
+    for (i, (kind, at)) in heaps.into_iter().enumerate() {
+        for away in [6., 3.6, 1.8] {
+            game.put(at + Vec2::Y * away, 0., false);
+            look_at(game, at, 9.);
+            shoot(game, format!("break-{i}-{kind:?}-{away}"));
+        }
+    }
+    game.put(gate + Vec2::Y * 9., 0., false);
+    look_at(game, gate + Vec2::Y * 30., 30.);
+    let frame = Duration::from_secs_f32(1. / 60.);
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+    for gun in [Gun::Longarm, Gun::Nailer, Gun::Scattergun] {
+        let mut run = game.run();
+        run.me.guns.clear();
+        run.me.assign(Item::Gun(gun), 0);
+        run.take_gun(gun);
+        run.me.hand = 0;
+        run.me.rounds = 500;
+        advance(game, 90);
+        game.buttons().press(MouseButton::Left);
+        for i in 0..9 {
+            shoot(game, format!("shot-{gun:?}-{i}"));
+        }
+        game.buttons().release(MouseButton::Left);
     }
 }
 

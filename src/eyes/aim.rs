@@ -9,7 +9,7 @@ use crate::{
     interact::REACH,
     iso::{Pos, project},
     menu::Menu,
-    mouse::{CHEST, Cursor, Things, means, what_is_at},
+    mouse::{CHEST, Cursor, SHOWS_WITHIN, Things, means, what_is_at},
     own::Own,
     run::Screen,
     strangers::Stranger,
@@ -160,7 +160,15 @@ pub fn aim(
 
     let near = things
         .iter()
-        .filter(|(.., pos, _)| pos.tile.distance(own.tile) < REACH + 2.0)
+        .filter(|(.., pos, action)| {
+            // What can only be broken is shown from farther away.
+            let within = if action.is_some() {
+                REACH + 2.0
+            } else {
+                SHOWS_WITHIN
+            };
+            pos.tile.distance(own.tile) < within
+        })
         .filter_map(|(entity, sprite, .., pos, _)| {
             let solid = stage.solid_on(sprite)?;
             let (is_beside, along) = line.finds(

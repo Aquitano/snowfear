@@ -11,7 +11,8 @@ const GLARE: Ramp = [0x0e3b6b, 0x1767a8, 0x2f9fe0, 0x7fd4ff, 0xe0f8ff];
 
 /// A pair of sliding pocket doors spanning three floor tiles. The pistons retract into
 /// the jambs, leaving the full striped sill clear. The paired lamps are visible either way.
-pub fn door(along_x: bool, is_open: bool, is_heavy: bool) -> Model {
+/// `raised` is how much higher it is than on the flat picture.
+pub fn door(along_x: bool, is_open: bool, is_heavy: bool, raised: f32) -> Model {
     let place = |a: f32, b: f32, z: f32| if along_x { [a, b, z] } else { [b, a, z] };
     let frame = STEEL.rusty(0.35);
     let paint = if is_heavy { OCHRE } else { TEAL };
@@ -20,7 +21,7 @@ pub fn door(along_x: bool, is_open: bool, is_heavy: bool) -> Model {
         .rusty(0.3);
     let hinge = textured(HULL, Texture::Plates(6.0, 7.0)).grimy(0.5);
     let bright = textured(if is_open { MAP_LIGHT } else { EMBER }, Texture::Glowing);
-    let top = if is_heavy { 47.0 } else { 41.0 };
+    let top = raised + if is_heavy { 47.0 } else { 41.0 };
     let mut model = Model::new()
         .cuboid(place(-28.0, -5.0, top), place(28.0, 5.0, top + 5.0), frame)
         .cuboid(

@@ -383,7 +383,7 @@ impl Crowd<'_, '_> {
             let Some(body) = bodies.body(whose, &mut self.workshop) else {
                 continue;
             };
-            let held = life.set_up(copies, hands, entity, body, worn, at, coat);
+            let held = life.set_up(copies, hands, entity, body, worn, (at, 1.0), coat);
             if let Some(tool) = stance.tool.filter(|_| !stance.is_dead) {
                 let gun = player.and_then(|player| run.person(player.who)?.gun());
                 let held = (tool, gun, held.with_scale(Vec3::splat(HELD)));
@@ -448,7 +448,8 @@ impl Crowd<'_, '_> {
         };
         coat.heat = life.hit.heat.max(glows);
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, [None, None], at, coat);
+            let size = if who.is_a_boss() { 1.0 } else { fits(body) };
+            life.set_up(copies, hands, entity, body, [None, None], (at, size), coat);
         }
     }
 
@@ -475,7 +476,7 @@ impl Crowd<'_, '_> {
         let life = (self.all).live(entity, &wanted, at, (Vec2::ZERO, 0.0), dt);
         let whose = Whose::Person(skin, guise);
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, [None, None], at, coat);
+            life.set_up(copies, hands, entity, body, [None, None], (at, 1.0), coat);
         }
     }
 
@@ -571,7 +572,7 @@ impl Life {
         entity: Entity,
         body: &Body,
         worn: [Option<Solid>; 2],
-        at: Vec3,
+        (at, size): (Vec3, f32),
         coat: Coat,
     ) -> Transform {
         let bones = &body.bones;
@@ -601,7 +602,8 @@ impl Life {
         let place = |at: Vec3| Transform::from_translation(at / TILE);
         // They fall on their backs, and lie as high as they are thick.
         let down = self.fallen * self.fallen;
-        let ground = Transform::from_translation(at + Vec3::Y * down * 6.0 / TILE);
+        let ground = Transform::from_translation(at + Vec3::Y * down * 6.0 / TILE)
+            .with_scale(Vec3::splat(size));
         let falls = Quat::from_rotation_z(down * 1.5);
         let root = |yaw: f32| ground.with_rotation(Quat::from_rotation_y(yaw) * falls);
 
@@ -664,6 +666,17 @@ impl Life {
         }
         held
     }
+}
+
+/// The doors are this high, in pixels, and a little is left over the heads.
+const DOORS: f32 = 46.0;
+
+/// How much smaller a body has to be to get through them. From above nobody sees that some are taller.
+fn fits(body: &Body) -> f32 {
+    let top = |part: &Option<Solid>| part.as_ref().map_or(0.0, |part| part.bounds.1.y * TILE);
+    let bones = &body.bones;
+    let high = bones.hip + top(&body.trunk).max(bones.neck[1] + top(&body.head));
+    (DOORS / high).min(1.0)
 }
 
 /// Where an arm bends so that its hand gets to a place, or as close as it can.
