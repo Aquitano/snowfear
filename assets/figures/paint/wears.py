@@ -11,7 +11,7 @@ import numpy as np
 import body
 from body import WAYS, WORN, ball, seams, tube, unit
 from colours import BLACK, INK, RAMP
-from kit import CELL, LIGHT, Seen, grid, noise, on_screen, see, shifted, tones
+from kit import CELL, LIGHT, Seen, grid, noise, on_screen, see, tones
 
 
 @dataclass(frozen=True)
@@ -56,18 +56,10 @@ class Cloth:
     def value(self, creases=0.17, dim=0.0):
         seen = self.seen
         value = 0.52 + 0.62 * (seen.light - 0.52) + creases * self.folds * np.clip(self.s * 1.6, 0, 1)
-        value += 0.05 * noise(self.x / 4.6, self.y / 5.2, 401)
         return np.clip(value - dim - 0.40 * self.inside, 0.0, 0.99)
 
     def cut(self, where):
         self.seen.mask &= ~where
-
-    def edge(self, wide=2.2):
-        """The pixels along everything that has been cut."""
-        inner = self.seen.mask.copy()
-        for _ in range(round(wide)):
-            inner &= np.all([shifted(inner, dx, dy, False) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
-        return self.seen.mask & ~inner
 
 
 def _open_at(shape, s):
@@ -173,189 +165,204 @@ def standing_collar(w, person, ramp, high=9.0, trim=None, around=1.9, spread=4.0
     w.figure.add(seen, colours, WORN, nearer=2.0)
 
 
-def clasp(w, person, ramp, links="dark"):
-    """What holds it together below the throat."""
+def buckles(w, person, ramp, straps=((52.5, 52.5),), strap="soot"):
+    """Straps across the chest, each from so high on his left to so high on his right, with a buckle in the middle."""
     if w.lying:
         return
     at = 14.8 * max(person.build.deep, 0.95) + 3.6
-    points = [[at - 4.5, side * 9.5, 52.5] for side in (-1, 1)]
-    line, length = tube(np.array([points[0], [at, 0, 48.5], points[1]]), lambda u: 1.5 + 0 * u)
+    for left, right in straps:
+        middle = np.array([at, 0, (left + right) / 2 - 2.5])
+        line, length = tube(np.array([[at - 4.5, -10.5, left], middle, [at - 4.5, 10.5, right]]), lambda u: 1.7 + 0 * u)
 
-    def chain(u, v):
-        center, around = line(u, v)
-        return w.back.at(center + around)
+        def web(u, v):
+            center, around = line(u, v)
+            return w.back.at(center + around)
 
-    seen = see(w.view, chain, *grid(0, length, -np.pi, np.pi, 120, 40), both_sides=True)
-    colours = tones(links, np.clip(0.5 + 0.7 * (seen.light - 0.5), 0, 0.99))
-    w.figure.add(seen, colours, WORN, nearer=5.0)
-    for place in points:
-        surface, uv = ball(place, [2.6, 2.8, 2.8])
+        seen = see(w.view, web, *grid(0, length, -np.pi, np.pi, 120, 40), both_sides=True)
+        w.figure.add(seen, tones(strap, np.clip(0.55 + 0.7 * (seen.light - 0.5), 0, 0.99)), WORN, nearer=5.0)
+        surface, uv = ball(middle, [2.2, 3.6, 2.6])
         seen = see(w.view, lambda a, b: w.back.at(surface(a, b)), *uv)
-        w.figure.add(seen, tones(ramp, np.clip(0.6 + 0.7 * (seen.light - 0.5), 0, 0.99)), WORN, nearer=6.0)
+        w.figure.add(seen, tones(ramp, np.clip(0.7 + 0.7 * (seen.light - 0.5), 0, 0.99)), WORN, nearer=6.0)
 
 
 # ---- the capes ----------------------------------------------------------------------------------------
 
-def teeth(x, wide, seed):
-    """Long and short points along a torn hem, 0 to 1."""
-    row = x / wide + 0.35 * noise(x / 9, 0 * x, seed)
-    point = 1 - np.abs((row % 1) - 0.5) * 2
-    return point * (0.55 + 0.45 * np.sin(np.floor(row) * 2.4 + seed))
+def piped(c, colours, ramp, left, wide=3.0):
+    """A cord that glows along the hem, which is at `left`, and up both sides. Its light is duller inside."""
+    cord = (left - c.y < wide) | (c.from_side < wide)
+    colours[cord] = np.where(c.inside, RAMP[ramp][0], RAMP[ramp][-1])[cord]
 
 
 def cinder(w, person, move):
-    """Burnt from below. The edge still glows."""
+    """A heat shield, cut on the slant. The grate on its back and the slits above the hem still glow."""
     def design(c):
-        left = c.long - 15 * (1 - teeth(c.x, 8.5, 3)) - 2
-        hole = np.full_like(c.x, -99.0)
-        for x, y, r in ((-13, 31, 4.6), (10, 38, 5.4), (24, 26, 3.6), (-30, 36, 4.2), (2, 20, 2.8)):
-            hole = np.maximum(hole, r - np.hypot(c.x - x, (c.y - y) * 0.9) + 1.1 * noise(c.x / 2, c.y / 2, 7))
-        c.cut((c.y > left) | (hole > 1.6))
-        colours = tones("cinder", c.value(0.20))
-        near = np.maximum(1 - (left - c.y) / 7.5, np.where(hole > -2.2, (hole + 2.2) / 3.8, 0))
-        glow = near + 0.20 * noise(c.x / 2.2, c.y / 2.6, 11) - 0.12 * c.inside
-        colours[glow > 0.10] = RAMP["cinder"][0]
-        burns = glow > 0.34
-        colours[burns] = tones("ember", np.clip((glow - 0.26) * 1.15, 0, 0.99))[burns]
+        left = c.long * (0.60 + 0.40 * np.clip((c.x + 30) / 62, 0, 1))
+        c.cut(c.y > left)
+        colours = tones("soot", c.value(0.12, 0.04))
+        colours[c.inside] = RAMP["burnt"][0]
+        yoke = (c.y < 11) & ~c.inside
+        colours[yoke] = tones("iron", c.value(0.0, 0.10))[yoke]
+        colours[(np.abs(c.y - 11.5) < 1.1) & ~c.inside] = INK
+        slot = (np.abs(c.x) < 15 - 0.25 * (c.y - 16)) & (c.y > 16) & (c.y < 36) & ((c.y - 16) % 8 < 3.0) & ~c.inside
+        colours[slot] = RAMP["ember"][np.where(np.abs(c.x) < 8, 3, 2)][slot]
+        up = left - c.y
+        slit = (np.abs((c.x % 11) - 5.5) < 1.5) & (up < 15) & ~c.inside
+        colours[slit] = RAMP["ember"][np.where(up < 8, 2, 1)][slit]
+        hem = up < 3.0
+        colours[hem] = RAMP["ember"][np.where(c.inside, 1, 2)][hem]
         return colours
 
-    cape(w, person, Shape(hem=7, folds=1.8), design, move)
-    clasp(w, person, "ember")
+    cape(w, person, Shape(hem=5, open=(2.7, 2.15, 1.7), flare=8, folds=0.7), design, move)
+    standing_collar(w, person, "soot", 11, "ember", 2.0, 4)
+    buckles(w, person, "ember")
 
 
 def resin(w, person, move):
-    """A short poncho of a lumberjack's checked blanket, with a fringe. It is closed in front."""
+    """What foresters wear so that nobody fells a tree on them. Its hem has the teeth of a saw."""
     def design(c):
-        # Its corners hang down before and behind.
-        point = np.minimum(np.abs(c.angle), np.pi - np.abs(c.angle)) / (np.pi / 2)
-        left = c.long * (1.0 - 0.30 * point)
-        fringe = c.y > left - 5
-        c.cut((c.y > left) | (fringe & ((c.x / 3.4) % 1 < 0.38) & ~(c.y < left - 4)))
-        a, b = np.floor((c.x + 5) / 10.5) % 2, np.floor((c.y + 1) / 9.5) % 2
-        value = c.value(0.12)
-        colours = tones("amber", np.clip(value + 0.22, 0.35, 0.99))
-        half, both = (a + b) == 1, (a + b) == 2
-        colours[half] = tones(RAMP["amber"][:3], value)[half]
-        colours[both] = tones("pitch", value)[both]
-        colours[fringe] = tones("amber", np.clip(value + 0.2, 0.4, 0.99))[fringe]
-        colours[(np.abs(c.y - (left - 5.5)) < 1.0)] = RAMP["pitch"][0]
+        # Eight of them fit around it, so that it has no seam.
+        tooth = (c.x / (np.pi * 6.25)) % 1
+        left = c.long - 15 * tooth
+        c.cut(c.y > left)
+        value = c.value(0.10)
+        colours = tones("buoy", np.clip(value + 0.22, 0.34, 0.99))
+        yoke = c.y < 13
+        colours[yoke] = tones("soot", value)[yoke]
+        colours[c.inside] = RAMP["buoy"][0]
+        shine = (np.abs(c.y - 15) < 2.2) | (left - c.y < 5.0)
+        colours[shine] = tones("silver", np.clip(value + 0.25, 0, 0.99))[shine]
         return colours
 
-    cape(w, person, Shape(hem=23, open=(np.pi, np.pi, np.pi), flare=4, folds=0.8), design, move)
-
-
-STARS = [(-24, 17, 1), (-14, 29, 0), (15, 34, 1), (24, 20, 0), (-29, 35, 0), (-7, 44, 1), (30, 43, 1), (8, 50, 0), (-20, 49, 1), (20, 52, 0), (-34, 51, 0), (35, 30, 0), (1, 34, 0)]
+    cape(w, person, Shape(hem=20, open=(np.pi, np.pi, np.pi), flare=6, folds=0.5), design, move)
 
 
 def midnight(w, person, move):
-    """The sky over the observatory: a moon, stars, and a high collar."""
+    """Long and narrow, with a vent behind. On its back a planet goes round the lens of the observatory."""
     def design(c):
-        value = c.value(0.16)
-        colours = tones("midnight", np.clip(value + 0.04, 0, 0.99))
+        vent = (c.y > 38) & (np.abs(c.x) < 0.8 + 0.13 * (c.y - 38))
+        c.cut(vent)
+        value = c.value(0.14)
+        colours = tones("midnight", np.clip(value - 0.12, 0, 0.59))
+        far = np.hypot(c.x, c.y - 22)
         outside = ~c.inside
-        for x, y, large in STARS:
-            dx, dy = np.abs(c.x - x), np.abs(c.y - y)
-            star = (dx + dy < (3.6 if large else 2.1)) & ((dx < 1.1) | (dy < 1.1) | (not large))
-            colours[star & outside] = RAMP["starlight"][1 if large else 0]
-        moon = (np.hypot(c.x, c.y - 21) < 8.2) & (np.hypot(c.x - 4.4, c.y - 18.6) > 6.6)
-        colours[moon & outside] = RAMP["starlight"][1]
-        hem = (c.y > c.long - 4.4) & (c.y < c.long - 1.6)
-        colours[hem] = RAMP["starlight"][0]
+        colours[(far < 13) & outside] = RAMP["midnight"][0]
+        colours[(np.abs(far - 12) < 1.5) & outside] = RAMP["starlight"][0]
+        colours[(far < 3.4) & outside] = RAMP["starlight"][1]
+        planet = np.hypot(c.x - 9.5, c.y - 13.5) < 3.4
+        colours[planet & outside] = RAMP["starlight"][1]
+        # Lamps down the side, as on the stairs of the dome.
+        lamps = (np.abs(np.abs(c.x) - 36) < 1.8) & ((c.y - 16) % 9 < 3.6) & (c.y > 16) & (c.y < 50)
+        colours[lamps & outside] = RAMP["cyan"][2]
+        colours[c.y > c.long - 2.6] = RAMP["starlight"][0]
+        colours[c.from_side < 2.6] = RAMP["midnight"][3]
+        colours[(np.abs(c.x) < 3.4 + 0.13 * (c.y - 38)) & (c.y > 38)] = RAMP["midnight"][3]
         return colours
 
-    cape(w, person, Shape(hem=6, open=(2.75, 2.2, 1.75), flare=9, folds=1.6), design, move)
-    standing_collar(w, person, "midnight", 11, "starlight")
-    clasp(w, person, "starlight")
+    cape(w, person, Shape(hem=3, open=(2.7, 2.1, 1.7), flare=5, folds=0.9), design, move)
+    standing_collar(w, person, "midnight", 14, "starlight", 2.1, 3)
+    buckles(w, person, "starlight", strap="midnight")
 
 
 def harbour(w, person, move):
-    """Broad stripes, two tails like a pennant, and the square collar of a sailor."""
+    """For a lifeboat in a storm: blocks of colour like a signal flag, two tails, and a lining one finds at sea."""
     def design(c):
-        across = np.clip(np.abs(c.angle) / 1.35, 0, 1)
-        c.cut(c.y > c.long - 17 * (1 - across))
-        value = c.value(0.14)
-        colours = tones("sailcloth", np.clip(value + 0.22, 0.2, 0.99))
-        stripe = ((c.y - 3) / 8.6) % 2 < 1
-        colours[stripe] = tones("harbour", np.clip(value + 0.06, 0, 0.99))[stripe]
-        flap = (np.abs(c.x) < 17) & (c.y < 21)
-        colours[flap] = tones("harbour", np.clip(value + 0.02, 0, 0.99))[flap]
-        line = flap & ((np.abs(c.x) > 12.6) & (np.abs(c.x) < 15) | (c.y > 16.6) & (c.y < 19) & (np.abs(c.x) < 15))
-        colours[line] = RAMP["sailcloth"][3]
-        colours[seams(c.seen, flap.astype(int))] = INK
+        left = c.long - 24 * np.clip(1 - np.abs(c.x) / 27, 0, 1)
+        c.cut(c.y > left)
+        value = c.value(0.12)
+        colours = tones("harbour", np.clip(value - 0.04, 0, 0.99))
+        slant = c.y - 0.62 * c.x
+        white = (slant > 14) & (slant < 31)
+        colours[white] = tones("sailcloth", np.clip(value + 0.26, 0.3, 0.99))[white]
+        low = slant >= 31
+        colours[low] = tones("buoy", np.clip(value + 0.22, 0.34, 0.99))[low]
+        colours[c.inside] = tones("buoy", np.clip(value + 0.34, 0, 0.6))[c.inside]
+        side = (c.from_side < 3.0) & ~c.inside
+        colours[side] = RAMP["silver"][2]
         return colours
 
-    cape(w, person, Shape(hem=7, open=(2.75, 2.2, 1.6), flare=8, folds=1.0), design, move)
-    clasp(w, person, "sailcloth", "harbour")
+    cape(w, person, Shape(hem=6, open=(2.75, 2.2, 1.6), flare=9, folds=0.7), design, move)
+    standing_collar(w, person, "harbour", 9, "buoy", 2.1, 5)
+    buckles(w, person, "buoy", ((50, 50),), "sailcloth")
 
 
 def drowned(w, person, move):
-    """Weed that has grown together on the shoulders and hangs down in strands."""
+    """A diver's harness, from which broad wet straps hang. Something in their ends gives light."""
     def design(c):
-        row = c.x / 7.0 + 0.30 * np.sin(c.y / 7.0 + np.floor(c.x / 7.0) * 2)
-        strand, aside = np.floor(row), np.abs((row % 1) - 0.5) * 2
-        ends = c.long * (0.74 + 0.26 * np.sin(strand * 2.7 + 1))
-        gap = np.interp(c.y, [15, 30, c.long], [1.1, 0.84, 0.66])
-        c.cut((c.y > ends - 5 * aside) | (aside > gap))
-        value = c.value(0.0) + 0.20 * np.sin(strand * 1.9) - 0.20 * aside * (c.y > 14)
-        colours = tones("kelp", np.clip(value + 0.06, 0, 0.99))
-        colours[(aside > 0.86) & (c.y > 8)] = RAMP["kelp"][0]
-        # Bladders with air in them.
-        beads = np.hypot((row % 1 - 0.5) * 7.0, ((c.y + strand * 5.3) % 13) - 6.5) < 2.1
-        colours[beads & (c.y > 10) & ~c.inside] = RAMP["kelp"][4]
+        # Three straps behind, and a broad one at each side that goes round to the front.
+        strap = np.clip(np.floor(c.x / 13.0 + 0.5), -2, 2)
+        over = c.x - 13.0 * strap
+        middle = np.abs(strap) < 2
+        ends = c.long * np.array([0.86, 0.70, 1.0, 0.78, 0.94])[strap.astype(int)] - 0.35 * over
+        gap = np.interp(c.y, [16, 20, c.long], [0.0, 1.0, 2.2])
+        c.cut((c.y > ends) | (np.where(middle, 6.5 - np.abs(over), 6.5 + over * np.sign(strap)) < gap))
+        value = c.value(0.0) + 0.16 * np.where(strap % 2 == 0, 1, -1)
+        colours = tones("kelp", np.clip(value - 0.10, 0, 0.7))
+        yoke = c.y < 15
+        colours[yoke] = tones("soot", c.value(0.08))[yoke]
+        colours[np.abs(c.y - 15.5) < 1.6] = RAMP["silver"][0]
+        colours[c.inside] = RAMP["kelp"][0]
+        colours[(c.from_side < 2.6) & (c.y > 15)] = RAMP["silver"][0]
+        lamp = ends - c.y < 3.4
+        colours[lamp] = np.where(c.inside, RAMP["cyan"][0], RAMP["cyan"][2])[lamp]
         return colours
 
-    cape(w, person, Shape(hem=5, open=(2.75, 2.25, 1.9), flare=6, folds=0.8), design, move)
-    clasp(w, person, "kelp", "kelp")
+    cape(w, person, Shape(hem=4, open=(2.75, 2.25, 1.9), flare=8, folds=0.6), design, move)
+    # The ring on which the helmet sat.
+    standing_collar(w, person, "brazen", 9, "brazen", 2.3, 4)
+    buckles(w, person, "cyan", ((54, 54), (42, 54)))
+
+
+TOWERS = np.array([0.82, 1.0, 0.74, 0.90, 0.72, 0.70, 0.92, 0.62])
 
 
 def neon(w, person, move):
-    """Two sharp tails, black as the sky between the towers, with their signs along every edge."""
+    """The towers upside down: a hem of roofs, and behind some windows somebody is still awake."""
     def design(c):
-        aside = np.abs(c.x)
-        split = (c.y > 27) & (aside < 1.2 + (c.y - 27) * 0.30)
-        # Outside the tails are cut away to a point.
-        slant = c.y > c.long - np.clip(aside - 21, 0, 99) * 1.05
-        c.cut(split | slant)
-        value = c.value(0.13)
-        colours = tones("night", np.clip(value, 0, 0.99))
-        for at, tone in ((7, 2), (14, 1)):
-            # Arrows on the back, one below the other.
-            arrow = (np.abs(c.y - at - 0.7 * aside) < 1.9) & (aside < 16)
-            colours[arrow & ~c.inside] = RAMP["cyan"][tone]
-        bars = (np.abs(aside - 26) < 1.2) & (c.y > 13) & (c.y < c.long - 8)
-        colours[bars] = RAMP["cyan"][1]
-        colours[c.edge(2.4)] = RAMP["neon"][2]
-        colours[c.edge(2.4) & c.inside] = RAMP["neon"][1]
+        house = np.floor(c.x / 16.0 + 0.5).astype(int)
+        left = c.long * TOWERS[house % len(TOWERS)]
+        c.cut(c.y > left)
+        value = c.value(0.06)
+        colours = tones("night", np.clip(value + np.where(house % 2, 0.12, -0.12), 0, 0.99))
+        a, b = c.x / 8.0, c.y / 8.0
+        window = (np.abs(a % 1 - 0.5) < 0.27) & (b % 1 < 0.52) & (c.y > 15) & (left - c.y > 5) & ~c.inside
+        awake = noise(a, b, 53)
+        colours[window] = RAMP["night"][0]
+        colours[window & (awake > -0.2)] = RAMP["lamp"][2]
+        piped(c, colours, "cyan", left, 3.0)
         return colours
 
-    cape(w, person, Shape(hem=6, open=(2.6, 2.1, 1.6), flare=9, folds=0.5), design, move)
-    standing_collar(w, person, "night", 9, "neon", 1.8, 5)
-    clasp(w, person, "cyan", "neon")
+    cape(w, person, Shape(hem=5, open=(2.6, 2.1, 1.6), flare=8, folds=0.3), design, move)
+    standing_collar(w, person, "night", 11, "cyan", 1.9, 5)
+    buckles(w, person, "lamp")
 
 
 def glacier(w, person, move):
-    """Broken off in one piece: sharp planes, a hem of icicles, and spikes on the shoulders."""
+    """A shell of ice plates that ends in one long point. A crack runs down it with cold light inside."""
     def design(c):
-        left = c.long * (0.80 + 0.20 * np.clip(1 - np.abs(c.angle) / 1.2, 0, 1)) - 13 * (1 - teeth(c.x + 4, 9.5, 1) ** 0.8)
+        tip = 7
+        side = np.abs(c.x - tip)
+        left = np.maximum(c.long - 1.1 * side, c.long * 0.62 - 9 * np.abs((c.x / 17) % 1 - 0.5) * 2)
         c.cut(c.y > left)
-        a, b = np.floor((c.x + 0.6 * c.y) / 19), np.floor((c.y - 0.55 * c.x) / 21)
-        plane = noise(a, b, 431)
-        value = c.value(0.0) + 0.24 * plane + 0.16
-        colours = tones("glacier", np.clip(value, 0.05, 0.99))
-        ridge = seams(c.seen, (a * 31 + b).astype(int))
-        colours[ridge & ~c.inside] = RAMP["glacier"][4]
-        tip = c.y > left - 4
-        colours[tip & ~c.inside] = RAMP["glacier"][4]
+        crack = c.x - tip * np.clip(c.y / 30, 0, 1) - 5 * (np.abs((c.y / 15) % 2 - 1) - 0.5)
+        plate = np.floor((c.y + 0.55 * np.abs(crack)) / 15).astype(int)
+        lit = np.where(crack < 0, 0.18, -0.10) + 0.12 * (plate % 2)
+        colours = tones("glacier", np.clip(c.value(0.0) + lit - 0.06, 0, 0.79))
+        rim = seams(c.seen, plate * 2 + (crack < 0))
+        colours[rim] = RAMP["glacier"][0]
+        colours[c.inside] = RAMP["glacier"][0]
+        colours[(np.abs(crack) < 3.2) & ~c.inside] = RAMP["glacier"][0]
+        colours[(np.abs(crack) < 1.6) & ~c.inside] = RAMP["cyan"][2]
+        piped(c, colours, "glacier", left, 2.6)
         return colours
 
-    cape(w, person, Shape(hem=5, open=(2.7, 2.2, 1.6), flare=8, folds=0.4), design, move)
+    cape(w, person, Shape(hem=3, open=(2.7, 2.2, 1.6), flare=8, folds=0.2), design, move)
     if not w.lying:
+        # All of it has grown on one shoulder.
         reach = person.build.shoulder + 3
-        for side in (1, -1):
-            for f, r, up, long, out, thick in ((-5, reach - 3, 58, 21, 0.45, 5.0), (-3, reach + 5, 53, 14, 1.1, 4.4)):
-                root = np.array([f, side * r, up], float)
-                spike(w, root, root + unit([-0.35, side * out, 1.0]) * long, thick)
-    clasp(w, person, "glacier", "glacier")
+        for f, r, up, long, out, thick in ((-5, reach - 4, 58, 20, 0.35, 5.6), (-2, reach + 3, 55, 17, 1.0, 5.2), (-4, reach + 6, 49, 11, 2.2, 4.4)):
+            root = np.array([f, r, up], float)
+            spike(w, root, root + unit([-0.35, out, 1.0]) * long, thick)
+    buckles(w, person, "cyan", ((46, 55),), "glacier")
 
 
 def spike(w, root, tip, thick, ramp="glacier", at=None):
@@ -373,22 +380,28 @@ def spike(w, root, tip, thick, ramp="glacier", at=None):
 
 
 def quarantine(w, person, move):
-    """Stiff yellow sheeting with a warning on it and stripes along the hem."""
+    """Stiff yellow sheeting for the inside of the institute, strapped down, with one side cut short."""
     def design(c):
-        value = c.value(0.07)
-        colours = tones("hazard", np.clip(value + 0.10, 0, 0.99))
-        # Struck out with two broad strokes, as on the doors of the institute.
-        x, y = np.abs(c.x), np.abs(c.y - 23)
-        colours[(np.abs(x - y) < 3.4) & (x < 11.5) & (y < 11.5) & ~c.inside] = BLACK
-        band = c.y > c.long - 13
-        stripes = band & (((c.x + c.y * 1.0) / 6.2) % 2 < 1)
-        colours[stripes] = INK
-        colours[np.abs(c.y - (c.long - 13)) < 0.9] = INK
+        left = np.where(c.x > -6, c.long, c.long - 13)
+        c.cut(c.y > left)
+        value = c.value(0.05)
+        colours = tones("hazard", np.clip(value + 0.12, 0, 0.99))
+        up = left - c.y
+        band = up < 11
+        colours[band] = np.where(((c.x + c.y) / 7.0) % 2 < 1, INK, RAMP["hazard"][3])[band]
+        colours[np.abs(up - 12.5) < 1.6] = RAMP["silver"][2]
+        straps = (np.abs(np.abs(c.x) - 25) < 2.6) & (up > 14)
+        colours[straps] = RAMP["soot"][1]
+        colours[straps & (np.abs(c.y - 18) < 2.4)] = RAMP["silver"][1]
+        # The mark on the doors down there: three blades around a dot.
+        far, way = np.hypot(c.x, c.y - 25), np.arctan2(c.x, c.y - 25)
+        colours[(far < 13) & ((far < 2.8) | (far > 5.0) & (np.cos(3 * way) < 0))] = BLACK
+        colours[c.inside] = RAMP["soot"][1]
         return colours
 
-    cape(w, person, Shape(hem=13, open=(2.8, 2.35, 2.0), flare=10, folds=0.3), design, move)
-    standing_collar(w, person, "hazard", 12, "line", 2.2, 3)
-    clasp(w, person, "line")
+    cape(w, person, Shape(hem=9, open=(2.8, 2.35, 2.0), flare=11, folds=0.2), design, move)
+    standing_collar(w, person, "soot", 13, "hazard", 2.2, 3)
+    buckles(w, person, "silver", ((54, 54), (45, 45)))
 
 
 # ---- for the head -------------------------------------------------------------------------------------

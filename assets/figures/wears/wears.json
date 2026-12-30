@@ -59,33 +59,33 @@
  "cloths": {
   "foundry": {
    "picture": "foundry/cloth.png",
-   "round": 2.75,
+   "round": 2.7,
    "flares": 4.0
   },
   "sawmill": {
    "picture": "sawmill/cloth.png",
    "round": 3.141592653589793,
-   "flares": 2.0
+   "flares": 3.0
   },
   "observatory": {
    "picture": "observatory/cloth.png",
-   "round": 2.75,
-   "flares": 4.5
+   "round": 2.7,
+   "flares": 2.5
   },
   "breakwater": {
    "picture": "breakwater/cloth.png",
    "round": 2.75,
-   "flares": 4.0
+   "flares": 4.5
   },
   "flooded": {
    "picture": "flooded/cloth.png",
    "round": 2.75,
-   "flares": 3.0
+   "flares": 4.0
   },
   "skyline": {
    "picture": "skyline/cloth.png",
    "round": 2.6,
-   "flares": 4.5
+   "flares": 4.0
   },
   "crevasse": {
    "picture": "crevasse/cloth.png",
@@ -95,7 +95,7 @@
   "vault": {
    "picture": "vault/cloth.png",
    "round": 2.8,
-   "flares": 5.0
+   "flares": 5.5
   }
  },
  "sheets": {

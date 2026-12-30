@@ -25,7 +25,7 @@ TONES = {
     "wrap": (1, 3, 4), "rim": (0, 2, 3), "piping": (0, 1), "bald": (1, 3, 4),
     "dead": (0, 1, 3, 5), "gore": (1, 2, 4), "frost": (0, 1, 3), "iron": (1, 2, 4), "scale": (0, 1, 2), "burnt": (0, 1, 2, 3),
     "oilskin": (1, 2, 4), "diving": (1, 2, 4), "brazen": (0, 2, 3, 4), "slate": (1, 2, 4), "linen": (1, 3, 4), "burgundy": (1, 2, 4),
-    "cinder": (0, 2, 4), "amber": (1, 2, 3, 4), "midnight": (0, 2, 3), "kelp": (0, 2, 3, 4), "night": (0, 2, 3), "hazard": (1, 2, 3),
+    "soot": (0, 2, 3), "midnight": (0, 2, 3), "kelp": (0, 2, 3, 4), "night": (0, 2, 3), "hazard": (1, 2, 3),
 }  # fmt: skip
 NAMES = list(RAMP)
 STUFF = np.full(len(PALETTE), -1)
