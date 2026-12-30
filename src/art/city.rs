@@ -408,12 +408,8 @@ pub(super) fn signal() -> Model {
                 .cylinder(at(5.4, 0., z), axis, 2.27, 0.38, plain(ramp).rusty(0.02))
                 .cuboid(at(4.1, -3., z + 2.66), at(8.6, 3., z + 3.1), cast);
             for side in [-1., 1.] {
-                m = m.capsule(
-                    at(4.3, 2.77 * side, z),
-                    at(8., 2.7 * side, z + 2.7),
-                    0.45,
-                    cast,
-                );
+                let (back, tip) = (at(4.3, 2.77 * side, z), at(8., 2.7 * side, z + 2.7));
+                m = m.capsule(back, tip, 0.45, cast);
             }
         }
     }

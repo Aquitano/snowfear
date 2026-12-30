@@ -118,47 +118,25 @@ pub(in crate::art) fn lantern(part: Street) -> Option<Model> {
         _ => return None,
     };
     let iron = plain(TEAL).rusty(0.24);
+    let post = [
+        (0., 3.7),
+        (5., 3.25),
+        (7., 2.25),
+        (z - 20., 1.61),
+        (z - 17., 2.4),
+        (z - 14., 4.63),
+        (z - 12., 4.34),
+    ];
+    let bulb = [(-9.6, 3.64), (-7., 4.27), (7., 4.27), (10., 3.64)];
+    let cover = [(9., 5.25), (10., 5.29), (13., 2.38), (14., 1.42)];
+    let cap = [(10., 5.25), (13., 3.18), (14.4, 1.35)];
     let mut m = Model::new()
         .cuboid([-4., -4., 0.], [4., 4., 4.], IRONWORK)
-        .turned(
-            [0., 0., 3.],
-            &[
-                [3.7, 3.7, 0.],
-                [3.25, 3.25, 5.],
-                [2.25, 2.25, 7.],
-                [1.61, 1.61, z - 20.],
-                [2.4, 2.4, z - 17.],
-                [4.63, 4.63, z - 14.],
-                [4.34, 4.34, z - 12.],
-            ],
-            iron,
-        )
+        .round([0., 0., 3.], &post, iron)
         .cylinder([0., 0., 8.], 2, 3.3, 1.29, COPPER)
-        .turned(
-            [0., 0., z],
-            &[
-                [3.64, 3.64, -9.6],
-                [4.27, 4.27, -7.],
-                [4.27, 4.27, 7.],
-                [3.64, 3.64, 10.],
-            ],
-            glass,
-        )
-        .turned(
-            [0., 0., z],
-            &[
-                [5.25, 5.25, 9.],
-                [5.29, 5.29, 10.],
-                [2.38, 2.38, 13.],
-                [1.42, 1.42, 14.],
-            ],
-            iron,
-        )
-        .turned(
-            [0., 0., z],
-            &[[5.25, 5.25, 10.], [3.18, 3.18, 13.], [1.35, 1.35, 14.4]],
-            plain(SNOW),
-        )
+        .round([0., 0., z], &bulb, glass)
+        .round([0., 0., z], &cover, iron)
+        .round([0., 0., z], &cap, plain(SNOW))
         .ellipsoid([0., 0., z + 15.2], [1.25, 1.25, 1.91], COPPER);
     for level in [-11., -7.5, 6.7, 9.16] {
         m = m.cylinder([0., 0., z + level], 2, 4.73, 0.91, COPPER);
@@ -166,12 +144,10 @@ pub(in crate::art) fn lantern(part: Street) -> Option<Model> {
     for i in 0..4 {
         let way = Vec2::from_angle(TAU * (i as f32 + 0.5) / 4.);
         let at = |d: f32, h: f32| (way * d).extend(z + h);
-        m = m.capsule(at(4.4, -12.), at(4.4, 9.5), 0.46, iron).capsule(
-            at(4.4, -12.),
-            at(1.63, -19.),
-            0.46,
-            COPPER,
-        );
+        let foot = at(4.4, -12.);
+        m = m
+            .capsule(foot, at(4.4, 9.5), 0.46, iron)
+            .capsule(foot, at(1.63, -19.), 0.46, COPPER);
     }
     Some(m)
 }
@@ -486,26 +462,35 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
         ];
         m.carved(low, high, &corners, paint)
     };
+    const COURSES: [f32; 5] = [3., 8., 13., 18., 23.];
     let along = usize::from(!across);
     let mut m = Model::new().shadow([0., 0.], [10., 10.]);
     match land {
-        Land::Woods => {
-            let bark = if close {
-                textured(DARK_WOOD, Texture::Log).grimy(0.68)
-            } else {
-                plain(DARK_WOOD)
-            }
-            .snowed(0.35);
-            for (i, z) in [3., 8., 13., 18., 23.].into_iter().enumerate() {
+        Land::Woods if close => {
+            let bark = textured(DARK_WOOD, Texture::Log).grimy(0.68).snowed(0.35);
+            for (i, z) in COURSES.into_iter().enumerate() {
                 let inset = (i % 2) as f32 * 0.7;
                 for y in [-3.6, 3.6] {
-                    if close {
-                        // One continuous log. The end grain is drawn on the cut faces.
-                        let log = bark.stained_from(z + y);
-                        let start = point(-7.86 + inset, y, z);
-                        m = m.cylinder(start, along, 3.28, 15.62 - inset * 1.5, log);
-                        continue;
-                    }
+                    // One continuous log. The end grain is drawn on the cut faces.
+                    let (start, long) = (point(-7.86 + inset, y, z), 15.62 - inset * 1.5);
+                    m = m.cylinder(start, along, 3.28, long, bark.stained_from(z + y));
+                }
+            }
+            // Iron straps fold over the top logs. Brass heads pick out the fastenings.
+            for x in [-4.25, 4.65] {
+                let (low, high) = (point(x - 0.79, -7., 0.), point(x + 0.79, 7., 26.6));
+                let shoulders = [-1., 1.].map(|s| cut(point(0., s, 1.), point(x, s * 5., 26.6)));
+                m = m.carved(low, high, &shoulders, plain(IRON).frosted(0.2));
+                for (y, z) in [(-7., 4.), (-7., 21.5), (7., 4.), (7., 21.5)] {
+                    m = m.ellipsoid(point(x, y, z), point(0.44, 0.25, 0.44), COPPER);
+                }
+            }
+        }
+        Land::Woods => {
+            let bark = plain(DARK_WOOD).snowed(0.35);
+            for (i, z) in COURSES.into_iter().enumerate() {
+                let inset = (i % 2) as f32 * 0.7;
+                for y in [-3.6, 3.6] {
                     m = m
                         .cylinder(point(-7.8 + inset, y, z), along, 3.35, 15. - inset, bark)
                         .cylinder(point(7.2, y, z), along, 2.7, 0.6 - inset * 0.5, plain(WOOD))
@@ -518,33 +503,10 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
                         );
                 }
             }
-            if close {
-                // Iron straps fold over the top logs. Brass heads pick out the fastenings.
-                for x in [-4.25, 4.65] {
-                    let shoulders =
-                        [-1., 1.].map(|s| cut(point(0., s, 1.), point(x, s * 5., 26.6)));
-                    m = m.carved(
-                        point(x - 0.79, -7., 0.),
-                        point(x + 0.79, 7., 26.6),
-                        &shoulders,
-                        plain(IRON).frosted(0.2),
-                    );
-                    for side in [-1., 1.] {
-                        for z in [4., 21.5] {
-                            m = m.ellipsoid(
-                                point(x, side * 7., z),
-                                point(0.44, 0.25, 0.44),
-                                COPPER,
-                            );
-                        }
-                    }
-                }
-            } else {
-                for x in [-5., 4.] {
-                    m = block(m, [x, -7.3, 0.], [x + 1.7, 7.3, 26.], COPPER);
-                }
-                m = block(m, [-5., -6., 25.], [6., 4., 27.], plain(SNOW));
+            for x in [-5., 4.] {
+                m = block(m, [x, -7.3, 0.], [x + 1.7, 7.3, 26.], COPPER);
             }
+            m = block(m, [-5., -6., 25.], [6., 4., 27.], plain(SNOW));
         }
         Land::Works => {
             m = block(m, [-8., -8., 0.], [8., 8., 4.], IRONWORK);
@@ -552,30 +514,15 @@ pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
             m = block(m, [-8., -7.5, 13.], [8., 7.5, 19.], FRAME);
             m = block(m, [-8., -7.8, 15.], [8., 7.8, 17.], IRONWORK);
             m = block(m, [-6., -6., 23.], [6., 6., 26.], EDGE);
-            if close {
-                for side in [-1., 1.] {
-                    for x in [-4.6, 4.6] {
-                        m = m.ellipsoid(
-                            point(x, side * 7.83, 16.),
-                            point(0.82, 0.45, 0.82),
-                            COPPER,
-                        );
-                    }
-                    // The eye for the crane that lifts this block into place.
-                    m = m
-                        .capsule(
-                            point(side * 2.4, 0., 25.),
-                            point(side * 2.4, 0., 27.4),
-                            0.65,
-                            IRONWORK,
-                        )
-                        .capsule(
-                            point(side * 2.4, 0., 27.4),
-                            point(0., 0., 28.1),
-                            0.65,
-                            IRONWORK,
-                        );
+            for side in [-1., 1.].into_iter().filter(|_| close) {
+                for x in [-4.6, 4.6] {
+                    let bolt = point(x, side * 7.83, 16.);
+                    m = m.ellipsoid(bolt, point(0.82, 0.45, 0.82), COPPER);
                 }
+                // The eye for the crane that lifts this block into place.
+                let x = side * 2.4;
+                let eye = [point(x, 0., 25.), point(x, 0., 27.4), point(0., 0., 28.1)];
+                m = m.bent(&eye, 0.65, IRONWORK);
             }
         }
         Land::Waste => {

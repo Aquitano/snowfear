@@ -172,12 +172,13 @@ fn office(stop: Stop, legend: &str) -> Model {
 /// The long face of the pole, the underside of the rail and the dial
 /// above the road are hidden from the overhead camera.
 pub(in crate::art) fn from_the_road(part: Part) -> Option<Model> {
-    match part {
-        Part::Pole => Some(timber_pole()),
-        Part::Track(collar) => Some(girder(collar)),
-        Part::Office(stop) => Some(with_clock(office(stop, legend(stop)?))),
-        _ => None,
-    }
+    Some(match part {
+        Part::Pole => timber_pole(),
+        Part::Pier => pier(),
+        Part::Post => post(),
+        Part::Track(collar) => girder(collar),
+        Part::Office(stop) => with_clock(office(stop, legend(stop)?)),
+    })
 }
 
 /// A single trunk in a cast iron shoe. The two pins pass right through the timber.
@@ -248,22 +249,21 @@ fn with_clock(m: Model) -> Model {
                 1.6,
                 IRONWORK,
             );
-        let at = |i: i32, n: i32, r: f32| {
-            let (s, c) = (TAU * i as f32 / n as f32).sin_cos();
+        let at = |i, n, r: f32| {
+            let [c, s] = circle(i, n);
             [x + 4.3 * side, y + r * s, z + r * c]
         };
         for i in 0..24 {
             m = m.capsule(at(i, 24, 11.1), at(i + 1, 24, 11.1), 0.58, ENAMEL);
         }
+        // Long marks for the quarters, shorter ones for the hours and dots for the minutes.
         for i in 0..60 {
-            let tick = |r| at(i, 60, r);
-            m = if i % 15 == 0 {
-                m.capsule(tick(7.5), tick(9.8), 0.49, BLACK)
-            } else if i % 5 == 0 {
-                m.capsule(tick(8.3), tick(9.8), 0.36, BLACK)
-            } else {
-                m.capsule(tick(9.72), tick(10.2), 0.12, BLACK)
+            let (from, to, thick) = match (i % 15, i % 5) {
+                (0, _) => (7.5, 9.8, 0.49),
+                (_, 0) => (8.3, 9.8, 0.36),
+                _ => (9.72, 10.2, 0.12),
             };
+            m = m.capsule(at(i, 60, from), at(i, 60, to), thick, BLACK);
         }
     }
     m
