@@ -605,11 +605,17 @@ pub struct OwnHands {
     recoil: f32,
     dazed: f32,
     has_leapt: bool,
+    /// The time of that frame.
+    seen: f32,
     flares: u32,
     fuel: u32,
     loading: f32,
     /// Seconds that the gun takes to be loaded this time.
     loads_for: f32,
+    /// How far the gun in the hands is loaded, 0 to 1. One that is put away before that stays as it is.
+    loaded_by: Option<f32>,
+    /// How far back the bolt of the rifle was when its loading began.
+    drawn: f32,
     breech: Breech,
     since_shot: f32,
     fired: Option<Gun>,
@@ -821,12 +827,15 @@ impl OwnHands {
             (self.since_shot, self.since_throw, self.since_flare) =
                 (f32::INFINITY, f32::INFINITY, f32::INFINITY);
         }
+        // They go on while the player looks from above.
+        let passed = dt.max(sight.seconds - self.seen);
+        self.seen = sight.seconds;
         for since in [
             &mut self.since_shot,
             &mut self.since_throw,
             &mut self.since_flare,
         ] {
-            *since += dt;
+            *since += passed;
         }
         self.stings = (self.stings - dt).max(0.0);
         let gun = sight.gun().map(|held| held.gun);
@@ -1099,7 +1108,7 @@ impl OwnHands {
     }
 
     fn hold_the_gun(
-        &self,
+        &mut self,
         scene: &mut Scene,
         gun: Gun,
         sight: &Sight,
@@ -1112,24 +1121,39 @@ impl OwnHands {
         );
         let weapon = sight.held(gun);
         let rounds = sight.run.me.rounds;
-        // The old gun is still seen while it goes down, but only the new one can be loaded.
-        let loading = match sight.run.me.item() == Some(Item::Gun(gun)) {
-            true => sight.run.me.loading,
-            false => 0.0,
-        };
-        let share = 1.0 - loading / self.loads_for.max(0.01);
         let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
         let cycle = match self.fired == Some(gun) {
             true => self.since_shot * weapon.marks().speed / quick,
             false => f32::INFINITY,
         };
-        let pose = if loading > 0.0 {
-            loads(gun, share)
-        } else if gun == Gun::Longarm && (0.2..0.92).contains(&cycle) {
-            // The bolt goes back for the next round while the rules let it wait.
-            works_the_bolt(between(cycle, [0.24, 0.42, 0.58, 0.8]))
-        } else {
-            rests(gun)
+        // The bolt goes back for the next round while the rules let it wait.
+        let drawn = match gun {
+            Gun::Longarm => between(cycle, [0.24, 0.42, 0.58, 0.8]),
+            _ => 0.0,
+        };
+        // The old gun is still seen while it goes down, but only the new one can be loaded.
+        let is_in_use = sight.run.me.item() == Some(Item::Gun(gun));
+        if is_in_use {
+            let left = sight.run.me.loading;
+            let by = (left > 0.0).then(|| 1.0 - left / self.loads_for.max(0.01));
+            if self.loaded_by.is_none() {
+                self.drawn = drawn;
+            }
+            self.loaded_by = by;
+        }
+        let pose = match self.loaded_by {
+            Some(share) if share < DRAWN_BY && self.drawn > 0.0 => {
+                let pose = loads(gun, share);
+                let begun = works_the_bolt(still_drawn(self.drawn, share));
+                Loading {
+                    tilts: (begun.tilts.towards(pose.tilts, part(share, 0.0, DRAWN_BY))),
+                    left: pose.left,
+                    ..begun
+                }
+            }
+            Some(share) => loads(gun, share),
+            None if gun == Gun::Longarm && (0.2..0.92).contains(&cycle) => works_the_bolt(drawn),
+            None => rests(gun),
         };
         let held = lowered.towards(ASIDE, self.aside);
         let frame = sinks(held.moved(pose.tilts.at, pose.tilts.turn)).fine();
@@ -1138,10 +1162,7 @@ impl OwnHands {
         show(keys::FRAME, Piece::Frame(gun), frame);
         show(keys::SLIDE, Piece::Slide(gun), moving);
         // The new magazine sits in its place before the time is over.
-        let fills = match loading > 0.0 {
-            true => (share - 0.66) / 0.3,
-            false => 0.0,
-        };
+        let fills = self.loaded_by.map_or(0.0, |share| (share - 0.66) / 0.3);
         if let Some(place) = mechanism(weapon, cycle, fills, rounds) {
             show(keys::WORKS, Piece::Works(gun), frame * place);
         }
@@ -1154,8 +1175,14 @@ impl OwnHands {
                 show(key, Piece::Fitted(gun, part), on);
             }
         }
-        if gun == Gun::Scattergun && loading > 0.0 {
-            let shells = (self.breech).chambers(rounds, share, pose.slide, pose.brings);
+        if gun == Gun::Scattergun
+            && let Some(share) = self.loaded_by
+        {
+            let mut shells = (self.breech).chambers(rounds, share, pose.slide, pose.brings);
+            if !is_in_use && share < FRESH {
+                // What flies out would stand still in the air.
+                shells[..self.breech.missing as usize].fill(None);
+            }
             for (key, shell) in (keys::ROUNDS..).zip(shells) {
                 if let Some(place) = shell {
                     show(key, Piece::Shell, frame * place);
@@ -1458,6 +1485,9 @@ fn mechanism(weapon: Held, cycle: f32, fills: f32, rounds: u32) -> Option<Transf
     })
 }
 
+/// When the empty shells are gone and the new ones come.
+const FRESH: f32 = 0.32;
+
 /// The left barrel fires first and the right one fills first. A drum feeds
 /// the same two chambers. Extra rounds stay inside it.
 #[derive(Default)]
@@ -1492,7 +1522,7 @@ impl Breech {
             if i >= self.missing {
                 return Some(from);
             }
-            if share < 0.32 {
+            if share < FRESH {
                 if i < self.empty {
                     return None;
                 }
@@ -1525,6 +1555,22 @@ fn bolt(back: f32) -> (Transform, f32) {
         .with_rotation(turn)
         * Transform::from_translation(-axis);
     (place, up)
+}
+
+/// When the bolt is all the way back in loading the rifle.
+const DRAWN_BY: f32 = 0.2;
+
+/// How far back it is then.
+fn drawn_by(share: f32) -> f32 {
+    between(share, [0.05, DRAWN_BY, 0.76, 0.94])
+}
+
+/// The same if it was not closed when the loading began.
+fn still_drawn(drawn: f32, share: f32) -> f32 {
+    match share < DRAWN_BY {
+        true => drawn_by(share).max(drawn),
+        false => drawn_by(share),
+    }
 }
 
 fn rests(gun: Gun) -> Loading {
@@ -1649,7 +1695,7 @@ fn loads(gun: Gun, share: f32) -> Loading {
         }
         // The right hand draws the bolt back, the left one presses the rounds into the side gate.
         Gun::Longarm => {
-            let (slide, _) = bolt(between(share, [0.05, 0.2, 0.76, 0.94]));
+            let (slide, _) = bolt(drawn_by(share));
             let pushes = part(share, 0.4, 0.56);
             let rounds = Transform::from_translation(on_model([5.8, -12.4 + 10.1 * pushes, 4.6]))
                 .with_rotation(Quat::from_rotation_y(-0.32 * (1. - pushes)));
@@ -1735,6 +1781,19 @@ mod tests {
                 // A glove gives way a little.
                 assert!(deep < 1.5, "{gun:?} {:?}: {deep} at {corner:?}", grasp.grip);
             }
+        }
+    }
+
+    #[test]
+    fn the_bolt_stays_back_when_loading_begins_right_after_a_shot() {
+        for drawn in [0.1, 0.5, 1.0] {
+            let mut last = drawn;
+            for step in 0..=30 {
+                let back = still_drawn(drawn, step as f32 * 0.01);
+                assert!(back >= last, "{drawn}: from {last} to {back}");
+                last = back;
+            }
+            assert_eq!(last, 1.0);
         }
     }
 
