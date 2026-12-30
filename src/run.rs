@@ -309,6 +309,10 @@ impl Person {
         let Some(Item::Gun(gun)) = self.item() else {
             return None;
         };
+        self.held(gun)
+    }
+
+    pub fn held(&self, gun: Gun) -> Option<Held> {
         self.guns.iter().find(|held| held.gun == gun).copied()
     }
 

@@ -325,7 +325,7 @@ impl Gun {
     }
 
     /// How its shots look, how long, and how the muzzle lights up.
-    fn glows(self) -> (Color, f32, Vec3) {
+    pub fn glows(self) -> (Color, f32, Vec3) {
         let warm = Vec3::new(1.0, 0.75, 0.4);
         match self {
             Gun::Slag => (Color::srgb(4.0, 1.3, 0.3), 9.0, Vec3::new(1.0, 0.45, 0.15)),

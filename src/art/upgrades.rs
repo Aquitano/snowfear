@@ -98,13 +98,17 @@ pub fn wheels(level: u8, turn: u8, frames: u8) -> Model {
     model.outlined()
 }
 
+/// A stroke down the middle of each bar on the drawing.
+pub const BAR_SPACING: f32 = 5.;
+
 /// A grille in a window of the far side. The middle of the window is the origin, and the floor.
 pub fn bars(bend: u8) -> Model {
     let push = f32::from(bend) * 1.9;
     let mut model = Model::new()
         .cuboid([-1.6, -13.0, 23.0], [1.4, 13.0, 25.0], FRAME)
         .cuboid([-1.6, -13.0, 41.0], [1.4, 13.0, 43.0], FRAME);
-    for (index, y) in [-10.0, -5.0, 0.0, 5.0, 10.0].into_iter().enumerate() {
+    for (index, bar) in (-2..=2).enumerate() {
+        let y = bar as f32 * BAR_SPACING;
         // Those in the middle get most of it, and give way to the side.
         let share = [0.3, 0.8, 1.0, 0.7, 0.2][index];
         let aside = [-0.3, -1.0, 0.6, 1.0, 0.2][index] * f32::from(bend);

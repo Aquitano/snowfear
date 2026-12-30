@@ -79,10 +79,15 @@ fn pier() -> Model {
 
 /// The crossarm reaches one tile over the road. The wheels pass below it.
 fn pole() -> Model {
-    Model::new()
-        .cuboid([-3., -3., 0.], [3., 3., 12.], IRONWORK)
-        .cuboid([-2., -2., 11.], [2., 2., 100.], OAK)
-        .cuboid([-3., -3., 73.], [3., 3., 77.], ENAMEL)
+    crossarm(
+        Model::new()
+            .cuboid([-3., -3., 0.], [3., 3., 12.], IRONWORK)
+            .cuboid([-2., -2., 11.], [2., 2., 100.], OAK),
+    )
+}
+
+fn crossarm(m: Model) -> Model {
+    m.cuboid([-3., -3., 73.], [3., 3., 77.], ENAMEL)
         .capsule([0., 1., 76.], [0., 12., 98.], 1.2, IRONWORK)
         .cuboid([-2., -5., 97.], [2., 20., 101.], IRONWORK)
         .cuboid([-3., -6., 101.], [3., 21., 103.], CAP)
@@ -162,6 +167,106 @@ fn office(stop: Stop, legend: &str) -> Model {
         Land::Institute => optics(m, stop),
     }
     .outlined()
+}
+
+/// The long face of the pole, the underside of the rail and the dial
+/// above the road are hidden from the overhead camera.
+pub(in crate::art) fn from_the_road(part: Part) -> Option<Model> {
+    Some(match part {
+        Part::Pole => timber_pole(),
+        Part::Pier => pier(),
+        Part::Post => post(),
+        Part::Track(collar) => girder(collar),
+        Part::Office(stop) => with_clock(office(stop, legend(stop)?)),
+    })
+}
+
+/// A single trunk in a cast iron shoe. The two pins pass right through the timber.
+fn timber_pole() -> Model {
+    let trunk = textured(WOOD, Texture::Log).grimy(0.35);
+    let mut m = Model::new()
+        .cylinder([0., 0., 0.], 2, 3.28, 1.65, IRONWORK)
+        .cylinder([0., 0., 1.5], 2, 2.66, 10.48, ENAMEL)
+        .cylinder([0., 0., 2.35], 2, 2.92, 0.72, BLACK)
+        .cylinder([0., 0., 11.58], 2, 2.96, 1.16, EDGE)
+        .cylinder([0., 0., 11.7], 2, 1.94, 86.4, trunk)
+        .cylinder([0., 0., 16.32], 2, 2.12, 1.24, IRONWORK)
+        .cylinder([0., 0., 69.5], 2, 2.12, 1.24, IRONWORK);
+    for z in [8., 75.] {
+        m = m.cylinder([-3.29, 0., z], 0, 0.76, 6.58, COPPER);
+    }
+    crossarm(m)
+}
+
+/// A rolled flange under the rail and a brace reaching from the flange to
+/// the return cable. The underside is what one sees from the road.
+fn girder(collar: bool) -> Model {
+    let m = track(collar)
+        .cuboid([-8., -1.6, -1.6], [8., 1.6, -0.72], IRONWORK)
+        .cuboid([-8., -3.2, 3.75], [8., -1.8, 4.6], ENAMEL);
+    if !collar {
+        return m;
+    }
+    m.cuboid([-1., -3.8, -2.3], [1., 2.4, -1.75], FRAME)
+        .capsule([-7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+        .capsule([7.6, 0., 0.], [0., -2.5, 4.5], 0.57, COPPER)
+}
+
+/// Centre of the double-sided clock, with the hands in eyes/stage.rs.
+/// The poles hide the end of the sign. Hang the clock past the cable
+/// so both faces are visible from the road.
+pub const CLOCK: Vec3 = Vec3::new(-45., 42., 76.);
+
+fn with_clock(m: Model) -> Model {
+    let [x, y, z] = CLOCK.to_array();
+    let face = textured(
+        [0x3b3426, 0x736047, 0x947f56, 0xb9a376, 0xd5c594],
+        Texture::Glowing,
+    );
+    let mut m = m
+        .cuboid([x - 2., -4., 55.], [x + 4., 3., 119.], IRONWORK)
+        .cuboid([x - 3., -5., 117.], [x + 5., 4., 120.], COPPER)
+        .cuboid([x - 2., -4., 120.], [x + 4., 3., 122.], CAP)
+        .cuboid([x - 2., -7., 100.], [x + 2., y + 6., 104.], ENAMEL)
+        .cuboid([x - 2.5, 1., 104.], [x + 2.5, y + 6., 106.], CAP)
+        .capsule([x, 1., 116.], [x, y, 103.], 1.12, IRONWORK)
+        .cylinder([x, y, z + 12.], 2, 1.85, 13., IRONWORK)
+        .cylinder([x, y, z + 15.], 2, 2.6, 1.5, COPPER)
+        // The bezels step inwards on both sides of the same drum.
+        .cylinder([x - 2.4, y, z], 0, 14.4, 4.8, ENAMEL)
+        .cylinder([x - 3., y, z], 0, 14., 6., COPPER)
+        .cylinder([x - 3.7, y, z], 0, 13.6, 7.4, BLACK)
+        .cylinder([x - 3.9, y, z], 0, 12.6, 7.8, COPPER)
+        .cylinder([x - 4.1, y, z], 0, 11., 8.2, face)
+        .cylinder([x - 6.1, y, z], 0, 1.12, 12.2, BLACK);
+    for side in [-1., 1.] {
+        m = m
+            .ellipsoid([x + side * 6.1, y, z], [0.35, 0.82, 0.82], COPPER)
+            .capsule([x, y, z + 14.], [x, y + side * 8., z + 12.], 1.55, CAP)
+            .capsule(
+                [-40., side * 4., 55.],
+                [-32., side * 4., 43.],
+                1.6,
+                IRONWORK,
+            );
+        let at = |i, n, r: f32| {
+            let [c, s] = circle(i, n);
+            [x + 4.3 * side, y + r * s, z + r * c]
+        };
+        for i in 0..24 {
+            m = m.capsule(at(i, 24, 11.1), at(i + 1, 24, 11.1), 0.58, ENAMEL);
+        }
+        // Long marks for the quarters, shorter ones for the hours and dots for the minutes.
+        for i in 0..60 {
+            let (from, to, thick) = match (i % 15, i % 5) {
+                (0, _) => (7.5, 9.8, 0.49),
+                (_, 0) => (8.3, 9.8, 0.36),
+                _ => (9.72, 10.2, 0.12),
+            };
+            m = m.capsule(at(i, 60, from), at(i, 60, to), thick, BLACK);
+        }
+    }
+    m
 }
 
 /// The upper windows are lit from the charging floor. The generators and

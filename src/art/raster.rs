@@ -2,6 +2,7 @@
 //! Model space uses pixels: 16 units per tile along x and y, 1 unit per screen pixel along z.
 
 mod footprint;
+pub mod grain;
 mod shell;
 
 pub use footprint::{COLUMN, Column, Footprint, add_stretch};
@@ -20,6 +21,8 @@ pub type Ramp = [u32; 5];
 #[derive(Clone, Copy)]
 pub enum Texture {
     Plain,
+    /// Round timber. At eye level the cut ends show the growth rings.
+    Log,
     /// Boards every `n` pixels along the given axis (0 = x, 1 = y, 2 = z), with grain.
     Planks(usize, f32),
     /// Riveted sheets of the given width and height.
@@ -184,8 +187,8 @@ enum Shape {
 
 /// Something that is painted over a model where the flat pictures would not show it.
 struct Mark {
-    /// It lies on this many of the solids, counted from the first one.
-    on: usize,
+    /// Which solids to paint, in the order they were added.
+    on: std::ops::Range<usize>,
     area: Area,
 }
 
@@ -289,7 +292,7 @@ impl Model {
             material,
         };
         self.marks.push(Mark {
-            on: self.solids.len(),
+            on: 0..self.solids.len(),
             area,
         });
         self
@@ -312,10 +315,25 @@ impl Model {
             inks,
         };
         self.marks.push(Mark {
-            on: self.solids.len(),
+            on: 0..self.solids.len(),
             area,
         });
         self
+    }
+
+    /// Like `drawn`, but only on the last piece. A picture on one wall
+    /// must not show through on every wall facing the same way.
+    pub fn printed(
+        self,
+        way: [f32; 3],
+        at: (f32, f32),
+        rows: &'static str,
+        inks: fn(char) -> Option<Material>,
+    ) -> Self {
+        let mut model = self.drawn(way, at, rows, inks);
+        let mark = model.marks.last_mut().unwrap();
+        mark.on.start = mark.on.end.saturating_sub(1);
+        model
     }
 
     pub fn shadow(mut self, center: [f32; 2], radii: [f32; 2]) -> Self {
@@ -942,7 +960,7 @@ fn paint(material: &Material, spot: &Spot, on_rim: bool, occlusion: f32) -> u32 
         )
     };
     level += match &material.texture {
-        Texture::Plain | Texture::Glowing | Texture::Pane(_) => 0.0,
+        Texture::Plain | Texture::Log | Texture::Glowing | Texture::Pane(_) => 0.0,
         Texture::Planks(along, every) => {
             let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
             let board = (point[*along] / every).floor();

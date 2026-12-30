@@ -80,7 +80,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::JunctionBox(land), junction(land)));
         if land != Land::Ice {
             for across in [true, false] {
-                models.push((Look::Bollard(land, across), cover(land, across)));
+                models.push((Look::Bollard(land, across), cover(land, across, false)));
             }
         }
     }
@@ -107,6 +107,49 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         };
         models.push((Look::Street(part), model));
     }
+}
+
+/// At eye level the city lamps have fluted porcelain behind four bronze
+/// ribs. A cap of snow follows the shoulder of the spun metal cover.
+pub(in crate::art) fn lantern(part: Street) -> Option<Model> {
+    let (z, glass) = match part {
+        Street::Deco => (52., LIGHT),
+        Street::Marquee => (46., textured(AMBER, Texture::Glowing)),
+        _ => return None,
+    };
+    let iron = plain(TEAL).rusty(0.24);
+    let post = [
+        (0., 3.7),
+        (5., 3.25),
+        (7., 2.25),
+        (z - 20., 1.61),
+        (z - 17., 2.4),
+        (z - 14., 4.63),
+        (z - 12., 4.34),
+    ];
+    let bulb = [(-9.6, 3.64), (-7., 4.27), (7., 4.27), (10., 3.64)];
+    let cover = [(9., 5.25), (10., 5.29), (13., 2.38), (14., 1.42)];
+    let cap = [(10., 5.25), (13., 3.18), (14.4, 1.35)];
+    let mut m = Model::new()
+        .cuboid([-4., -4., 0.], [4., 4., 4.], IRONWORK)
+        .round([0., 0., 3.], &post, iron)
+        .cylinder([0., 0., 8.], 2, 3.3, 1.29, COPPER)
+        .round([0., 0., z], &bulb, glass)
+        .round([0., 0., z], &cover, iron)
+        .round([0., 0., z], &cap, plain(SNOW))
+        .ellipsoid([0., 0., z + 15.2], [1.25, 1.25, 1.91], COPPER);
+    for level in [-11., -7.5, 6.7, 9.16] {
+        m = m.cylinder([0., 0., z + level], 2, 4.73, 0.91, COPPER);
+    }
+    for i in 0..4 {
+        let way = Vec2::from_angle(TAU * (i as f32 + 0.5) / 4.);
+        let at = |d: f32, h: f32| (way * d).extend(z + h);
+        let foot = at(4.4, -12.);
+        m = m
+            .capsule(foot, at(4.4, 9.5), 0.46, iron)
+            .capsule(foot, at(1.63, -19.), 0.46, COPPER);
+    }
+    Some(m)
 }
 
 fn lamp(part: Street) -> Model {
@@ -402,17 +445,50 @@ fn junction(land: Land) -> Model {
 
 /// Each barricade occupies the same cell. The longer pieces turn to follow
 /// adjacent cover. The ice desert uses its own breakable blocks instead.
-fn cover(land: Land, across: bool) -> Model {
+pub(in crate::art) fn cover(land: Land, across: bool, close: bool) -> Model {
     let point = |x, y, z| if across { [x, y, z] } else { [y, x, z] };
     let block = |m: Model, [x, y, z]: [f32; 3], [r, s, h]: [f32; 3], paint| {
-        m.cuboid(point(x, y, z), point(r, s, h), paint)
+        let low = point(x, y, z);
+        let high = point(r, s, h);
+        if !close || (r - x).min(s - y) < 4. {
+            return m.cuboid(low, high, paint);
+        }
+        // The chamfer continues through the painted bands and around the end of each casting.
+        let corners = [
+            cut(point(1., 1., 0.), point(r - 1.65, s, z)),
+            cut(point(1., -1., 0.), point(r - 1.65, y, z)),
+            cut(point(-1., 1., 0.), point(x + 1.65, s, z)),
+            cut(point(-1., -1., 0.), point(x + 1.65, y, z)),
+        ];
+        m.carved(low, high, &corners, paint)
     };
+    const COURSES: [f32; 5] = [3., 8., 13., 18., 23.];
     let along = usize::from(!across);
     let mut m = Model::new().shadow([0., 0.], [10., 10.]);
     match land {
+        Land::Woods if close => {
+            let bark = textured(DARK_WOOD, Texture::Log).grimy(0.68).snowed(0.35);
+            for (i, z) in COURSES.into_iter().enumerate() {
+                let inset = (i % 2) as f32 * 0.7;
+                for y in [-3.6, 3.6] {
+                    // One continuous log. The end grain is drawn on the cut faces.
+                    let (start, long) = (point(-7.86 + inset, y, z), 15.62 - inset * 1.5);
+                    m = m.cylinder(start, along, 3.28, long, bark.stained_from(z + y));
+                }
+            }
+            // Iron straps fold over the top logs. Brass heads pick out the fastenings.
+            for x in [-4.25, 4.65] {
+                let (low, high) = (point(x - 0.79, -7., 0.), point(x + 0.79, 7., 26.6));
+                let shoulders = [-1., 1.].map(|s| cut(point(0., s, 1.), point(x, s * 5., 26.6)));
+                m = m.carved(low, high, &shoulders, plain(IRON).frosted(0.2));
+                for (y, z) in [(-7., 4.), (-7., 21.5), (7., 4.), (7., 21.5)] {
+                    m = m.ellipsoid(point(x, y, z), point(0.44, 0.25, 0.44), COPPER);
+                }
+            }
+        }
         Land::Woods => {
             let bark = plain(DARK_WOOD).snowed(0.35);
-            for (i, z) in [3., 8., 13., 18., 23.].into_iter().enumerate() {
+            for (i, z) in COURSES.into_iter().enumerate() {
                 let inset = (i % 2) as f32 * 0.7;
                 for y in [-3.6, 3.6] {
                     m = m
@@ -438,6 +514,16 @@ fn cover(land: Land, across: bool) -> Model {
             m = block(m, [-8., -7.5, 13.], [8., 7.5, 19.], FRAME);
             m = block(m, [-8., -7.8, 15.], [8., 7.8, 17.], IRONWORK);
             m = block(m, [-6., -6., 23.], [6., 6., 26.], EDGE);
+            for side in [-1., 1.].into_iter().filter(|_| close) {
+                for x in [-4.6, 4.6] {
+                    let bolt = point(x, side * 7.83, 16.);
+                    m = m.ellipsoid(bolt, point(0.82, 0.45, 0.82), COPPER);
+                }
+                // The eye for the crane that lifts this block into place.
+                let x = side * 2.4;
+                let eye = [point(x, 0., 25.), point(x, 0., 27.4), point(0., 0., 28.1)];
+                m = m.bent(&eye, 0.65, IRONWORK);
+            }
         }
         Land::Waste => {
             let canvas = textured(LEATHER, Texture::Eaten(PALE, 0.14)).snowed(0.52);
@@ -453,7 +539,9 @@ fn cover(land: Land, across: bool) -> Model {
                     );
                 }
             }
-            m = block(m, [-6., -5., 23.], [5., 4., 25.], plain(SNOW));
+            if !close {
+                m = block(m, [-6., -5., 23.], [5., 4., 25.], plain(SNOW));
+            }
         }
         Land::City => {
             m = block(m, [-7., -7., 0.], [7., 7., 8.], SANDSTONE);
@@ -472,6 +560,19 @@ fn cover(land: Land, across: bool) -> Model {
             }
         }
         Land::Ice => unreachable!(),
+    }
+    if close {
+        let snow = textured(SNOW, Texture::Snow);
+        let top = match land {
+            Land::Woods => 25.7,
+            Land::Waste => 23.,
+            Land::City => 24.,
+            _ => 25.5,
+        };
+        m = m
+            .ellipsoid(point(-1.6, -1.7, top), point(5.6, 3.9, 1.8), snow)
+            .ellipsoid(point(3.2, -2.6, top), point(3.25, 2.8, 1.2), snow)
+            .ellipsoid(point(2.4, 5.3, 0.), point(6.6, 5.2, 4.3), snow);
     }
     m
 }

@@ -44,6 +44,24 @@ impl Ruin {
         }
     }
 
+    /// A wall along the platform would stand in front of the open car if it were any higher.
+    fn height(self, arms: u8) -> f32 {
+        let height = self.masonry(0.0).height;
+        if arms & (TO_LEFT | TO_RIGHT) == 0 || arms & TO_BACK != 0 {
+            height.min(62.0)
+        } else {
+            height
+        }
+    }
+
+    /// Where a window begins and ends.
+    fn opening(self, height: f32) -> (f32, f32) {
+        match self {
+            Ruin::Shop => (7.0, height * 0.72),
+            _ => (height * 0.36, height * 0.76),
+        }
+    }
+
     fn masonry(self, stains_from: f32) -> Masonry {
         let (face, core, height) = match self {
             Ruin::Brick => (textured(BRICK, Texture::Bricks), plain(BRICK), 66.0),
@@ -102,6 +120,20 @@ impl Ruin {
     }
 }
 
+/// Restore the walls taken down for the view from above.
+pub fn whole_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
+    let kind = match kind {
+        WallKind::Low if matches!(arms, 3 | 12) && worn == 1 => WallKind::Window,
+        WallKind::Low => WallKind::Plain,
+        other => other,
+    };
+    let built = wall(ruin, arms, kind, worn);
+    match ruin {
+        Ruin::Gallery | Ruin::Glass => built,
+        _ => weather::trim(built, ruin, arms, kind, worn),
+    }
+}
+
 /// One tile of a wall, as an arm to every side on which it goes on.
 pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     if ruin == Ruin::Gallery {
@@ -111,17 +143,9 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
         return glass_wall(arms, kind == WallKind::Low, worn);
     }
     let Masonry {
-        face,
-        core,
-        dado,
-        height,
+        face, core, dado, ..
     } = ruin.masonry(worn as f32 * 64.0);
-    // A wall along the platform would stand in front of the open car if it were any higher.
-    let height = if arms & (TO_LEFT | TO_RIGHT) == 0 || arms & TO_BACK != 0 {
-        height.min(62.0)
-    } else {
-        height
-    };
+    let height = ruin.height(arms);
     let mut rng = fastrand::Rng::with_seed(worn as u64 * 11 + arms as u64);
     let is_straight = |along: u8| arms == along;
     let runs_along_x = is_straight(TO_LEFT | TO_RIGHT);
@@ -134,10 +158,7 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     match kind {
         WallKind::Window if runs_along_x || runs_along_y => {
             // Whoever has something to sell wants it to be seen.
-            let (sill, lintel) = match ruin {
-                Ruin::Shop => (7.0, height * 0.72),
-                _ => (height * 0.36, height * 0.76),
-            };
+            let (sill, lintel) = ruin.opening(height);
             let mut block = |a: [f32; 2], z: [f32; 2]| {
                 model = std::mem::take(&mut model).cuboid(
                     place(a[0], -THICK, z[0]),
@@ -265,6 +286,8 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
         }
     }
 }
+
+mod weather;
 
 /// White paint on thin iron.
 const IRONWORK: Material = textured(PALE, Texture::Flaking(RUST)).grimy(0.8);

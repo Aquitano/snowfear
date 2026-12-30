@@ -94,6 +94,7 @@ struct Lighting {
 
 // The people in sight, side by side, each like a piece of `solids`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var figures: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var mountains: texture_2d<f32>;
 
 const COLUMN: f32 = 2.0;
 const BLOCK: i32 = 8;
@@ -301,6 +302,10 @@ fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, 
 fn turned_to(normal: vec3<f32>, way: vec3<f32>) -> f32 {
     if all(normal == vec3<f32>(0.0)) {
         return 1.0;
+    }
+    if lighting.eye.w > 0.0 {
+        let facing = dot(normal, way / max(length(way), 0.0001));
+        return smoothstep(-0.19, 0.25, facing) * (0.32 + 0.74 * max(0.0, facing));
     }
     return smoothstep(-0.12, 0.4, dot(normal, normalize(way)));
 }
@@ -951,7 +956,7 @@ const MARKED: i32 = 4;
 // What the player holds before the eyes. It has the light of the place where they stand.
 const HANDS: i32 = 5;
 // The sun is stronger than from above, where nobody looks into the shade.
-const SUN: f32 = 2.0;
+const SUN: f32 = 2.42;
 const MOON: f32 = 2.7;
 const MARK: vec3<f32> = vec3<f32>(1.0, 0.93, 0.74);
 const LINE: vec3<f32> = vec3<f32>(0.004, 0.005, 0.009);
@@ -974,9 +979,8 @@ fn ray_to(pixel: vec2<i32>, size: vec2<f32>) -> vec3<f32> {
 }
 
 // The paint of each kind but the first is written below zero in another channel.
-fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
-    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(size) - 1);
-    let texel = textureLoad(canvas, at, 0);
+// The ice sees the same surface even when the crosshair marks it.
+fn read_spot(texel: vec4<f32>) -> Spot {
     var spot = Spot(texel.rgb, THING, vec3<f32>(0.0), abs(texel.a));
     if texel.a < 0.0 && texel.r < 0.0 {
         spot.kind = HANDS;
@@ -993,13 +997,19 @@ fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
         spot.kind = MARKED;
         spot.paint.b = -texel.b - 1.0;
     }
+    return spot;
+}
+
+fn spot_at(pixel: vec2<i32>, size: vec2<f32>) -> Spot {
+    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(size) - 1);
+    var spot = read_spot(textureLoad(canvas, at, 0));
     spot.place = lighting.eye.xyz + ray_to(at, size) * spot.far;
     return spot;
 }
 
 // The colour of the air far away.
 fn air_far_away() -> vec3<f32> {
-    return lighting.fill.rgb * vec3<f32>(0.43, 0.69, 0.9) + lighting.beam.rgb * vec3<f32>(0.13, 0.15, 0.16);
+    return lighting.fill.rgb * vec3<f32>(0.44, 0.73, 0.80) + lighting.beam.rgb * vec3<f32>(0.16, 0.18, 0.14);
 }
 
 fn grain_at(at: vec2<f32>) -> f32 {
@@ -1009,12 +1019,6 @@ fn grain_at(at: vec2<f32>) -> f32 {
     let low = mix(hash(cell), hash(cell + vec2<f32>(1.0, 0.0)), ease.x);
     let high = mix(hash(cell + vec2<f32>(0.0, 1.0)), hash(cell + 1.0), ease.x);
     return mix(low, high, ease.y);
-}
-
-// How high a chain of mountains rises in this direction, from 0 to 1. Its edge has steps like all paint.
-fn ridge(turn: f32, seed: f32) -> f32 {
-    let at = floor(turn * 90.0) / 90.0;
-    return 0.56 * grain_at(vec2<f32>(at * 2.6 + seed, seed)) + 0.28 * grain_at(vec2<f32>(at * 7.0 + seed, seed + 3.0)) + 0.16 * grain_at(vec2<f32>(at * 21.0, seed + 7.0));
 }
 
 // A sharp lower edge with a translucent fringe and long vertical rays.
@@ -1050,42 +1054,146 @@ fn northern_fill(place: vec3<f32>) -> vec3<f32> {
     return lighting.map.w * mix(vec3<f32>(0.012, 0.004, 0.023), vec3<f32>(0.004, 0.057, 0.036), pool);
 }
 
-// Flat layers, one behind the other: two chains of mountains, clouds with torn edges, and stars at night.
-fn sky(ray: vec3<f32>) -> vec3<f32> {
-    let air = air_far_away();
-    // Around a whole turn, without a seam where it can be seen: the noise is large enough.
-    let turn = atan2(ray.y, ray.x) * 2.0;
-    let up = floor(ray.z * 150.0) / 150.0;
-    let day = lighting.above.w;
-    var color = air * mix(1.0, mix(0.34, 0.42, day), smoothstep(0.0, 0.6, up));
-    let cell = floor(vec2<f32>(turn, up) * vec2<f32>(60.0, 110.0)) / vec2<f32>(60.0, 110.0);
-    let cloud = 0.6 * grain_at(cell * vec2<f32>(2.2, 9.0) + 40.0) + 0.4 * grain_at(cell * vec2<f32>(6.0, 21.0) + 11.0);
-    color *= 1.0 + 0.16 * step(0.5, cloud) + 0.16 * step(0.63, cloud);
-    if day < 0.6 {
-        let star = floor(vec2<f32>(turn, up) * 150.0);
-        color += vec3<f32>(0.32, 0.4, 0.5) * step(0.9965, hash(star)) * step(cloud, 0.5) * step(0.2, up) * (0.6 - day);
+// Look up the side of the pass facing the railway. The two slopes in the
+// panorama are in a frame that turns with the horizon.
+fn high_country(turn: f32, up: f32, arc: vec2<f32>, sun: vec3<f32>, air: vec3<f32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(mountains));
+    let at = vec2<f32>(fract(turn / 12.56637), up * 2.0);
+    if at.y >= 1.0 || size.y <= 1 {
+        return vec4<f32>(0.0);
     }
-    if lighting.map.w > 0.001 && up > 0.06 {
-        let clear = 1.0 - 0.83 * smoothstep(0.46, 0.77, cloud);
-        color += northern_sky(ray, turn, up) * lighting.map.w * clear;
-    }
-    if up < 0.05 + 0.21 * ridge(turn, 5.0) {
-        color = air * mix(0.92, 0.8, smoothstep(0.0, 0.2, up));
-    }
-    if up < 0.015 + 0.13 * ridge(turn * 1.4, 21.0) {
-        color = air * mix(1.0, 0.66, smoothstep(0.0, 0.12, up));
-    }
-    // The air is brighter around the sun, and in front of the mountains as well.
-    let towards = max(dot(ray, normalize(lighting.beam_from.xyz)), 0.0);
-    return color + lighting.beam.rgb * (0.16 * pow(towards, 6.0) + 0.5 * pow(towards, 60.0));
+    // A turn crosses two rows of the picture. See view/range.rs.
+    let p = vec2<i32>(at * vec2<f32>(size) * vec2<f32>(2.0, 0.5));
+    let rock = textureLoad(mountains, vec2<i32>(p.x % size.x, p.y * 2 + p.x / size.x), 0);
+    let tangent = vec2<f32>(-arc.y, arc.x);
+    let along = rock.r * 2.0 - 1.0;
+    let rise = rock.g;
+    let front = sqrt(max(1.0 - along * along - rise * rise, 0.0));
+    let face = vec3<f32>(tangent * along - arc * front, rise);
+    let light = max(0.0, dot(face, sun)) * (0.25 + 0.75 * step(0.002, rise));
+    let snow = rock.b;
+    let ice = lighting.fill.rgb * vec3<f32>(0.8, 0.9, 1.0);
+    let crag = (ice * (0.6 + rise * 0.4) + lighting.beam.rgb * light * 1.45) * (0.12 + 0.82 * snow);
+    let clear = 1.0 - smoothstep(0.0, 0.95, lighting.wind.w);
+    return vec4<f32>(mix(air, crag, rock.a * clear), step(0.002, rock.a) * clear);
 }
 
-// Of two neighbours the one that lies on the same side of a thing.
-fn step_along(here: Spot, before: Spot, after: Spot) -> vec3<f32> {
-    if after.far == 0.0 || (before.far > 0.0 && abs(before.far - here.far) < abs(after.far - here.far)) {
-        return here.place - before.place;
+// A high sheet of cloud, seen on a plane above the player. The wind
+// carries wisps over it faster than the large banks behind them.
+fn clouds_above(ray: vec3<f32>) -> f32 {
+    let at = ray.xy / (0.18 + ray.z);
+    let wind = lighting.count.y * vec2<f32>(-0.006, 0.002);
+    let bank = grain_at(at * 1.45 + wind);
+    let fold = grain_at(at * 3.9 + wind * 2.1 + bank);
+    let tuft = grain_at(at * 9.0 + wind * 5.0 + fold);
+    let thin = grain_at(at * 29.0 + wind * 19.0 + tuft);
+    let torn = grain_at(at * 71.0 + wind * 44.0 + thin);
+    return bank * 0.44 + fold * 0.27 + tuft * 0.17 + thin * 0.08 + torn * 0.04;
+}
+
+fn sky(ray: vec3<f32>) -> vec3<f32> {
+    let air = air_far_away();
+    if ray.z < 0.001 {
+        return air;
     }
-    return after.place - here.place;
+    let turn = atan2(ray.y, ray.x) * 2.0;
+    let up = ray.z;
+    let arc = ray.xy / max(length(ray.xy), 0.0001);
+    let sun = normalize(lighting.beam_from.xyz);
+    let towards = max(dot(ray, sun), 0.0);
+    let day = lighting.above.w;
+    let storm = lighting.wind.w;
+    let hills = high_country(turn, up, arc, sun, air);
+    let glow = lighting.beam.rgb * (0.21 * pow(towards, 7.0) + 0.74 * pow(towards, 90.0));
+    let mist = smoothstep(0.0, 0.054, up);
+    if hills.a >= 1.0 {
+        return mix(air, hills.rgb + glow * 0.38, mist);
+    }
+    let cloud = clouds_above(ray);
+    let veil = smoothstep(0.46, 0.65, cloud + storm * 0.24);
+    let clear = 1.0 - veil;
+    let rim = 1.0 - smoothstep(0.0, 0.16, abs(cloud - 0.525));
+    let top = vec3<f32>(0.12, 0.28, 0.45) * mix(0.38, 0.9, day);
+    var color = air * mix(vec3<f32>(1.16), top, smoothstep(0.02, 0.74, up));
+    if day < 0.68 {
+        let star = floor(ray.xy / (ray.z + 1.0) * 530.0);
+        color += vec3<f32>(0.4, 0.48, 0.63) * step(0.9969, hash(star)) * step(0.19, up) * (0.68 - day);
+    }
+    if lighting.map.w > 0.001 && up > 0.06 {
+        color += northern_sky(ray, turn, up) * lighting.map.w;
+    }
+    // Light on the lower edges of the cloud, cold in the valleys between.
+    let lit = (0.39 + 0.71 * towards) * (0.23 + rim * 0.92);
+    let wool = air * (0.44 + 0.74 * rim) + lighting.beam.rgb * lit;
+    color = mix(color, wool, veil * 0.86);
+    let disk = smoothstep(0.9991, 0.99925, towards);
+    color += glow * (0.64 + 0.5 * clear);
+    color += lighting.beam.rgb * (disk * mix(8.0, 4.0, day) + 1.36 * pow(towards, 680.0)) * (0.24 + 0.76 * clear);
+    color = mix(color, air * (0.84 + 0.36 * cloud), storm);
+    return mix(air, mix(color, hills.rgb + glow * 0.38, hills.a), mist);
+}
+
+// Unfold the two coordinates written by enamel in eyes/solid.wesl.
+fn face_at(oct: vec2<f32>) -> vec3<f32> {
+    let v = oct * (2.0 / 255.0) - 1.0;
+    let z = 1.0 - abs(v.x) - abs(v.y);
+    let unfolded = v - select(vec2<f32>(-1.0), vec2<f32>(1.0), v >= vec2<f32>(0.0)) * max(-z, 0.0);
+    return normalize(vec3<f32>(unfolded, z));
+}
+
+// A broad reflection on wet stone and a finer, brighter one on worn metal.
+// Both lights arrive with their shadows already taken out.
+fn lustre(ray: vec3<f32>, normal: vec3<f32>, toward: vec3<f32>, gloss: f32) -> f32 {
+    let difference = toward / max(length(toward), 0.0001) - ray;
+    let half_way = difference / max(length(difference), 0.0001);
+    let sharp = max(dot(normal, half_way), 0.0);
+    let across = 1.0 - max(dot(normal, -ray), 0.0);
+    let edge = 0.24 + 0.76 * across * across;
+    return gloss * edge * (0.48 * pow(sharp, 10.0) + 2.4 * gloss * pow(sharp, 56.0));
+}
+
+// The ice underfoot catches broken images of the world above it. Walk up the
+// reflected ray only in glossy patches, until it passes a surface in the picture.
+// Keep the sky where the ray leaves the picture or goes behind the player's hand.
+fn in_the_ice(here: Spot, ray: vec3<f32>, normal: vec3<f32>, size: vec2<f32>) -> vec3<f32> {
+    let up = normalize(mix(vec3<f32>(0.0, 0.0, 1.0), normal, 0.28));
+    let bounce = reflect(ray, up);
+    let right = lighting.aside.xyz;
+    let top = lighting.above.xyz;
+    let half = 0.5 * size;
+    let lens = half / vec2<f32>(dot(right, right), dot(top, top));
+    let sky_tint = air_far_away() * 0.56;
+    var paint = sky_tint;
+    for (var i = 1; i < 7; i++) {
+        let step = f32(i);
+        let distance = 3.0 * step * step + 3.0;
+        let point = ray * here.far + bounce * distance;
+        let ahead = dot(point, lighting.ahead.xyz);
+        let at = half + lens * vec2<f32>(dot(point, right), -dot(point, top)) / max(ahead, 0.001);
+        if ahead <= 0.0 || any(at < vec2<f32>(0.0)) || any(at >= size) {
+            break;
+        }
+        // Look past the hands and drifting flakes or smoke. A person still
+        // reflects in the ice even though their distance is negative too.
+        let hit = read_spot(textureLoad(canvas, vec2<i32>(at), 0));
+        let behind = length(point) - hit.far;
+        if hit.kind == HANDS || hit.kind == HAZE || hit.far == 0.0 || behind < 0.0 || behind > 6.0 * step + 4.0 {
+            continue;
+        }
+        if hit.kind == GLOWS {
+            paint = hit.paint * 1.6;
+        } else {
+            let base = hit.paint - 32.0 * floor(hit.paint / 32.0);
+            if hit.kind == PERSON && base.b >= 2.0 {
+                // A hit leaves the same flash as in through_own_eyes.
+                paint = (base - 2.0) * 1.6;
+            } else {
+                paint = base * (lighting.fill.rgb + lighting.beam.rgb * 0.62);
+            }
+        }
+        break;
+    }
+    return paint;
 }
 
 // How far it is from the front of one car to that of the next, and the middle between both walls.
@@ -1109,7 +1217,7 @@ fn is_window(at: vec3<f32>, is_door_side: bool) -> bool {
 // and does not miss that. And the windows let in the cold light of the sky, and the lamps of whatever goes past.
 fn light_of_the_room(place: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var light = vec3<f32>(0.0);
-    let sky = lighting.fill.rgb * 1.25 + lighting.beam.rgb * 0.35;
+    let sky = lighting.fill.rgb * vec3<f32>(1.25, 1.72, 1.6) + lighting.beam.rgb * 0.38;
     for (var side = 0; side < 2; side++) {
         let to_window = vec3<f32>(f32(side) * 2.0 * MIDDLE_OF_CAR - place.x, 0.0, 45.0 - place.z);
         let far = max(length(to_window), 1.0);
@@ -1120,7 +1228,7 @@ fn light_of_the_room(place: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
         let to_light = source.place.xyz - place;
         if source.halo.z == INDOORS {
             let reach = max(1.0 - length(to_light) / (source.place.w * 1.3), 0.0);
-            light += source.color.rgb * source.color.a * reach * (0.35 + reach) * 0.46;
+            light += source.color.rgb * source.color.a * reach * (0.35 + reach) * 0.33;
             continue;
         }
         let aside = source.place.x - MIDDLE_OF_CAR;
@@ -1166,39 +1274,38 @@ fn dots_at(pixel: vec2<i32>) -> f32 {
     return f32(((mixed & 1u) << 3u) | ((at.y & 1u) << 2u) | (mixed & 2u) | ((at.y & 2u) >> 1u)) / 16.0;
 }
 
-// How far from a corner it gets dark, in pixels of model space.
-const CREASE: f32 = 13.0;
-
-// How much of the light from all sides gets into a corner, from what stands around a pixel in the picture.
+// The fine creases of a glove or a lock need a much smaller radius than the
+// junction of floor and wall. A hand and the wall never shade one another.
 fn open_around(here: Spot, normal: vec3<f32>, pixel: vec2<i32>, size: vec2<f32>) -> f32 {
-    const LOOKS: i32 = 8;
-    let reach = clamp(CREASE / here.far * size.y * 0.5 / length(lighting.above.xyz), 2.0, 60.0);
-    let turned = dots_at(pixel);
+    const LOOKS: i32 = 12;
+    let close = here.kind == HANDS;
+    let crease = select(12.0, 1.65, close);
+    let reach = clamp(crease / here.far * size.y * 0.5 / length(lighting.above.xyz), 2.0, 52.0);
+    let turned = dots_at(pixel) * select(0.13, 0.018, close);
     var shut = 0.0;
     for (var i = 0; i < LOOKS; i++) {
-        let share = (f32(i) + 0.5 + turned * 0.5) / f32(LOOKS);
-        let turn = (f32(i) * 2.4 + turned * 6.2831853);
-        let at = pixel + vec2<i32>(vec2<f32>(cos(turn), sin(turn)) * share * reach);
+        let share = (f32(i) + 0.72) / f32(LOOKS);
+        let turn = f32(i) * 2.4 + turned * 6.2831853;
+        let at = pixel + vec2<i32>(round(vec2<f32>(cos(turn), sin(turn)) * share * reach));
         if any(at < vec2<i32>(0)) || any(at >= vec2<i32>(size)) {
             continue;
         }
         let texel = textureLoad(canvas, at, 0);
-        // Neither the sky nor what is held stands around anything.
-        if texel.a == 0.0 || (texel.a > 0.0 && texel.g < 0.0) || (texel.a < 0.0 && texel.r < 0.0) {
+        let a_hand = texel.a < 0.0 && texel.r < 0.0;
+        if texel.a == 0.0 || (texel.a > 0.0 && texel.g < 0.0) || a_hand != close {
             continue;
         }
         let way = lighting.eye.xyz + ray_to(at, size) * abs(texel.a) - here.place;
         let away = length(way);
-        shut += max(dot(normal, way) / max(away, 0.01) - 0.2, 0.0) * (1.0 - smoothstep(CREASE * 0.7, CREASE * 1.8, away));
+        shut += max(dot(normal, way) / max(away, 0.01) - 0.14, 0.0) * (1.0 - smoothstep(crease * 0.8, crease * 1.9, away));
     }
-    // A flat wall never quite comes out as flat.
-    return 1.0 - 0.72 * smoothstep(0.04, 0.34, shut / f32(LOOKS));
+    return 1.0 - 0.76 * smoothstep(0.025, 0.34, shut / f32(LOOKS));
 }
 
 // How much of the sky is seen from a place. Between houses it is darker, whether the sun shines or not.
 fn open_sky(start: vec3<f32>, pixel: vec2<i32>) -> f32 {
     const WAYS: i32 = 6;
-    let dots = dots_at(pixel);
+    let dots = 0.32 + 0.36 * dots_at(pixel);
     var shut = 0.0;
     for (var i = 0; i < WAYS; i++) {
         let turn = (f32(i) + dots) / f32(WAYS) * 6.2831853;
@@ -1281,8 +1388,8 @@ fn lit_by(source: Light, at: vec3<f32>) -> f32 {
 fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
     // The canvas from above has so few pixels that each can look more often.
     let is_above = lighting.eye.w == 0.0;
-    let looks = select(12, 28, is_above);
-    let dots = dots_at(pixel);
+    let looks = select(16, 28, is_above);
+    let dots = mix(0.5, dots_at(pixel), select(0.58, 1.0, is_above));
     var found = vec3<f32>(0.0);
     // The cars are one long box.
     let safe = select(ray, vec3<f32>(0.0001), abs(ray) < vec3<f32>(0.0001));
@@ -1345,12 +1452,24 @@ fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3
 // Lamps that hang at least this high throw a cone.
 const HIGH: f32 = 46.0;
 
+// Expose for the snow. Let hot light keep its colour on the way to white,
+// while the dark takes on the blue-green of the carriage windows.
+fn winter_light(lit: vec3<f32>) -> vec3<f32> {
+    let grey = dot(lit, vec3<f32>(0.28, 0.56, 0.16));
+    let dark = 1.0 - smoothstep(0.0, 0.32, grey);
+    let tint = mix(vec3<f32>(1.075, 1.025, 0.89), vec3<f32>(0.775, 1.02, 0.945), dark);
+    let paint = max(lit * 0.95 + grey * 0.05, vec3<f32>(0.0)) * tint;
+    let over = max(paint - 0.52, vec3<f32>(0.0));
+    let print = min(paint, vec3<f32>(0.52)) + over / (1.0 + 1.95 * over);
+    return print;
+}
+
 fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(canvas));
     let pixel = vec2<i32>(floor(uv * size));
     let flat_pixel = floor(uv * lighting.canvas.xy);
     let ray = ray_to(pixel, size);
-    let here = spot_at(pixel, size);
+    var here = spot_at(pixel, size);
     var beside = array<Spot, 4>(
         spot_at(pixel - vec2<i32>(1, 0), size),
         spot_at(pixel + vec2<i32>(1, 0), size),
@@ -1358,12 +1477,12 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         spot_at(pixel + vec2<i32>(0, 1), size),
     );
     var normal = vec3<f32>(0.0);
-    if here.far > 0.0 && here.kind != HAZE {
-        let across = step_along(here, beside[0], beside[1]);
-        let down = step_along(here, beside[2], beside[3]);
-        normal = cross(across, down);
-        normal = normal / max(length(normal), 0.00001);
-        normal *= -sign(dot(normal, ray));
+    var gloss = 0.0;
+    if here.far > 0.0 && here.kind != HAZE && here.kind != GLOWS {
+        let surface = floor(here.paint / 32.0);
+        here.paint -= surface * 32.0;
+        normal = face_at(surface.xy);
+        gloss = surface.z / 255.0;
     }
 
     // Lines are drawn on whatever is behind.
@@ -1397,7 +1516,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     } else {
         haze = smoothstep(lighting.ahead.w, lighting.aside.w, here.far);
         let place = select(here.place, lighting.eye.xyz + ray * 4.0, here.kind == HANDS);
-        var start = place + normal * 2.4 - ray * 0.6;
+        // Sample the shadow on the hands at the eye. Offsetting each
+        // sample by the grain would break up a shadow across the dial.
+        let start = select(place + normal * 2.4 - ray * 0.6, lighting.eye.xyz, here.kind == HANDS);
         let column = clamp(column_at(start.xy), vec2<i32>(0), vec2<i32>(i32(lighting.map.z) - 1));
         let floor_here = textureLoad(floors, column, 0);
         let is_indoors = floor_here.b > 0.5 && start.z > FLOOR && start.z < CEILING;
@@ -1405,7 +1526,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         var contact = 1.0 - select(0.0, floor_here.r, on_floor);
         // What the sun does not reach is cold and dark, and in a storm there is no sun to make up for it.
         // At night it is dark enough as it is.
-        var shade = mix(vec3<f32>(0.42, 0.5, 0.66), vec3<f32>(0.78, 0.82, 0.92), max(lighting.wind.w, 1.0 - lighting.above.w));
+        var shade = mix(vec3<f32>(0.48, 0.58, 0.68), vec3<f32>(0.78, 0.82, 0.92), max(lighting.wind.w, 1.0 - lighting.above.w));
         if here.kind == HANDS {
             shade = vec3<f32>(0.92);
         }
@@ -1415,9 +1536,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         }
         // The sky is above, so whatever looks down gets less of it.
         light *= select(0.74 + 0.26 * normal.z, 1.0, here.kind == HAZE);
-        if here.kind != HAZE && here.kind != HANDS && here.kind != GLOWS && here.far < 420.0 {
+        if here.kind != HAZE && here.kind != GLOWS && here.far < 420.0 {
             contact *= open_around(here, normal, pixel, size);
-            if floor_here.b < 0.5 {
+            if floor_here.b < 0.5 && here.kind != HANDS {
                 light *= open_sky(start, pixel);
             }
         }
@@ -1426,11 +1547,14 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             if any(lighting.beam.rgb > vec3<f32>(0.004)) {
                 let turned = turned_to(normal, lighting.beam_from.xyz);
                 if turned > 0.0 {
-                    light += lighting.beam.rgb * mix(MOON, SUN, lighting.above.w) * turned * beam_on(place, start, column, is_indoors);
+                    let beam = lighting.beam.rgb * mix(MOON, SUN, lighting.above.w) * beam_on(place, start, column, is_indoors);
+                    light += beam * turned;
+                    glint += beam * turned * lustre(ray, normal, lighting.beam_from.xyz, gloss);
                 }
             }
             let shine = shine_on(place, start, normal, column, is_indoors, on_floor && here.kind == THING);
-            glint = shine.glint * (1.0 - smoothstep(180.0, 420.0, here.far));
+            glint += shine.glint + shine.brightest * lustre(ray, normal, shine.towards, gloss);
+            glint *= 1.0 - smoothstep(180.0, 420.0, here.far);
             light += shine.light;
             if is_indoors {
                 light += light_of_the_room(place, normal);
@@ -1450,6 +1574,34 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 // Nobody comes out of nowhere, and one sees at any hour which way a body is turned.
                 light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0));
                 light *= 0.8 + 0.32 * dot(normal, vec3<f32>(0.37, 0.5, 0.78));
+            }
+            if gloss > 0.0 {
+                let edge = 1.0 - max(dot(normal, -ray), 0.0);
+                let top = max(reflect(ray, normal).z, 0.0);
+                let rim_light = (lighting.fill.rgb + lighting.beam.rgb * 0.25) * select(1.0, 0.48, is_indoors);
+                if here.kind == HANDS {
+                    // The sky reflected in the steel. A thin bright line grazes
+                    // the horizon and a broader streak catches the turning barrel.
+                    let reflected = reflect(ray, normal);
+                    let stripe = 1.0 - smoothstep(0.012, 0.094, abs(reflected.z - 0.31));
+                    let broad = 0.32 * smoothstep(0.01, 0.28, reflected.z) * (1.0 - top);
+                    let edge_light = 0.56 * pow(edge, 4.0);
+                    let lit = (rim_light + shine.brightest * 0.28) * (0.32 + gloss);
+                    let warm = clamp((here.paint.r - here.paint.b) * 5.0, 0.0, 1.0);
+                    let metal = mix(vec3<f32>(0.87, 0.98, 1.1), vec3<f32>(1.0, 0.75, 0.42), warm);
+                    if gloss == 1.0 && !is_indoors {
+                        // Glass catches a small image of the sky behind the player.
+                        // Keep the crosshair legible even when facing away from the sun.
+                        let mirror = sky(reflected) * smoothstep(-0.15, 0.09, reflected.z);
+                        glint += min(mirror, vec3<f32>(0.62)) * vec3<f32>(0.31, 0.46, 0.55);
+                    } else {
+                        glint = glint * 0.77 + lit * gloss * metal * (edge_light + gloss * (1.21 * stripe + broad));
+                    }
+                    light *= 0.71 + 0.2 * normal.z;
+                    light += (rim_light + vec3<f32>(0.13, 0.11, 0.12)) * 0.19;
+                } else {
+                    glint += rim_light * gloss * (0.075 * top + 0.52 * edge * edge);
+                }
             }
             if here.kind == PERSON {
                 // Their edges catch what light there is, so that they do not drown in the dark.
@@ -1480,6 +1632,11 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             color += here.paint * 0.12;
         }
         if on_floor && !is_indoors && floor_here.b < 0.5 && here.kind == THING && place.z < FLOOR && here.far < 420.0 {
+            if gloss > 0.25 && here.far < 210.0 {
+                let edge = 1.0 - clamp(-ray.z, 0.0, 1.0);
+                let ice = smoothstep(0.25, 0.85, gloss) * (1.0 - smoothstep(130.0, 210.0, here.far));
+                color = mix(color, in_the_ice(here, ray, normal, size) * contact, ice * (0.28 + 0.63 * edge * edge));
+            }
             let snow = drifting_snow(place.xy) * (1.0 - smoothstep(180.0, 420.0, here.far));
             color = mix(
                 color,
@@ -1492,7 +1649,14 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         }
         // And the gorge gets darker the deeper one looks, but never where it ends and the sky begins.
         let air = air_far_away() * (1.0 - 0.65 * smoothstep(0.0, 200.0, -place.z) * (1.0 - haze * haze));
-        color = mix(color, air, haze * select(1.0, 0.6, here.kind == GLOWS));
+        // The last windows go out with the skyline. A bright window can
+        // pierce the fog, but never hang by itself above the mountains.
+        let lost = smoothstep(0.85, 1.1, here.far / lighting.aside.w);
+        var beyond = air;
+        if lost > 0.0 && ray.z > 0.0 {
+            beyond = mix(air, sky(ray), lost);
+        }
+        color = mix(color, beyond, haze * select(1.0, 0.6 + 0.4 * smoothstep(0.62, 0.98, haze), here.kind == GLOWS));
         shines *= 1.0 - haze;
     }
 
@@ -1507,7 +1671,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 mist_before(ray, depth) * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w,
             );
         }
-        color += lit_air(lighting.eye.xyz, ray, depth, pixel);
+        color += lit_air(lighting.eye.xyz, ray, depth, pixel) * vec3<f32>(1.18, 1.16, 1.08);
     }
     for (var nth = 0; nth < i32(lighting.shown_count.z); nth++) {
         let source = lighting.lights[i32(lighting.shown[nth].z)];
@@ -1523,10 +1687,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     shines = max(shines, smoothstep(0.85, 1.6, max(color.r, max(color.g, color.b))) * 0.5);
     let rim = marks_beside(here, pixel, size);
     color = mix(mix(color, LINE, rim.y * 0.8), MARK, rim.x);
-    let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2));
-    color = clamp(mix(vec3<f32>(grey), color, 1.08), vec3<f32>(0.0), vec3<f32>(1.0));
-    // The dark is colder and deeper, and what is lit stays as it is.
-    let deep = 1.0 - smoothstep(0.0, 0.32, grey);
-    color *= mix(vec3<f32>(1.0), vec3<f32>(0.7, 0.8, 0.98), deep * 0.6);
+    color = winter_light(color);
     return vec4<f32>(felt(color, uv, flat_pixel).rgb, shines);
 }

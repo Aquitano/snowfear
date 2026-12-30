@@ -1566,7 +1566,73 @@ pub fn roofs(stop: Stop) -> Option<Model> {
             model = model.cuboid(from, to, boards.stained_from(x + y * 3.0));
         }
     }
+    if stop.ruin() == Ruin::Log {
+        model = gables(model, map, high);
+    }
     Some(model)
+}
+
+/// Give each log house a roof in one piece above its ceiling. Look for its four
+/// corners in the map so that a notch for a door does not divide the ridge.
+fn gables(mut m: Model, map: &Map, high: f32) -> Model {
+    let house = |x, y| matches!(map.at(x, y), b'#' | b'.');
+    let log = textured(WOOD, Texture::Planks(2, 5.)).grimy(0.7);
+    let shake = textured(DARK_WOOD, Texture::Planks(1, 4.)).grimy(0.84);
+    let iron = plain(IRON).rusty(0.45);
+    let snow = textured(SNOW, Texture::Snow);
+    for (p, symbol) in map.cells() {
+        if symbol != b'#' || house(p.x - 1, p.y) || house(p.x, p.y - 1) {
+            continue;
+        }
+        let w = (0..).take_while(|i| house(p.x + i, p.y)).count() as i32;
+        let d = (0..).take_while(|j| house(p.x, p.y + j)).count() as i32;
+        if w < 4 || d < 3 || map.at(p.x + w - 1, p.y + d - 1) != b'#' {
+            continue;
+        }
+        let middle = (p.x as f32 + 0.5 * w as f32) * 16.;
+        let start = p.y as f32 * 16.;
+        let end = start + d as f32 * 16.;
+        let side = w as f32 * 8.;
+        let peak = high + side * 0.58;
+        // The two boards of the roof project past the gable on all four sides.
+        let slope = |s: f32, up: f32| raster::cut([s * 0.58, 0., 1.], [middle, 0., peak + up]);
+        m = m.carved(
+            [middle - side, start, high + 1.],
+            [middle + side, end, peak + 1.],
+            &[slope(-1., 0.), slope(1., 0.)],
+            log,
+        );
+        for s in [-1., 1.] {
+            let x = middle + s * (side + 4.);
+            for (mat, below, above) in [(shake, -0.5, 3.), (snow, 3., 6.)] {
+                m = m.carved(
+                    [x.min(middle), start - 4.5, high - 4.],
+                    [x.max(middle), end + 4.5, peak + above],
+                    &[
+                        slope(s, above),
+                        raster::cut([-s * 0.58, 0., -1.], [middle, 0., peak + below]),
+                    ],
+                    mat,
+                );
+            }
+            for y in [start - 1., end + 1.] {
+                m = m
+                    .capsule([x, y, high - 2.], [middle, y, peak], 1.8, shake)
+                    .capsule(
+                        [middle, y, high + 3.],
+                        [middle + s * side * 0.38, y, peak - side * 0.22],
+                        1.2,
+                        shake,
+                    );
+            }
+        }
+        let flue = [middle + side * 0.48, start + 24., peak - side * 0.3];
+        m = m
+            .cylinder(flue, 2, 3., 29., iron)
+            .cylinder([flue[0], flue[1], flue[2] + 25.], 2, 4., 2.5, iron)
+            .cylinder([flue[0], flue[1], flue[2] + 29.], 2, 3.5, 1.6, snow);
+    }
+    m
 }
 
 /// Every wall tile that some stop needs.

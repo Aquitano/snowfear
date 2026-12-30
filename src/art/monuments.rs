@@ -18,6 +18,7 @@ mod sidings;
 mod street;
 mod trades;
 pub use street::Street;
+pub(super) use street::{cover, lantern};
 mod wayside;
 mod works;
 
@@ -28,7 +29,7 @@ use bevy::prelude::{Vec2, Vec3};
 use super::{
     Land, Look, Stop,
     palette::*,
-    raster::{Material, Model, Ramp, Texture, plain, textured},
+    raster::{Material, Model, Ramp, Texture, cut, plain, textured},
 };
 use crate::expedition::kit::LANDS;
 
@@ -277,6 +278,101 @@ fn kiln() -> Model {
         .cylinder([37., 37., 3.], 2, 10., 11., IRONWORK)
         .cylinder([37., 37., 14.], 2, 9., 1.5, HOT)
         .capsule([34., 34., 28.], [39., 39., 15.], 2.7, LIGHT)
+}
+
+/// The running board above the tap and the controls below it. In the view
+/// from above the gallery would completely hide the pour.
+pub(super) fn red_kiln() -> Model {
+    let mut m = kiln()
+        .cylinder([0., 0., 78.], 2, 36., 2.4, IRONWORK)
+        .cylinder([0., 0., 80.4], 2, 36.2, 0.94, FRAME)
+        .cylinder([37., 37., 4.5], 2, 10.6, 1.6, COPPER)
+        .cylinder([37., 37., 11.6], 2, 10.8, 1.6, EDGE);
+    for i in 0..16 {
+        let on = |i, r: f32, z| {
+            let [x, y] = circle(i, 16);
+            [x * r, y * r, z]
+        };
+        let at = |r, z| on(i, r, z);
+        m = m
+            .capsule(at(34., 94.), on(i + 1, 34., 94.), 0.87, FRAME)
+            .capsule(at(34., 87.), on(i + 1, 34., 87.), 0.55, IRONWORK)
+            .cylinder(at(34., 80.), 2, 0.87, 14., IRONWORK);
+        if i % 2 == 0 {
+            m = m.capsule(at(25., 64.), at(35., 79.), 1.25, IRONWORK);
+        }
+        for (z, r) in [(14., 37.), (39., 35.), (56., 31.)] {
+            m = m.ellipsoid(at(r, z), [1.32; 3], COPPER);
+        }
+    }
+
+    // The place on either of the two sides towards the viewer.
+    let side = |axis, along, out, z| match axis {
+        0 => [out, along, z],
+        _ => [along, out, z],
+    };
+    // Both steam risers have the same brass gland, red handwheel and locking pin.
+    for axis in 0..2 {
+        let at = |along, out, z| side(axis, along, out, z);
+        let on_wheel = |i| {
+            let [x, y] = circle(i, 12);
+            at(x * 7., 49., 34. + y * 7.)
+        };
+        m = m
+            .cylinder(at(0., 43., 34.), axis, 3.2, 4., FRAME)
+            .cylinder(at(0., 46., 34.), axis, 2.1, 4.56, COPPER)
+            .cylinder(at(0., 50., 34.), axis, 1.1, 1.14, EDGE);
+        for i in 0..12 {
+            m = m.capsule(on_wheel(i), on_wheel(i + 1), 0.92, PAINT);
+            if i % 4 == 0 {
+                m = m.capsule(at(0., 49., 34.), on_wheel(i), 0.67, COPPER);
+            }
+        }
+        for z in [19., 54., 66.] {
+            m = m.cylinder(at(0., 41., z), 2, 5.2, 1.1, COPPER);
+        }
+        // The two halves of the iron lip and the bails of the ladle.
+        m = m
+            .cuboid(at(24., 36., 21.), at(37., 38., 23.8), IRONWORK)
+            .cuboid(at(24., 36., 33.6), at(37., 38., 35.6), COPPER)
+            .cylinder(at(37., 46., 9.), axis, 2., 3., EDGE);
+    }
+    // A fan of refractory bricks over a bank of hot draught slots.
+    m = m.carved(
+        [10., 10., 43.],
+        [32., 32., 65.],
+        &[
+            cut([1., 1., 0.], [22.45, 22.45, 0.]),
+            cut([1., -1., 2.], [21., 21., 66.]),
+            cut([-1., 1., 2.], [21., 21., 66.]),
+        ],
+        IRONWORK,
+    );
+    for i in 0..9 {
+        let (s, c) = (std::f32::consts::PI * (i as f32 + 0.5) / 9.).sin_cos();
+        let at = |r: f32| [22.55 + c * r, 22.55 - c * r, 50. + s * r * 1.4];
+        m = m.capsule(at(6.7), at(9.24), 1.65, FRAME);
+    }
+    for i in -2..=2 {
+        let a = i as f32 * 2.1;
+        m = m
+            .cylinder([22.9 + a, 22.9 - a, 45.], 2, 0.91, 11. - a.abs(), HOT)
+            .cylinder([23. + a, 23. - a, 43.], 2, 1.35, 2.2, IRONWORK);
+    }
+    // The lip is protected by two iron cheeks. Molten metal shows in
+    // the narrow gap between them and along the seams at the top.
+    for axis in [1, 0] {
+        let at = |along, out, z| side(axis, along, out, z);
+        m = m
+            .cuboid(at(24., 37., 23.9), at(34., 38., 33.4), FRAME)
+            .cuboid(at(34., 37., 23.), at(35.3, 38.6, 34.), IRONWORK);
+        for z in [25.5, 32.] {
+            for x in [26., 32.] {
+                m = m.cylinder(at(x, 37.85, z), axis, 0.8, 0.71, COPPER);
+            }
+        }
+    }
+    m
 }
 
 fn crane() -> Model {

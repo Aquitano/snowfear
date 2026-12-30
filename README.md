@@ -55,6 +55,8 @@ To play again without sending a code, the host and each interested guest choose 
 
 In the menus, click a row or use W and S to move between rows. A and D move across icons. Press ENTER to choose.
 
+![The village in first person. A traveller with a scattergun follows the road between log cabins towards the station clock.](docs/first-person.png)
+
 ## Beyond the platform
 
 Follow the service road by the last car or hold **G**. Each of the 21 stops opens into a second district. Work the controls at its landmark and look for the gold case. The first case in the Works, the woods, the Waste and the ice gives you a field tool and a plan for a machine. Press **Q** aboard and hang it between two windows. Each district leaves a stamp in **Trophies → Stamp book**. In the Nuclear facility, walking into an unlocked pressure door opens it. Use **E** to bar one behind you or open it again.

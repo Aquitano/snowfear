@@ -464,7 +464,11 @@ pub fn whole_car(car: Compartment, is_last: bool) -> Model {
     }
     put(
         ([0.0, 0.0, CEILING], [64.0, CAR, CEILING + 2.0]),
-        upper.grimy(1.0),
+        if car == Compartment::Living {
+            textured(WOOD, Texture::Planks(0, 5.0)).grimy(0.65)
+        } else {
+            upper.grimy(1.0)
+        },
     );
     for rib in 0..5 {
         let y = rib as f32 * (CAR - PILLAR) / 4.0 + PILLAR / 2.0;

@@ -163,8 +163,11 @@ pub fn aim(
         .filter(|(.., pos, _)| pos.tile.distance(own.tile) < REACH + 2.0)
         .filter_map(|(entity, sprite, .., pos, _)| {
             let solid = stage.solid_on(sprite)?;
-            let (is_beside, along) =
-                line.finds(solid.bounds, &solid.sides, in_space(pos.tile, pos.height))?;
+            let (is_beside, along) = line.finds(
+                solid.aim_bounds,
+                &solid.sides,
+                in_space(pos.tile, pos.height),
+            )?;
             Some((is_beside, along, entity, pos))
         })
         // The switches hang so close to each other that one of them always is beside the next.
