@@ -127,6 +127,9 @@ pub fn begin_to_fall(
             }
         });
         crate::trophies::honour(run, banner, other);
+        if !run.tries.is_used && !run.tries.started_late {
+            banner.show("A heart", "It goes home with you, for your weapons.");
+        }
     }
     fragments(
         commands,

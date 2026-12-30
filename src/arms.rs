@@ -1219,13 +1219,13 @@ pub fn fly_bullets(
                     let (loads_more, burns) = (has(Gun::Nailer, 2), has(Gun::Organ, 2));
                     let (gives_back, slows) = (has(Gun::Longarm, 2), has(Gun::Lance, 1));
                     let (sets_fire, has_spread) = (has(Gun::Saw, 3), has(Gun::Lance, 3));
-                    bullet.has_thrown |= is_timed;
-                    let share = if is_timed && has(Gun::Longarm, 3) {
+                    let twice = if is_timed && has(Gun::Longarm, 3) {
                         2.0
                     } else {
                         1.0
                     };
-                    let share = share
+                    bullet.has_thrown |= is_timed;
+                    let share = twice
                         * match can_throw {
                             true if is_countered || other.is_thrown() => IN_THE_GAP,
                             true => BESIDE_THE_GAP,

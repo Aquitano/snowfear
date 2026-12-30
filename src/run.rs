@@ -39,6 +39,7 @@ const TOUGHER_EACH: f32 = 0.2;
 const TOUGHEST: f32 = 3.5;
 /// A boss is so much tougher, which every upgrade of a weapon makes up for.
 const BOSS_IS_TOUGHER: f32 = 1.4;
+const LAST_IS_TOUGHER: f32 = 2.0;
 const FRIENDS_TOUGHEN: f32 = 0.2;
 const COLD_TOUGHENS: f32 = 0.25;
 const COLD_HURTS: f32 = 0.15;
@@ -1101,7 +1102,10 @@ impl Run {
     /// How much more everybody out there takes, and how much harder they strike, the further the train is.
     pub fn toughness(&self, other: &Stranger) -> f32 {
         let cold = 1.0 + COLD_TOUGHENS * self.cold() as f32;
-        if other.is_boss() || other.is_facility_guardian() {
+        if other.is_facility_guardian() {
+            return LAST_IS_TOUGHER * cold;
+        }
+        if other.is_boss() {
             return BOSS_IS_TOUGHER * cold;
         }
         // Bosses already count heads. With the company four of them get, this makes up for four guns.
