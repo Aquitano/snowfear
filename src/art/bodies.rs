@@ -207,15 +207,20 @@ impl Model {
 
     /// Something round along the upright line, by its height and how thick it is there, from below.
     fn limb(self, rings: &[(f32, f32)], material: Material) -> Self {
+        self.round([0.0; 3], rings, material)
+    }
+
+    /// The same around the upright line through another place.
+    pub(super) fn round(self, base: [f32; 3], rings: &[(f32, f32)], material: Material) -> Self {
         let rings: Vec<[f32; 3]> = rings
             .iter()
             .map(|&(up, thick)| [thick, thick, up])
             .collect();
-        self.turned([0.0; 3], &rings, material)
+        self.turned(base, &rings, material)
     }
 
     /// Something thin along a bent line.
-    fn bent(self, line: &[[f32; 3]], thick: f32, material: Material) -> Self {
+    pub(super) fn bent(self, line: &[[f32; 3]], thick: f32, material: Material) -> Self {
         line.array_windows::<2>().fold(self, |model, &[from, to]| {
             model.capsule(from, to, thick, material)
         })
@@ -1452,8 +1457,7 @@ fn fire_door(mut chest: Model, x: f32, z: f32, r: f32) -> Model {
     for i in 0..16 {
         chest = chest.capsule(at(i), at(i + 1), r * 0.12, edge);
         if i % 4 == 2 {
-            let [a, b, c] = at(i);
-            chest = chest.cylinder([a, b, c], 0, r * 0.079, r * 0.165, pivot);
+            chest = chest.cylinder(at(i), 0, r * 0.079, r * 0.165, pivot);
         }
     }
     for i in [-1., 0., 1.] {
@@ -1472,6 +1476,7 @@ fn fire_door(mut chest: Model, x: f32, z: f32, r: f32) -> Model {
 /// with a few teeth left beside the icicles.
 fn hollow(mut head: Model) -> Model {
     let shadow = plain(INK);
+    let ember = textured(FIRE, Texture::Glowing);
     head = head
         .ellipsoid([4.75, 0., -2.22], [0.61, 2.4, 2.86], shadow)
         .turned(
@@ -1485,46 +1490,21 @@ fn hollow(mut head: Model) -> Model {
             dead_skin().frosted(0.14),
         );
     for s in [-1., 1.] {
+        let at = |[x, y, z]: [f32; 3]| [x, s * y, z];
         head = head
             .ellipsoid([5.03, s * 1.74, 4.29], [0.68, 1.41, 1.28], shadow)
-            .ellipsoid(
-                [5.74, s * 1.64, 4.07],
-                [0.2, 0.24, 0.23],
-                textured(FIRE, Texture::Glowing),
-            )
-            .capsule(
-                [5.48, 0.42 * s, 5.08],
-                [4.43, 2.83 * s, 5.48],
-                0.57,
-                pale_skin(),
-            )
-            .capsule(
-                [4.1, s * 2.99, 3.8],
-                [5.01, s * 2.18, 2.44],
-                0.67,
-                dead_skin(),
-            )
-            .bent(
-                &[
-                    [4.14, s * 3.13, 2.68],
-                    [4.94, s * 2.58, -0.42],
-                    [4.8, s * 2.24, -3.93],
-                ],
-                0.41,
-                dead_skin(),
-            )
-            .capsule(
-                [5.1, 1.59 * s, 1.41],
-                [5.36, 1.34 * s, 0.14],
-                0.49,
-                pale_skin(),
-            )
-            .capsule(
-                [5.11, s * 1.45, -4.74],
-                [5.52, s * 1.21, -3.82],
-                0.3,
-                plain(BONE),
-            );
+            .ellipsoid([5.74, s * 1.64, 4.07], [0.2, 0.24, 0.23], ember);
+        for (from, to, thick, stuff) in [
+            // The brow, the cheekbone, the cheek down to the jaw, a lip and a tooth.
+            ([5.48, 0.42, 5.08], [4.43, 2.83, 5.48], 0.57, pale_skin()),
+            ([4.1, 2.99, 3.8], [5.01, 2.18, 2.44], 0.67, dead_skin()),
+            ([4.14, 3.13, 2.68], [4.94, 2.58, -0.42], 0.41, dead_skin()),
+            ([4.94, 2.58, -0.42], [4.8, 2.24, -3.93], 0.41, dead_skin()),
+            ([5.1, 1.59, 1.41], [5.36, 1.34, 0.14], 0.49, pale_skin()),
+            ([5.11, 1.45, -4.74], [5.52, 1.21, -3.82], 0.3, plain(BONE)),
+        ] {
+            head = head.capsule(at(from), at(to), thick, stuff);
+        }
     }
     for (y, l) in [(-1.51, 0.79), (-0.74, 0.57), (0.52, 0.49), (1.2, 1.08)] {
         head = head.capsule([5.37, y, 0.46], [5.47, y, 0.36 - l], 0.31, plain(BONE));
@@ -2178,16 +2158,12 @@ fn brute() -> Limbs {
             let to = [ahead + x * 1.1, aside + y * 1.1, up];
             head.capsule([ahead, aside, up], to, 0.95, plain(IRON).grimy(0.1))
         });
-    let mut head = head;
-    for z in [1.32, 2.94, 4.61, 6.29, 8.13, 9.52] {
+    let stitches = [1.32, 2.94, 4.61, 6.29, 8.13, 9.52];
+    let head = stitches.into_iter().fold(head, |head, z| {
         let x = 7.21 - 0.047 * (z - 5.3) * (z - 5.3);
-        head = head.capsule(
-            [x, -1., z + 0.06],
-            [x + 0.18, 1., z - 0.42],
-            0.24,
-            plain(CANVAS),
-        );
-    }
+        let (from, to) = ([x, -1., z + 0.06], [x + 0.18, 1., z - 0.42]);
+        head.capsule(from, to, 0.24, plain(CANVAS))
+    });
     Limbs {
         bones: Bones {
             hip: 25.0,
