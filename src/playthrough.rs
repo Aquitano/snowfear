@@ -13,7 +13,7 @@ use crate::{
     cold::Exposure,
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
-    effects::{Effects, Fades, Say},
+    effects::{Banner, Effects, Fades, Say},
     eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -2118,6 +2118,28 @@ fn the_first_gun_comes_with_rounds() {
     game.wait(1.2);
     assert_eq!(game.run().me.rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
+}
+
+#[test]
+fn whoever_freezes_is_warned_once_for_each_fall() {
+    let mut game = Game::at_the_halt();
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    let mut falls = |from: f32, to: f32| {
+        let mut warnings = Vec::new();
+        for share in [from, to + 0.5] {
+            game.run().me.warmth = game.run().max_warmth() * share / 100.0;
+            game.0.insert_resource(Banner::default());
+            game.wait(1.0);
+            let world = game.0.world();
+            let bad = world.resource::<Banner>().of(0).filter(|it| it.is_bad);
+            warnings.extend(bad.map(|it| it.title.clone()));
+        }
+        warnings
+    };
+    assert_eq!(falls(90.0, 35.0), ["YOU ARE FREEZING"]);
+    assert!(falls(45.0, 35.0).is_empty(), "it does not nag at the edge");
+    assert_eq!(falls(30.0, 15.0), ["YOU ARE NEARLY DEAD"]);
+    assert_eq!(falls(70.0, 35.0), ["YOU ARE FREEZING"], "without the train");
 }
 
 #[test]

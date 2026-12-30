@@ -429,6 +429,12 @@ impl Party {
             .map_or(run.legacy.progress, |(own, _)| own.progress)
     }
 
+    /// Whether the player at this computer has nothing behind them yet.
+    pub fn is_first_round(&self, run: &Run) -> bool {
+        let own = self.alone.map_or(run.legacy, |(own, _)| own);
+        own.rounds == 0 && own.progress == Progress::default()
+    }
+
     pub fn toggle_skill(&mut self, run: &mut Run, perk: crate::learn::Perk) -> bool {
         // Every peer replays this seat's menu input. Only the owner writes to disk.
         let who = run.turn();

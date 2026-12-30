@@ -426,7 +426,10 @@ class Stalker(Crawler):
             hands = tuple((f - 4, side * 0.62, h) for f, side, h in pose.hands)
             return replace(pose, hips=(x - 2, y, z + up), lean=1.52 if low else min(pose.lean + 0.18, 1.45), hands=hands, elbows=((-0.8, 0.25, 0.4), (-0.8, -0.25, 0.4)), claws=((0.7, 0.1, -0.8), (0.7, -0.1, -0.8)), tilt=pose.tilt * 0.3)
 
-        return poses(super().frames(), changed)
+        frames = super().frames()
+        # Only the crawler gets on somebody's back.
+        del frames["cling"]
+        return poses(frames, changed)
 
     def bark(self, seen, seed, pose, middle=0.62):
         value = middle + 0.75 * (seen.light - 0.5) + 0.07 * noise(seen.u / 3, seen.v / 3, seed)

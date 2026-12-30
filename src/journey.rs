@@ -625,10 +625,13 @@ pub fn set_mood(
     mood.fade = (mood.fade - dt * 2.6).max(0.0);
     effects.jolt = (effects.jolt - dt * 16.0).max(0.0);
     effects.kick *= (-18.0 * dt).exp();
-    (mood.shake, mood.push) = match volume.shakes {
-        true => (effects.jolt.min(14.0), effects.kick),
-        false => default(),
+    // From above the whole picture jumps, and half of that is enough.
+    let share = match *eyes {
+        _ if !volume.shakes => 0.0,
+        Eyes::Above => 0.5,
+        Eyes::Own => 1.0,
     };
+    (mood.shake, mood.push) = (effects.jolt.min(14.0) * share, effects.kick * share);
     let left = effects.blow.length() - BLOW_FADES * dt;
     effects.blow = effects.blow.clamp_length_max(left.max(0.0));
     mood.blow = effects.blow;

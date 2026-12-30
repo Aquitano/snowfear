@@ -164,6 +164,15 @@ impl Banner {
         });
     }
 
+    /// The same for this one alone.
+    pub fn warn_one(&mut self, who: usize, title: &str, line: &str) {
+        let warning = Notice {
+            is_bad: true,
+            ..notice(title, line, Rank::Warning)
+        };
+        self.put(who, warning);
+    }
+
     pub fn name_place(&mut self, title: impl Into<String>, line: impl Into<String>) {
         self.tell_all(Notice {
             is_place: true,

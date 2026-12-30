@@ -81,6 +81,8 @@ pub enum Act {
     Die,
     Dead,
     Knock,
+    /// On the back of somebody, and cut where they are in front of it.
+    Cling,
 }
 
 #[derive(Deserialize)]
@@ -353,6 +355,7 @@ mod tests {
         let more = [
             (Creature::Walker, Act::Waiting),
             (Creature::Brute, Act::Rush),
+            (Creature::Crawler, Act::Cling),
             (Creature::Smelter, Act::Rush),
             (Creature::Face, Act::Idle),
             (Creature::Face, Act::Knock),

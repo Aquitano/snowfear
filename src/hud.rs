@@ -94,6 +94,8 @@ const ICON: u32 = icons::SIDE as u32;
 const BOTTOM_HEIGHT: f32 = 56.0;
 /// Seconds for which the level and the stores show after they have changed.
 const NEWS_SHOWS: f32 = 6.0;
+/// And the names of the gauges, from the first coal on.
+const NAMES_SHOW: f32 = 14.0;
 /// Seconds in which they come and go.
 const COMES_IN: f32 = 0.15;
 
@@ -188,6 +190,8 @@ pub enum Panel {
     Strip,
     Chase,
     Fire,
+    /// What the gauge beside it is, for somebody's first round.
+    Names,
     Boiler,
     TooHot,
     Level,
@@ -895,6 +899,11 @@ fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font, hearth: Handle<Image
                 Readout::Fire,
                 lettering(font, "", 1.0, REFUSED),
             ));
+            row.spawn((
+                Panel::Names,
+                Softly::default(),
+                lettering(font, "The train's fire.\nFeed it coal.", 1.0, ACCENT),
+            ));
         });
         plate
             .spawn((Panel::Boiler, column(0.0)))
@@ -1008,6 +1017,19 @@ fn spawn_bottom(
                         flex_shrink: 0.0,
                         ..default()
                     },
+                ));
+                left.spawn((
+                    Panel::Names,
+                    Softly::default(),
+                    Plate::Glass.node(),
+                    Node {
+                        flex_shrink: 0.0,
+                        ..padded(3.0, 0.0)
+                    },
+                ))
+                .with_child((
+                    lettering(font, "Your warmth.\nAt zero you die.", 1.0, ACCENT),
+                    TextLayout::no_wrap(),
                 ));
                 left.spawn((
                     Panel::Level,
@@ -1245,13 +1267,14 @@ pub fn show_panels(
     run: Res<Run>,
     own: Res<Own>,
     opening: Res<Opening>,
-    (menu, route_table): (Res<Menu>, Res<ShownTable>),
+    (menu, route_table, party): (Res<Menu>, Res<ShownTable>, Res<crate::party::Party>),
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
     (banner, moment, ground): (Res<Banner>, Res<Moment>, Res<crate::ground::Ground>),
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
     cards: Query<(), With<cards::Hand>>,
     (mut learnt, mut stored): (Local<News<[u32; 2]>>, Local<News<[u32; 3]>>),
+    mut named_for: Local<f32>,
 ) {
     let screen = *screen.get();
     let dt = time.delta_secs();
@@ -1265,6 +1288,11 @@ pub fn show_panels(
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
     // A tour begins with a live fire but no completed journeys.
     let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
+    if is_new_round {
+        *named_for = 0.0;
+    } else if is_awake && !is_reading {
+        *named_for += dt;
+    }
     // The table fills the picture, and everything on it has a place of its own.
     let is_at_the_table = route_table.is_on();
     for (panel, mut node, softly) in &mut panels {
@@ -1293,6 +1321,9 @@ pub fn show_panels(
             }
             Panel::Chase => run.rival.distance().is_some() && !is_learning,
             Panel::Fire => is_short(&run) || !run.is_burning(),
+            Panel::Names => {
+                is_awake && !is_reading && *named_for < NAMES_SHOW && party.is_first_round(&run)
+            }
             Panel::Boiler => run.fire.pressure > 0.04,
             Panel::TooHot => run.fire.pressure >= TOO_HOT,
             Panel::Level => is_learnt && !is_reading,

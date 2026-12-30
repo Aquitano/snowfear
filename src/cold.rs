@@ -107,7 +107,7 @@ pub struct Exposure {
     pub is_drained: bool,
     /// How many times the gauge has ticked because of that.
     pub ticks: u32,
-    /// The worst stage so far, so that each one is announced once.
+    /// The worst stage that has been announced.
     worst: Stage,
     /// Frozen cars somebody has set foot in.
     been_in: [bool; CARS],
@@ -251,20 +251,31 @@ pub fn feel_the_cold(
         return;
     }
     let stage = Stage::of(run.warmth_share());
-    let begins_anew = player.aboard || matches!(run.journey, Journey::Leg { .. });
-    if stage == Stage::Warm && begins_anew {
-        exposure.worst = Stage::Warm;
+    // Whoever has got well over a mark can fall below it again. At its edge it is said only once.
+    exposure.worst = match stage {
+        Stage::Warm => Stage::Warm,
+        Stage::Chilled => exposure.worst.min(Stage::Freezing),
+        Stage::Freezing | Stage::Numb => exposure.worst,
+    };
+    // Who believes in a fire that is none hears of it as soon as the needle falls.
+    if stage <= exposure.worst || run.me.lie > 0.0 {
+        return;
     }
-    if stage > exposure.worst {
-        exposure.worst = stage;
-        let line = match stage {
-            Stage::Chilled if exposure.air == Air::Frozen => "This cold bites. Not much longer.",
-            Stage::Warm | Stage::Chilled => return,
-            Stage::Freezing if exposure.air == Air::Frozen => "Out of here. Back to the stove.",
-            Stage::Freezing if player.aboard => "You can barely stand.",
-            Stage::Freezing => "Your hands are stiff. Go in and get warm.",
-            Stage::Numb => "You can't feel your feet.",
-        };
-        say.write(Say::new(line));
-    }
+    exposure.worst = stage;
+    let (title, line) = match (stage, exposure.air) {
+        (Stage::Chilled, Air::Frozen) => {
+            say.write(Say::new("This cold bites. Not much longer."));
+            return;
+        }
+        (Stage::Warm | Stage::Chilled, _) => return,
+        (Stage::Freezing, Air::Aboard) => ("You can barely stand", "Get warm before you go out."),
+        (Stage::Freezing, Air::Unheated | Air::Frozen) => ("You are freezing", "Get to the stove."),
+        (Stage::Freezing, _) => ("You are freezing", "Go in and get warm."),
+        (Stage::Numb, Air::Aboard | Air::Unheated | Air::Frozen) => {
+            ("You are nearly dead", "Get to the stove now.")
+        }
+        (Stage::Numb, _) => ("You are nearly dead", "Get to a fire now."),
+    };
+    banner.warn_one(player.who, title, line);
+    cues.write(by(Cue::NeedleFalls));
 }

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Fine, Font, REFUSED, Sight, TEXT, apart, cap, choice, column,
+    ACCENT, Cap, DIM, Fine, Font, REFUSED, RIGHT, Sight, TEXT, apart, cap, choice, column,
     enamel::{Plate, arrow},
     lettering, placed,
     pointer::Presses,
@@ -12,6 +12,7 @@ use super::{
     warmth::Dial,
 };
 use crate::{
+    eyes::Eyes,
     intro::Opening,
     iso::Pos,
     menu::Menu,
@@ -35,6 +36,10 @@ pub struct Whereabouts(usize);
 
 #[derive(Component)]
 pub struct Name;
+
+/// The button that frees them from what sits on their back.
+#[derive(Component)]
+pub struct Frees;
 
 /// Points out of the picture. One for each of `WAYS`.
 #[derive(Component)]
@@ -83,6 +88,9 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Im
             ))
             .with_children(|label| {
                 label.spawn((Arrow(arrows.clone()), ImageNode::new(arrows[0].clone())));
+                label
+                    .spawn((Frees, Node::default()))
+                    .with_children(|button| cap(button, font, RIGHT));
                 label.spawn((Name, lettering(font, "", 1.0, TEXT)));
             });
     }
@@ -164,8 +172,13 @@ pub fn point_to_the_friends(
         &Children,
     )>,
     mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node)>,
+    mut buttons: Query<&mut Node, (With<Frees>, Without<Arrow>)>,
     mut names: Query<(&mut Text, &mut TextColor), With<Name>>,
-    instruments: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Plate>, With<Dial>)>>,
+    // A key lies on a plate, or on one of these labels, which must not make way for itself.
+    instruments: Query<
+        (&ComputedNode, &UiGlobalTransform),
+        (Or<(With<Plate>, With<Dial>)>, Without<Cap>),
+    >,
 ) {
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
     let half = sight.half();
@@ -186,14 +199,23 @@ pub fn point_to_the_friends(
             .iter()
             .find(|(other, _)| other == who && !run.is_gone(*who));
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
+        // They do not see it themselves.
+        let is_ridden = run.person(*who).is_some_and(|it| it.rider.is_some());
         let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
+            let up = match *sight.eyes {
+                // Over what looks over their shoulder.
+                Eyes::Above if is_ridden => 66.0,
+                // Whoever stands close enough to strike does not see over their head.
+                Eyes::Own if is_ridden => 34.0,
+                _ => 48.0,
+            };
             let above = Pos {
-                height: at.height + 48.0,
+                height: at.height + up,
                 ..*at
             };
             let wanted = sight.on_screen(above);
             let inside = wanted.clamp(EDGE - half, half - EDGE);
-            (wanted != inside || is_lying).then_some((wanted, inside))
+            (wanted != inside || is_lying || is_ridden).then_some((wanted, inside))
         });
         let Some((wanted, inside)) = shown.filter(|_| !opening.is_on()) else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -205,7 +227,12 @@ pub fn point_to_the_friends(
             i32::from(out.x > 0.0) - i32::from(out.x < 0.0),
             i32::from(out.y > 0.0) - i32::from(out.y < 0.0),
         );
-        let color = if is_lying { REFUSED } else { SEAT_COLORS[*who] };
+        let is_to_free = is_ridden && way == IVec2::ZERO;
+        let color = match () {
+            () if is_lying => REFUSED,
+            () if is_to_free => ACCENT,
+            () => SEAT_COLORS[*who],
+        };
         for part in parts {
             if let Ok((Arrow(ways), mut image, mut node)) = arrows.get_mut(*part) {
                 let points = WAYS.iter().position(|it| *it == way);
@@ -217,9 +244,16 @@ pub fn point_to_the_friends(
                     image.color = color;
                 }
             }
+            if let Ok(mut node) = buttons.get_mut(*part) {
+                show(&mut node, is_to_free);
+            }
             if let Ok((mut text, mut tint)) = names.get_mut(*part) {
-                let is_down = if is_lying { " is down" } else { "" };
-                put(&mut text, format!("The {}{is_down}", run.name(*who)));
+                let line = match () {
+                    () if is_to_free => "Knock it off with the bar".into(),
+                    () if is_lying => format!("The {} is down", run.name(*who)),
+                    () => format!("The {}", run.name(*who)),
+                };
+                put(&mut text, line);
                 tint.set_if_neq(TextColor(color));
             }
         }
