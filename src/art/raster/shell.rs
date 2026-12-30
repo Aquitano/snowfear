@@ -243,6 +243,7 @@ impl Model {
     }
 
     fn seen_up_close(&self, held: bool, on_ground: bool) -> Shell {
+        let extents: Vec<Extent> = self.solids.iter().map(|(it, _)| it.extent()).collect();
         let mut sides = Vec::new();
         for (solid, (shape, _)) in self.solids.iter().enumerate() {
             let middle = shape.middle();
@@ -257,7 +258,7 @@ impl Model {
                 });
             }
         }
-        sides.retain(|side| !self.is_hidden(side, on_ground));
+        sides.retain(|side| !self.is_hidden(side, on_ground, &extents));
         let texel = if held {
             0.4
         } else if self.is_body {
@@ -265,11 +266,11 @@ impl Model {
         } else {
             1.0
         };
-        paint_sides(self, &sides, texel)
+        paint_sides(self, &sides, &extents, texel)
     }
 
     /// Whether nobody ever sees a side, because it lies on the ground or in something else.
-    fn is_hidden(&self, side: &Side, on_ground: bool) -> bool {
+    fn is_hidden(&self, side: &Side, on_ground: bool, extents: &[Extent]) -> bool {
         let highest = side.corners.iter().fold(f32::MIN, |top, at| top.max(at.z));
         if on_ground && side.normal.z < -0.9 && highest < 0.05 {
             return true;
@@ -277,6 +278,7 @@ impl Model {
         let others = self.solids.iter().enumerate();
         others
             .filter(|(index, _)| *index != side.solid)
+            .filter(|(index, _)| has(extents[*index], side.corners[0] + side.normal * 0.05))
             .filter(|(_, (_, material))| !material.has_holes())
             .any(|(_, (shape, _))| {
                 let mut corners = side.corners.iter();
@@ -284,24 +286,50 @@ impl Model {
             })
     }
 
+    /// What can be where one looks from somewhere between two corners.
+    fn near(&self, extents: &[Extent], among: &[usize], (low, high): Extent) -> Vec<usize> {
+        let mut near = among.to_vec();
+        near.retain(|index| {
+            let (min, max) = extents[*index];
+            (min - SLACK).cmple(high).all() && (max + SLACK).cmpge(low).all()
+        });
+        near
+    }
+
     /// How much of the light from around is kept from a place by what stands close to it, 0 to 1.
-    fn shade_at(&self, place: Vec3, normal: Vec3, near: &[usize]) -> f32 {
-        let side = normal.any_orthonormal_vector();
-        let other = normal.cross(side);
-        let looks = [
-            normal * 5.0,
-            normal * 2.0 + side * 3.5,
-            normal * 2.0 - side * 3.5,
-            normal * 2.0 + other * 3.5,
-            normal * 2.0 - other * 3.5,
-        ];
-        let is_taken = |at: Vec3| near.iter().any(|index| self.solids[*index].0.holds(at));
-        let taken = looks.iter().filter(|way| is_taken(place + **way)).count();
-        taken as f32 / looks.len() as f32
+    fn shade_at(&self, place: Vec3, looks: &[Vec3; 5], near: &[Vec<usize>; 5]) -> f32 {
+        let taken = looks.iter().zip(near).filter(|(way, near)| {
+            let at = place + **way;
+            near.iter().any(|index| self.solids[*index].0.holds(at))
+        });
+        taken.count() as f32 / looks.len() as f32
     }
 }
 
-fn paint_sides(model: &Model, sides: &[Side], mut texel: f32) -> Shell {
+/// Lowest and highest corner.
+type Extent = (Vec3, Vec3);
+
+/// So that nothing is missed because of how numbers are rounded.
+const SLACK: f32 = 0.01;
+
+fn has((min, max): Extent, at: Vec3) -> bool {
+    (min - SLACK).cmple(at).all() && (max + SLACK).cmpge(at).all()
+}
+
+/// Where somebody looks from a side to find what keeps the light from it.
+fn looks_from(normal: Vec3) -> [Vec3; 5] {
+    let side = normal.any_orthonormal_vector();
+    let other = normal.cross(side);
+    [
+        normal * 5.0,
+        normal * 2.0 + side * 3.5,
+        normal * 2.0 - side * 3.5,
+        normal * 2.0 + other * 3.5,
+        normal * 2.0 - other * 3.5,
+    ]
+}
+
+fn paint_sides(model: &Model, sides: &[Side], extents: &[Extent], mut texel: f32) -> Shell {
     if sides.is_empty() {
         return Shell::default();
     }
@@ -333,7 +361,7 @@ fn paint_sides(model: &Model, sides: &[Side], mut texel: f32) -> Shell {
             .iter()
             .all(|(_, m)| matches!(m.texture, Texture::Snow));
     for (side, patch) in sides.iter().zip(&patches) {
-        paint_side(model, side, patch, texel, &mut shell);
+        paint_side(model, side, extents, patch, texel, &mut shell);
         let first = shell.places.len() as u32;
         let [a, b, c] = across(side.normal);
         // All sides that meet in a corner have to move it alike, or there would be cracks between them.
@@ -445,7 +473,14 @@ fn pack(patches: &mut [Patch]) -> UVec2 {
     UVec2::new(width, at.y + row)
 }
 
-fn paint_side(model: &Model, side: &Side, patch: &Patch, texel: f32, shell: &mut Shell) {
+fn paint_side(
+    model: &Model,
+    side: &Side,
+    extents: &[Extent],
+    patch: &Patch,
+    texel: f32,
+    shell: &mut Shell,
+) {
     let (shape, material) = &model.solids[side.solid];
     let [a, b, c] = across(side.normal);
     let reach = side.normal.dot(side.corners[0]);
@@ -454,26 +489,35 @@ fn paint_side(model: &Model, side: &Side, patch: &Patch, texel: f32, shell: &mut
         .corners
         .iter()
         .fold(Vec3::MIN, |high, at| high.max(*at));
-    let near: Vec<usize> = (0..model.solids.len())
-        .filter(|index| *index != side.solid)
-        .filter(|index| {
-            let (min, max) = model.solids[*index].0.extent();
-            (min - 6.0).cmple(high).all() && (max + 6.0).cmpge(low).all()
-        })
-        .collect();
+    let looks = looks_from(side.normal);
+    let mut others: Vec<usize> = (0..model.solids.len()).collect();
+    others.retain(|index| *index != side.solid);
+    let near = looks.map(|way| model.near(extents, &others, (low + way, high + way)));
     let marks: Vec<&Mark> = (model.marks.iter())
         .filter(|mark| mark.on.contains(&side.solid) && mark.touches(low, high, side.normal))
         .collect();
     let (bottom, _) = shape.extent();
     let is_block = matches!(shape, Shape::Cuboid { .. });
     let lit = seen_from_everywhere(side.normal);
+    let place_at = |cell: UVec2| {
+        let flat = (patch.from + cell.as_vec2() + 0.5) * texel;
+        let mut place = Vec3::ZERO;
+        (place[a], place[b]) = (flat.x, flat.y);
+        place[c] = (reach - side.normal.dot(place)) / side.normal[c];
+        place
+    };
     for row in 0..patch.size.y {
+        // The places of a row lie between its two ends.
+        let ends =
+            [0, patch.size.x - 1].map(|column| place_at(UVec2::new(column, row)).clamp(low, high));
+        let (from, to) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        let near: [Vec<usize>; 5] = std::array::from_fn(|look| {
+            let way = looks[look];
+            model.near(extents, &near[look], (from + way, to + way))
+        });
         for column in 0..patch.size.x {
             let cell = UVec2::new(column, row);
-            let flat = (patch.from + cell.as_vec2() + 0.5) * texel;
-            let mut place = Vec3::ZERO;
-            (place[a], place[b]) = (flat.x, flat.y);
-            place[c] = (reach - side.normal.dot(place)) / side.normal[c];
+            let place = place_at(cell);
             let texels = (patch.at.y + row) * shell.size.x + patch.at.x + column;
             let from = texels as usize * 4;
             if material.is_open(place, side.normal)
@@ -489,7 +533,7 @@ fn paint_side(model: &Model, side: &Side, patch: &Patch, texel: f32, shell: &mut
                     1 => high[a] - place[a] < texel,
                     _ => false,
                 };
-            let shade = model.shade_at(place.clamp(low, high), side.normal, &near);
+            let shade = model.shade_at(place.clamp(low, high), &looks, &near);
             let spot = match model.is_body {
                 false => Spot::lit_from_the_corner(place, lit),
                 true => Spot {
@@ -555,6 +599,10 @@ impl Mark {
                 material,
             } => {
                 let away = (place - center) / radii;
+                // The noise below is never negative, and it is the slow part.
+                if away.length_squared() > 2.5 {
+                    return None;
+                }
                 let flat = place.x * 0.8 + place.y;
                 let frays = smooth_noise(flat / 1.6 + 9.0, place.z / 2.6) * 0.7
                     + smooth_noise(flat / 0.9, place.z / 1.1 + 4.0) * 0.4;
