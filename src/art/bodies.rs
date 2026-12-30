@@ -1516,7 +1516,7 @@ fn hollow(mut head: Model) -> Model {
 /// its root and from where it bends away to its open end.
 fn burning_pipe(model: Model, line: &[[f32; 3]], thick: f32) -> Model {
     let fire = textured(FIRE, Texture::Glowing);
-    let behind = |[x, y, z]: [f32; 3]| [x - thick * 0.72, y, z];
+    let behind = |[x, y, z]: [f32; 3]| [x - thick * 0.85, y, z];
     let burst: Vec<_> = line[1..line.len() - 2]
         .iter()
         .copied()
@@ -2656,8 +2656,8 @@ fn maw() -> Limbs {
             [-14.6, 0.0, 6.0],
             [-14.0, 0.0, 22.0],
             [-13.0, 0.0, 40.0],
-            [-12.0, 10.0, 50.0],
-            [-11.0, 14.0, 62.0],
+            [-12.0, 15.0, 50.0],
+            [-11.0, 20.0, 62.0],
         ],
         3.4,
     );

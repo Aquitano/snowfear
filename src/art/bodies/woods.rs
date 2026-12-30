@@ -94,7 +94,8 @@ pub(super) fn sawyer() -> Limbs {
             [4.2, 4.0, 3.8],
             iron(0.45).frosted(0.46),
         );
-    let trunk = saw(trunk, [-7.0, 0.0, 15.0], 9.0);
+    // Beside the fire in its back, as in the flat picture.
+    let trunk = saw(trunk, [-7.0, -2.5, 15.0], 9.0);
     let trunk = branch(trunk, [-2.6, 6.0, 19.0], 1.0, 17.0);
     let trunk = branch(trunk, [-2.6, -6.0, 19.0], -1.0, 20.0);
     let head = Model::body()
