@@ -1142,7 +1142,7 @@ impl OwnHands {
             self.loaded_by = by;
         }
         let pose = match self.loaded_by {
-            Some(share) if share < DRAWN_BY && self.drawn > 0.0 => {
+            Some(share) if gun == Gun::Longarm && share < DRAWN_BY && self.drawn > 0.0 => {
                 let pose = loads(gun, share);
                 let begun = works_the_bolt(still_drawn(self.drawn, share));
                 Loading {

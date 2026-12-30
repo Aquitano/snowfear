@@ -41,7 +41,7 @@ pub const CHEST: f32 = 18.0;
 const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
 /// What gives something when it is hit gets its line from so far away, in tiles.
-const SHOWS_WITHIN: f32 = 9.0;
+pub const SHOWS_WITHIN: f32 = 9.0;
 /// The stove before the first coal, when its line comes and goes.
 const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 /// The line around a copy, while it slips.

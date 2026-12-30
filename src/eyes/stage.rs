@@ -954,6 +954,10 @@ pub(super) fn set_up(
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
         let is_there = match shown.map(|shown| shown.when) {
+            // The rules change sides one step before the head is through the wall.
+            Some(When::Hull { lit, open }) => {
+                !is_inside && lit == run.is_lit(car) && open == run.is_docked()
+            }
             Some(When::InsideThisCarOrBehind) => is_inside || opens,
             Some(When::Inside) if opens => true,
             Some(When::UnderIce) if opens => car >= run.cars_open,
