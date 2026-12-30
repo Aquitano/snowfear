@@ -39,6 +39,9 @@ const TOUGHER_EACH: f32 = 0.2;
 const TOUGHEST: f32 = 3.5;
 /// A boss is so much tougher, which every upgrade of a weapon makes up for.
 const BOSS_IS_TOUGHER: f32 = 1.4;
+const FRIENDS_TOUGHEN: f32 = 0.2;
+const COLD_TOUGHENS: f32 = 0.25;
+const COLD_HURTS: f32 = 0.15;
 const BRUTAL_EACH: f32 = 0.12;
 const MOST_BRUTAL: f32 = 2.2;
 /// Tiles per second lost for each thing in the bag.
@@ -1097,14 +1100,24 @@ impl Run {
 
     /// How much more everybody out there takes, and how much harder they strike, the further the train is.
     pub fn toughness(&self, other: &Stranger) -> f32 {
-        if other.is_boss() {
-            return BOSS_IS_TOUGHER;
+        let cold = 1.0 + COLD_TOUGHENS * self.cold() as f32;
+        if other.is_boss() || other.is_facility_guardian() {
+            return BOSS_IS_TOUGHER * cold;
         }
-        (TOUGH_FROM + TOUGHER_EACH * self.trips as f32).min(TOUGHEST)
+        // Bosses already count heads. With the company four of them get, this makes up for four guns.
+        let friends = self.players().saturating_sub(1) as f32;
+        let far = (TOUGH_FROM + TOUGHER_EACH * self.trips as f32).min(TOUGHEST);
+        far * (1.0 + FRIENDS_TOUGHEN * friends) * cold
+    }
+
+    /// How deep the cold is that the host has set off into.
+    pub fn cold(&self) -> u32 {
+        self.legacy.progress.rack.cold().into()
     }
 
     pub fn brutality(&self) -> f32 {
-        (1.0 + BRUTAL_EACH * self.trips as f32).min(MOST_BRUTAL)
+        let cold = 1.0 + COLD_HURTS * self.cold() as f32;
+        (1.0 + BRUTAL_EACH * self.trips as f32).min(MOST_BRUTAL) * cold
     }
 
     /// What one blow with the bar does.

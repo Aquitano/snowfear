@@ -33,6 +33,8 @@ pub enum Choice {
     Weapons,
     Forge(Item),
     /// Only in this prototype.
+    /// How deep the cold is in the next round.
+    Cold,
     Gift,
     Friend,
     /// Makes a code that the friend needs.
@@ -75,7 +77,8 @@ impl Choice {
             Choice::Weapons => "Weapons",
             Choice::Forge(Item::Bar) => "Crowbar",
             Choice::Forge(Item::Gun(gun)) => Card::Recipe(gun.recipe()).facts().0,
-            Choice::Gift => "Take 20 marks",
+            Choice::Cold => "Deeper cold",
+            Choice::Gift => "Take 40 marks",
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
@@ -167,9 +170,10 @@ impl MenuKind {
                 &BOOK
             }
             MenuKind::Weapons => {
-                const RACK: [Choice; WEAPONS.len() + 2] = {
-                    let mut rows = [Choice::Back; WEAPONS.len() + 2];
-                    rows[WEAPONS.len()] = Choice::Gift;
+                const RACK: [Choice; WEAPONS.len() + 3] = {
+                    let mut rows = [Choice::Back; WEAPONS.len() + 3];
+                    rows[WEAPONS.len()] = Choice::Cold;
+                    rows[WEAPONS.len() + 1] = Choice::Gift;
                     let mut i = 0;
                     while i < WEAPONS.len() {
                         rows[i] = Choice::Forge(WEAPONS[i]);
@@ -432,6 +436,14 @@ pub fn use_choices(
         Choice::Forge(item) => {
             let is_done = party.change(&mut run, |book| book.rack.buy(item));
             cues.write(by(if is_done { Cue::Built } else { Cue::MenuRefuse }));
+        }
+        Choice::Cold => {
+            let is_done = party.change(&mut run, |book| book.rack.deepen());
+            cues.write(by(if is_done {
+                Cue::MenuConfirm
+            } else {
+                Cue::MenuRefuse
+            }));
         }
         Choice::Gift => {
             party.change(&mut run, |book| book.rack.gift());

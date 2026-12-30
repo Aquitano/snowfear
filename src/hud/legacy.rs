@@ -13,7 +13,7 @@ use crate::{
     learn::{Card, Perk},
     legacy::{
         Progress,
-        rack::{MOST, words},
+        rack::{MOST, Rack, words},
     },
     party::Party,
     run::{Ending, Run},
@@ -63,10 +63,13 @@ pub fn reward(run: &Run, party: &Party) -> String {
         [one, two, more @ ..] => format!("Kept {one}, {two} and {} more", more.len()),
     };
     let mut summary = format!("{headline}\n{kept}");
-    summary.push_str(&format!(
-        "\n{} marks to spend on weapons: title page, Legacy, Weapons",
-        book.rack.purse()
-    ));
+    summary.push_str(&format!("\nWeapons: +{} marks", Rack::pay(run)));
+    if Rack::hearts_from(run) > 0 {
+        summary.push_str(&format!(" and {}", hearts(Rack::hearts_from(run))));
+    }
+    if book.rack.open() > before.rack.open() {
+        summary.push_str(&format!("   Deeper cold {} is open", book.rack.open()));
+    }
     if let Some(trim) = Trim::worn(book) {
         let previous = Trim::worn(before).map_or(0, Trim::stripes);
         let name = trim.name();
@@ -79,16 +82,23 @@ pub fn reward(run: &Run, party: &Party) -> String {
     summary
 }
 
+fn hearts(count: u8) -> String {
+    let noun = if count == 1 { "heart" } else { "hearts" };
+    format!("{count} {noun}")
+}
+
 fn on_the_rack(item: Item, book: Progress) -> (&'static str, &'static str) {
     let level = usize::from(book.rack.level(item));
-    let [first, second] = words(item);
+    let all = words(item);
     match book.rack.price(item) {
-        _ if !book.rack.knows(item) => (first, "Make this gun in a round first."),
-        None => (first, second),
+        _ if !book.rack.knows(item) => (all[0], "Make this gun in a round first."),
+        None => (all[1], all[2]),
         Some(price) => (
-            words(item)[level],
+            all[level],
             if price > book.rack.purse() {
                 "Not enough marks. Every round earns some."
+            } else if !book.rack.can_pay(item) {
+                "This one takes the heart of a boss."
             } else {
                 "Select to spend the marks. It stays for good."
             },
@@ -113,7 +123,11 @@ pub fn spawn_rack(
             },
         ))
         .with_child(ink(font, "WEAPONS", INK));
-        let purse = format!("{} marks to spend", book.rack.purse());
+        let purse = format!(
+            "{} marks   {}",
+            book.rack.purse(),
+            hearts(book.rack.hearts())
+        );
         head.spawn(lettering(font, &purse, 1.0, ACCENT));
     });
     let height = choices.len().div_ceil(2);
@@ -166,9 +180,23 @@ pub fn spawn_rack(
                                     None => ("Complete".into(), ACCENT),
                                     Some(price) => {
                                         let color = if level > 0 { ACCENT } else { TEXT };
-                                        (format!("{level} / {MOST}   {price} marks"), color)
+                                        let label = if book.rack.takes_a_heart(item) {
+                                            format!("{level} / {MOST}   {price} + heart")
+                                        } else {
+                                            format!("{level} / {MOST}   {price} marks")
+                                        };
+                                        (label, color)
                                     }
                                 };
+                                line.spawn(lettering(font, &label, 1.0, color));
+                            }
+                            Choice::Cold => {
+                                let (cold, open) = (book.rack.cold(), book.rack.open());
+                                let label = match open {
+                                    0 => "Closed".into(),
+                                    _ => format!("{cold} / {open}"),
+                                };
+                                let color = if cold > 0 { ACCENT } else { DIM };
                                 line.spawn(lettering(font, &label, 1.0, color));
                             }
                             Choice::Back => cap(line, font, "ESC"),
@@ -190,14 +218,26 @@ pub fn hint(choice: Choice, book: Progress, is_rack: bool) -> (&'static str, &'s
         Choice::Weapons => return ("Spend marks on your weapons.", "They keep it for good."),
         Choice::Gift => {
             return (
-                "Only in this prototype: marks for nothing,",
-                "and every gun, as if you had made it once.",
+                "Only in this prototype: marks and a heart for nothing,",
+                "every gun and every cold.",
             );
         }
         Choice::Forge(item) => return on_the_rack(item, book),
+        Choice::Cold if book.rack.open() == 0 => {
+            return (
+                "Tougher enemies, and half as many marks again.",
+                "Beat a boss to open it.",
+            );
+        }
+        Choice::Cold => {
+            return (
+                "Each step: tougher enemies, half as many marks again.",
+                "Beat a boss in the deepest to open the next.",
+            );
+        }
         Choice::Back if is_rack => {
             return (
-                "Every weapon has two upgrades.",
+                "Every weapon has three upgrades.",
                 "Each adds a fifth to its harm.",
             );
         }

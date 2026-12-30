@@ -3990,10 +3990,11 @@ fn how_the_bots_fare() {
     const CAREFUL: u64 = 28;
     const STAY: u64 = 4;
     let stops = std::env::var("STOPS").map_or(5, |it| it.parse().unwrap());
-    // `RACK=2` gives them every upgrade of every weapon.
+    // `RACK=3` gives them every upgrade of every weapon, `COLD=5` the deepest cold.
+    let cold = std::env::var("COLD").map_or(0, |it| it.parse().unwrap());
     let level = std::env::var("RACK").map_or(0, |it| it.parse().unwrap());
     let mut legacy = Legacy::default();
-    legacy.progress.rack = crate::legacy::rack::Rack::with_all(level);
+    legacy.progress.rack = crate::legacy::rack::Rack::with_all(level, cold);
     let careful = (0..CAREFUL).map(|seed| (seed, false));
     let all: Vec<(u64, bool)> = careful.chain((0..STAY).map(|seed| (seed, true))).collect();
     let mut there = 0;

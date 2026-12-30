@@ -85,7 +85,7 @@ impl Progress {
         if marks == 0 {
             return self;
         }
-        self.rack = self.rack.after(run, marks);
+        self.rack = self.rack.after(run);
         let max = THRESHOLDS[THRESHOLDS.len() - 1];
         self.marks = (u32::from(self.marks) + marks).min(u32::from(max)) as u8;
         // Only the cards taken this round go home with the crew.
