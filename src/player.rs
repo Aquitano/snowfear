@@ -67,6 +67,8 @@ pub struct Player {
     /// Seconds the hands still reach forward, and the gun still jumps.
     pub reach: f32,
     pub recoil: f32,
+    /// Seconds in which somebody who has just shot walks slower.
+    pub steadies: f32,
     /// What they are about to put down.
     pub placing: Option<Placing>,
     /// Something hunts aboard.
@@ -109,6 +111,7 @@ impl Default for Player {
             is_breaking: false,
             reach: 0.0,
             recoil: 0.0,
+            steadies: 0.0,
             placing: None,
             is_threatened: false,
             wakes: false,
@@ -144,6 +147,8 @@ const OWN_RADIUS: f32 = 104.0;
 const DASH_SECONDS: f32 = 0.17;
 const DASH_SPEED: f32 = 10.0;
 pub const DASH_RESTS: f32 = 1.1;
+/// The share of the walk that is left right after a shot.
+const SHOOTING_PACE: f32 = 0.6;
 /// How early a tap for the next dodge can come, in seconds of game time.
 pub const DASH_BUFFER: f32 = 0.1;
 /// Seconds after a click with the bar in which a dash still waits.
@@ -241,6 +246,7 @@ pub fn walk(
     player.rests = (player.rests - dt).max(0.0);
     player.reach = (player.reach - dt).max(0.0);
     player.recoil = (player.recoil - dt).max(0.0);
+    player.steadies = (player.steadies - dt).max(0.0);
     if run.tries.flying
         && let Journey::Docked(stop) = run.journey
     {
@@ -397,6 +403,8 @@ pub fn walk(
     }
     player.feet = direction;
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
+    // Back to full speed over the last moment and not at once.
+    let slowed = slowed * 1.0.lerp(SHOOTING_PACE, (player.steadies / 0.15).min(1.0));
     let before = pos.tile;
     let terrain = crate::expedition::pace(&run, &player, before);
     let step = direction * run.walking_speed() * slowed * terrain * dt;

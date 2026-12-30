@@ -363,6 +363,8 @@ pub struct Bullet {
     /// Who has earned what it kills. A watchdog shoots for whoever has placed it.
     earner: Option<usize>,
     has_hit: Vec<Entity>,
+    /// Fired by a button that has just gone down.
+    is_fresh: bool,
 }
 
 impl Bullet {
@@ -447,6 +449,7 @@ pub fn spawn_nail(
         by: None,
         earner: None,
         has_hit: Vec::new(),
+        is_fresh: false,
     };
     let color = Color::srgb(3.0, 0.9, 0.5);
     spawn_bullet(commands, art, muzzle, bullet, color, 7.0);
@@ -493,8 +496,14 @@ const SHOT_SOUND: f32 = 2.0;
 
 pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
-/// How early a click for the next blow can come.
+/// How early a click for the next blow or shot can come.
 const CLICK_COUNTS: f32 = 0.12;
+/// For so long after a shot the feet are slower.
+const STEADIES: f32 = 0.4;
+/// How many times as much a shot does in the moment before a blow, and to whoever lies there after it. And
+/// what every other shot does.
+const IN_THE_GAP: f32 = 2.5;
+const BESIDE_THE_GAP: f32 = 0.6;
 const REACH: f32 = 1.75;
 
 /// Whether a swing from here hits something there.
@@ -808,6 +817,8 @@ pub fn fragments(
 #[derive(Default)]
 pub struct Trigger {
     wait: f32,
+    /// Seconds for which a click still counts as one that has just come.
+    clicked: f32,
     shots: u32,
 }
 
@@ -848,6 +859,7 @@ pub fn shoot(
     let (mut player, pos) = player.into_inner();
     let dt = time.delta_secs().min(0.05);
     trigger.wait = (trigger.wait - dt).max(0.0);
+    trigger.clicked = (trigger.clicked - dt).max(0.0);
     let click = controls.of(Button::Fire);
     let is_able = player.dazed == 0.0
         && !player.is_dashing()
@@ -856,6 +868,9 @@ pub fn shoot(
         && !player.busy
         && !menu.is_open();
     let Some(held) = run.me.gun() else { return };
+    if click.just && player.placing.is_none() && !menu.is_open() {
+        trigger.clicked = CLICK_COUNTS;
+    }
     let (gun, shape) = (held.gun, held.gun.shape());
     let quick = ops::powf(0.75, f32::from(run.count(Perk::Fingers) as u8));
     if run.me.loading > 0.0 {
@@ -883,9 +898,13 @@ pub fn shoot(
         }
         return;
     }
-    if !click.held || !is_able || trigger.wait > 0.0 || held.loaded == 0 {
+    // A click between two shots must not get lost, since the moment for it is short.
+    let is_wanted = click.held || trigger.clicked > 0.0;
+    if !is_wanted || !is_able || trigger.wait > 0.0 || held.loaded == 0 {
         return;
     }
+    let is_fresh = std::mem::take(&mut trigger.clicked) > 0.0;
+    player.steadies = STEADIES;
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
     run.make_sound(SHOT_SOUND);
@@ -931,6 +950,7 @@ pub fn shoot(
                 by: Some(run.turn()),
                 earner: Some(run.turn()),
                 has_hit: Vec::new(),
+                is_fresh,
             },
             if is_third {
                 Color::srgb(4.0, 1.2, 0.8)
@@ -1088,10 +1108,27 @@ pub fn fly_bullets(
                     let push = way * bullet.shove * force;
                     // A load of shot is one hit for the ear, and another one if it kills.
                     let is_heard = !other.is_struck_now();
-                    let damage = other.takes(Harm::Bullets, bullet.damage * force);
-                    other.hurt(damage, push, false, bullet.earner);
+                    // The same gap as for the bar. A watchdog knows nothing of it.
+                    let can_throw = bullet.by.is_some() && other.can_be_thrown();
+                    let is_countered = can_throw && other.is_countered(bullet.is_fresh, false);
+                    let share = match can_throw {
+                        true if is_countered || other.is_thrown() => IN_THE_GAP,
+                        true => BESIDE_THE_GAP,
+                        false => 1.0,
+                    };
+                    let damage = other.takes(Harm::Bullets, bullet.damage * force * share);
+                    other.hurt(damage, push, is_countered, bullet.earner);
+                    if is_countered {
+                        effects.freeze(5);
+                        if bullet.by == Some(effects.here) {
+                            effects.jolt(4.0);
+                        }
+                    } else if can_throw {
+                        other.goes_on();
+                    }
                     let metal = other.breed.is_mechanical();
                     let cue = match other.health() <= 0.0 {
+                        _ if is_countered => Some(Cue::Hit),
                         true if metal => Some(Cue::FrameRattles),
                         false if metal => is_heard.then_some(Cue::HitsIron),
                         true => Some(Cue::Hit),
@@ -1128,7 +1165,11 @@ pub fn fly_bullets(
                         other.breed,
                         Pos::at(place, there.height),
                         layer,
-                        if is_open { 10 } else { 6 },
+                        match is_open {
+                            _ if is_countered => 26,
+                            true => 10,
+                            false => 6,
+                        },
                     );
                     effects.jolt(1.5);
                     bullet.has_hit.push(who);
@@ -1447,6 +1488,7 @@ pub fn keep_watch(
             from_train: true,
             earner: Some(builder),
             has_hit: Vec::new(),
+            is_fresh: false,
         };
         let color = Color::srgb(1.6, 3.0, 3.4);
         spawn_bullet(&mut commands, &art, at_the_chest(dog), bullet, color, 10.0);

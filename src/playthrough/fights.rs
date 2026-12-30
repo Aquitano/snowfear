@@ -1,7 +1,7 @@
 //! What it takes to read those who come close: when a blow counts, and how many strike at once.
 
 use super::*;
-use crate::strangers::Stranger;
+use crate::{arms::Gun, iso::project, strangers::Stranger};
 
 const ARENA: Vec2 = Vec2::new(27.5, 30.5);
 
@@ -81,4 +81,84 @@ fn a_dash_waits_until_the_blow_has_landed() {
     game.frame();
     assert!(!game.player().is_dashing());
     game.wait_until(0.2, |game| game.player().is_dashing());
+}
+
+/// One of them comes at somebody with a gun, until its arm is up.
+fn at_gunpoint(gun: Gun) -> Game {
+    let mut game = against(Breed::Walker, 1);
+    game.run().take_gun(gun);
+    game.wait_until(10.0, |game| {
+        let at = foe(game, |_, at| at);
+        game.aim(at);
+        foe(game, |other, _| other.is_open())
+    });
+    game
+}
+
+fn foe<T>(game: &mut Game, tells: impl Fn(&Stranger, Vec2) -> T) -> T {
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<(&Stranger, &Pos)>();
+    let (other, at) = strangers.iter(world).next().unwrap();
+    tells(other, at.tile)
+}
+
+#[test]
+fn only_a_fresh_shot_in_the_gap_throws_somebody_down() {
+    for is_fresh in [true, false] {
+        let mut game = at_gunpoint(Gun::Nailer);
+        let at = foe(&mut game, |_, at| at);
+        if !is_fresh {
+            // The first nail goes elsewhere, and the button stays down.
+            game.aim(ARENA * 2.0 - at);
+        }
+        game.buttons().press(MouseButton::Left);
+        game.wait(0.1);
+        game.aim(at);
+        game.wait(0.16);
+        assert_eq!(foe(&mut game, |other, _| other.is_thrown()), is_fresh);
+    }
+}
+
+#[test]
+fn a_step_aside_is_enough_against_a_lunge() {
+    for steps_aside in [true, false] {
+        let mut game = at_gunpoint(Gun::Longarm);
+        let (me, at) = (game.place(), foe(&mut game, |_, at| at));
+        let way = if steps_aside {
+            (at - me).perp()
+        } else {
+            me - at
+        };
+        let across = project(way, 0.0);
+        let sideways = if across.x > 0.0 {
+            KeyCode::KeyD
+        } else {
+            KeyCode::KeyA
+        };
+        let upwards = if across.y > 0.0 {
+            KeyCode::KeyW
+        } else {
+            KeyCode::KeyS
+        };
+        game.keys().press(sideways);
+        game.keys().press(upwards);
+        // Backwards they shoot, which slows them down.
+        if !steps_aside {
+            game.aim(me + (me - at) * 3.0);
+            game.buttons().press(MouseButton::Left);
+        }
+        game.wait(0.5);
+        let is_hurt = game.run().me.tolls[Toll::Strangers as usize] > 0.0;
+        assert_eq!(is_hurt, !steps_aside);
+    }
+}
+
+#[test]
+fn a_gun_far_away_does_not_keep_somebody_from_the_door() {
+    let mut game = against(Breed::Walker, 0);
+    game.run().take_gun(Gun::Nailer);
+    let mut other = new_stranger(Breed::Walker, false);
+    other.come_in();
+    game.send(other, OUTSIDE_THE_DOOR + Vec2::X * 2.0, 0.0);
+    game.wait_until(8.0, |game| foe(game, |other, _| other.aboard));
 }
