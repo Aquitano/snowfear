@@ -397,9 +397,11 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
 /// How much smaller than its model a thing is that is held before the eyes. So it has finer paint.
 pub const HELD: f32 = 0.5;
 
-/// Where one holds a gun that `whole_gun` makes, and where its shots come out: ahead, to the right and up from
-/// the hand at the trigger.
+/// Where one holds a gun that `whole_gun` makes, and where its shots come out: ahead, to the right and up.
+/// `grips` knows how thick it is there.
 pub struct Reach {
+    /// The middle of the hand at the trigger, and of the one at the front.
+    pub grip: [f32; 3],
     pub fore: [f32; 3],
     pub muzzle: [f32; 3],
     /// How far its grip leans back, in radians.
@@ -409,17 +411,23 @@ pub struct Reach {
 }
 
 pub fn reach_of(gun: Gun) -> Reach {
-    let (fore, muzzle, leans, joint) = match gun {
-        Gun::Nailer => ([13.0, 0.0, -5.0], [30.0, 0.0, 7.0], 0.3, [8.0, 0.0, -9.0]),
-        Gun::Scattergun => ([20.0, 0.0, 0.4], [38.0, 0.0, 6.0], 0.75, [15.8, 0.0, 1.3]),
-        Gun::Longarm => ([22.0, 0.0, 0.6], [56.0, 0.0, 6.0], 0.85, [1.0, 7.4, 4.2]),
-        Gun::Organ => ([26.0, 0.0, -5.0], [40.0, 0.0, 6.5], 0.3, [12.0, 0.0, -5.0]),
-        Gun::Slag => ([20.0, 0.0, -1.0], [36.0, 0.0, 6.0], 0.3, [9.0, 0.0, -6.0]),
-        Gun::Saw => ([18.0, 0.0, -1.0], [36.0, 0.0, 6.0], 0.3, [9.0, 0.0, -5.0]),
-        Gun::Lance => ([22.0, 0.0, -0.6], [54.0, 0.0, 6.0], 0.3, [10.0, 0.0, -5.0]),
-        Gun::Arc => ([18.0, 0.0, -1.0], [42.0, 0.0, 6.0], 0.3, [9.0, 0.0, -5.0]),
+    let (fore, muzzle, joint) = match gun {
+        Gun::Nailer => ([12.0, 0.0, -6.9], [30.0, 0.0, 7.0], [12.0, 0.0, -6.9]),
+        Gun::Scattergun => ([20.0, 0.0, 3.75], [38.0, 0.0, 6.0], [15.8, 0.0, 1.3]),
+        Gun::Longarm => ([22.0, 0.0, 3.3], [56.0, 0.0, 6.0], [1.0, 7.4, 4.2]),
+        Gun::Organ => ([26.0, 0.0, -6.0], [40.0, 0.0, 6.5], [12.0, 0.0, -4.7]),
+        Gun::Slag => ([21.0, 0.0, 4.3], [36.0, 0.0, 6.0], [10.0, 0.0, -5.0]),
+        Gun::Saw => ([14.0, 0.0, 3.1], [36.0, 0.0, 6.0], [9.0, 0.0, -3.8]),
+        Gun::Lance => ([22.0, 0.0, 3.7], [54.0, 0.0, 6.0], [10.0, 0.0, -4.7]),
+        Gun::Arc => ([19.0, 0.0, 4.4], [42.0, 0.0, 6.0], [10.0, 0.0, -5.0]),
+    };
+    let (grip, leans) = match gun {
+        // The wrist of a rifle stock.
+        Gun::Scattergun | Gun::Longarm => ([-5.0, 0.0, -0.95], 0.85),
+        _ => ([-1.5, 0.0, -4.7], 0.33),
     };
     Reach {
+        grip,
         fore,
         muzzle,
         leans,

@@ -5,32 +5,171 @@
 
 use std::f32::consts::PI;
 
+use bevy::prelude::*;
+
 use super::{
     bodies::own_sleeve,
     palette::{BRASS, LEATHER, LINEN},
     raster::{Material, Model, Ramp, Texture, plain, textured},
     trim::Trim,
 };
-use crate::wardrobe::Skin;
+use crate::{arms::Gun, wardrobe::Skin};
 
-/// How a hand is closed.
+/// How a hand is closed, and around what.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Grip {
-    /// Around something upright.
+    /// Around the bar, or around nothing.
     Fist,
-    /// The same with a finger on the trigger.
-    Trigger,
+    /// Around the handle or the stock of a gun, with a finger on the trigger.
+    Trigger(Gun),
+    /// Around the front of a gun.
+    Front(Gun),
+    /// Under the magazine of a gun.
+    Magazine(Gun),
+    /// Around the knob of the bolt.
+    Bolt,
     /// The palm is up and the fingers are nearly straight.
     Open,
 }
 
+/// Cut across, what a hand holds is a box with round corners, and the hand lies around it. All of it counts ahead
+/// and aside of the hand, which is towards the back of the hand and its fingers.
+#[derive(Clone, Copy)]
+struct Closed {
+    half: Vec2,
+    corner: f32,
+    /// Where the palm lies on it: 0 is behind it, and more is farther along towards the fingers. In radians.
+    turned: f32,
+    /// How much higher the fingers get on their way around, and the wrist lower.
+    slant: f32,
+    /// How far the wrist bends aside and up.
+    bends: [f32; 2],
+    /// Where there is little room the fingers do not reach as far.
+    reach: f32,
+    /// Where the finger on the trigger ends.
+    trigger: Option<[f32; 3]>,
+}
+
+const FIST: Closed = Closed {
+    half: Vec2::splat(2.5),
+    corner: 2.5,
+    turned: 0.9,
+    slant: 0.0,
+    bends: [0.0; 2],
+    reach: 1.0,
+    trigger: None,
+};
+
 impl Grip {
+    fn closed(self) -> Closed {
+        let around = |ahead: f32, aside: f32, corner: f32| Closed {
+            half: Vec2::new(ahead, aside),
+            corner,
+            ..FIST
+        };
+        // From below: the wrist comes from behind.
+        let under = |high: f32, wide: f32, corner: f32| Closed {
+            turned: 0.0,
+            slant: 0.35,
+            ..around(high, wide, corner)
+        };
+        match self {
+            Grip::Fist | Grip::Open => FIST,
+            Grip::Trigger(Gun::Scattergun | Gun::Longarm) => Closed {
+                turned: 1.2,
+                slant: 0.35,
+                trigger: Some([6.2, -0.6, 6.9]),
+                ..around(2.9, 2.25, 2.2)
+            },
+            Grip::Trigger(_) => Closed {
+                turned: 1.1,
+                trigger: Some([4.8, -0.6, 5.1]),
+                ..around(2.45, 2.45, 2.45)
+            },
+            Grip::Front(Gun::Nailer) => Closed {
+                turned: 0.2,
+                ..under(1.95, 1.95, 1.95)
+            },
+            Grip::Front(Gun::Organ) => Closed {
+                bends: [4.0, -5.0],
+                ..around(2.25, 2.25, 2.25)
+            },
+            Grip::Front(Gun::Scattergun) => under(4.75, 4.7, 2.5),
+            Grip::Front(Gun::Longarm) => under(4.7, 3.1, 2.4),
+            Grip::Front(Gun::Slag) => under(6.0, 4.3, 3.0),
+            // Between the blade and the rods that hold it.
+            Grip::Front(Gun::Saw) => Closed {
+                slant: 0.2,
+                bends: [0.0, -2.0],
+                reach: 0.75,
+                ..under(3.8, 3.8, 2.5)
+            },
+            Grip::Front(Gun::Lance) => under(5.3, 3.65, 2.5),
+            Grip::Front(Gun::Arc) => under(6.0, 4.8, 3.2),
+            Grip::Magazine(Gun::Organ) => under(5.0, 4.9, 1.2),
+            Grip::Magazine(Gun::Lance) => under(5.0, 3.3, 1.2),
+            Grip::Magazine(Gun::Saw) => under(4.6, 3.9, 1.2),
+            Grip::Magazine(Gun::Arc) => under(5.0, 3.9, 1.2),
+            Grip::Magazine(_) => under(5.0, 4.5, 1.2),
+            Grip::Bolt => around(1.8, 1.8, 1.8),
+        }
+    }
+
     /// Where the sleeve begins: ahead, to the right and up.
     pub fn wrist(self) -> [f32; 3] {
         match self {
-            Grip::Fist | Grip::Trigger => [-11.0, 0.6, -1.8],
             Grip::Open => [-11.0, 0.0, -0.8],
+            _ => self.closed().wrist(),
         }
+    }
+}
+
+impl Closed {
+    /// How far a place is outside of what is held, and the way out.
+    fn outside(&self, at: Vec2) -> (f32, Vec2) {
+        let over = at.abs() - self.half + self.corner;
+        let sign = Vec2::new(1f32.copysign(at.x), 1f32.copysign(at.y));
+        let way = match over.max(Vec2::ZERO).try_normalize() {
+            Some(way) => way,
+            None if over.x > over.y => Vec2::X,
+            None => Vec2::Y,
+        };
+        let far = over.max(Vec2::ZERO).length() + over.max_element().min(0.0);
+        (far - self.corner, way * sign)
+    }
+
+    /// The closest place so far outside of it.
+    fn on_it(&self, at: Vec2, thick: f32) -> Vec2 {
+        let (far, way) = self.outside(at);
+        at + way * (thick - far)
+    }
+
+    /// Lays a bone around it, from a joint on. `way` is 1 for a finger and -1 for the thumb.
+    fn lays(&self, joint: Vec2, long: f32, thick: f32, way: f32) -> Vec2 {
+        let mut at = self.on_it(joint, thick);
+        while at.distance(joint) < long {
+            let (_, out) = self.outside(at);
+            at = self.on_it(at - out.perp() * way * 0.1, thick);
+        }
+        at
+    }
+
+    /// The middle of the palm, the way out of what it lies on, and the way to the fingers.
+    fn palm(&self) -> [Vec2; 3] {
+        let way = Vec2::new(-self.turned.cos(), self.turned.sin());
+        let mut at = way * self.half.min_element() * 0.5;
+        while self.outside(at).0 < 0.0 {
+            at += way * 0.05;
+        }
+        let (_, out) = self.outside(at);
+        [at, out, -out.perp()]
+    }
+
+    fn wrist(&self) -> [f32; 3] {
+        let [at, out, along] = self.palm();
+        let at = at + out * 2.6 - along * 10.5;
+        let [aside, up] = self.bends;
+        [at.x, at.y + aside, up - 10.5 * self.slant]
     }
 }
 
@@ -52,69 +191,76 @@ pub fn hand(skin: Skin, side: f32, grip: Grip) -> Model {
     let at = |ahead: f32, aside: f32, up: f32| [ahead, aside * side, up];
     match grip {
         Grip::Open => open_hand(cloth, worn, at),
-        _ => fist(cloth, worn, at, grip == Grip::Trigger),
+        _ => closed_hand(cloth, worn, at, grip.closed()),
     }
 }
 
-fn fist(
+fn closed_hand(
     cloth: Material,
     worn: Material,
     at: impl Fn(f32, f32, f32) -> [f32; 3],
-    is_on_trigger: bool,
+    held: Closed,
 ) -> Model {
-    let mut model = Model::body()
-        .capsule(at(-3.6, 1.2, 3.0), at(-3.6, 1.2, -3.4), 3.3, cloth)
-        .capsule(at(-1.8, 3.6, 3.6), at(-1.8, 3.6, -3.8), 2.0, worn);
-    for (finger, up) in [3.9, 1.3, -1.3, -3.9].into_iter().enumerate() {
-        let short = [0.18, 0.0, 0.3, 0.85][finger];
-        let pulls = finger == 0 && is_on_trigger;
-        let line = if pulls {
-            [
-                at(-1.0, 4.4, up),
-                at(4.4, 4.2, up + 0.4),
-                at(7.4, 1.6, up),
-                at(6.6, -0.6, up),
-            ]
-        } else {
-            [
-                at(-1.0, 4.5, up),
-                at(3.2 - short, 4.3, up),
-                at(4.6 - short, 0.4, up),
-                at(2.24, -2.96 + short, up - 0.22),
-            ]
+    /// How thick a finger is.
+    const THICK: f32 = 1.3;
+    let [middle, out, along] = held.palm();
+    // So far along the hand and so far out of what it holds.
+    let on_back = |far: f32, off: f32| middle + along * far + out * off;
+    let rises = |far: f32| far * held.slant;
+    let lift = |place: Vec2, up: f32| at(place.x, place.y, up);
+    let mut model = Model::body();
+    for (up, thick) in [(3.1, 2.0), (0.2, 2.15), (-2.9, 1.95)] {
+        let [from, to] = [-4.0, 2.2].map(|far| lift(on_back(far, thick), up * 0.94 + rises(far)));
+        model = model.capsule(from, to, thick, cloth);
+    }
+    for (finger, up) in [3.95, 1.32, -1.32, -3.9].into_iter().enumerate() {
+        let long = [0.94, 1.0, 0.95, 0.8][finger] * held.reach;
+        let thick = THICK - if finger == 3 { 0.14 } else { 0.0 };
+        let knuckle = on_back(3.0, 2.1);
+        let line = match held.trigger.filter(|_| finger == 0) {
+            Some([ahead, aside, high]) => [
+                lift(knuckle, up + rises(3.0)),
+                at(ahead - 1.6, held.half.y + 2.0, high),
+                at(ahead, held.half.y - 0.6, high),
+                at(ahead, aside, high),
+            ],
+            None => {
+                let first = held.lays(knuckle, 5.0 * long, thick, 1.0);
+                let second = held.lays(first, 3.6 * long, thick, 1.0);
+                let third = held.lays(second, 2.8 * long, thick, 1.0);
+                [
+                    lift(knuckle, up + rises(3.0)),
+                    lift(first, up + rises(7.0)),
+                    lift(second, up + rises(10.0)),
+                    lift(third, up + rises(12.0)),
+                ]
+            }
         };
         for (joint, [from, to]) in line.array_windows::<2>().enumerate() {
             let material = if joint == 2 { worn } else { cloth };
-            model = model.capsule(
-                *from,
-                *to,
-                1.48 - joint as f32 * 0.07 - short * 0.09,
-                material,
-            );
+            model = model.capsule(*from, *to, thick - joint as f32 * 0.05, material);
         }
-        // Pads over the knuckles and the seam where the leather turns under each fingertip.
-        model = model.ellipsoid(line[1], [1.32, 1.67, 1.25], worn);
-        if !pulls {
-            model = model.capsule(
-                at(1.63, -3.95 + short, up - 0.85),
-                at(2.84, -3.96 + short, up - 0.76),
-                0.09,
-                plain(LEATHER),
-            );
-        }
+        // Pads over the knuckles.
+        model = model.ellipsoid(line[0], [1.6, 1.6, 1.3], worn);
     }
+    let root = on_back(-3.4, 1.7);
+    let first = held.lays(root, 4.6 * held.reach, 1.55, -1.0);
+    let second = held.lays(first, 3.4 * held.reach, 1.4, -1.0);
+    let third = held.lays(second, 2.6 * held.reach, 1.35, -1.0);
+    // It points ahead a little, as the wrist comes from behind.
+    let line = [
+        lift(root, 1.6),
+        lift(first, 3.2 + rises(3.0)),
+        lift(second, 4.2 + rises(6.0)),
+        lift(third, 4.6 + rises(8.0)),
+    ];
+    let wrist = held.wrist();
+    let wrist = at(wrist[0], wrist[1], wrist[2]);
     model
-        .ellipsoid(at(-3.82, -1.87, 2.45), [3.4, 2.3, 2.94], cloth)
-        .capsule(at(-3.9, -2.42, 3.25), at(0.0, -4.13, 4.6), 1.84, cloth)
-        .capsule(at(0.0, -4.13, 4.6), at(3.42, -3.49, 5.12), 1.62, worn)
-        .capsule(
-            at(0.38, -5.49, 4.0),
-            at(3.66, -4.81, 4.47),
-            0.14,
-            plain(LEATHER),
-        )
-        .capsule(at(-3.51, -4.1, 3.9), at(-0.15, -5.64, 5.36), 0.19, worn)
-        .capsule(at(-5.0, 0.8, -0.6), at(-10.6, 0.6, -1.7), 3.3, cloth)
+        .capsule(line[0], line[1], 1.8, cloth)
+        .capsule(line[1], line[2], 1.5, cloth)
+        .capsule(line[2], line[3], 1.4, worn)
+        .capsule(lift(on_back(-4.2, 2.4), rises(-4.2)), wrist, 3.2, cloth)
 }
 
 fn open_hand(cloth: Material, worn: Material, at: impl Fn(f32, f32, f32) -> [f32; 3]) -> Model {
