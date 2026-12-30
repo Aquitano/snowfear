@@ -9,7 +9,7 @@ import numpy as np
 
 from body import unit
 from colours import BLACK, INK, RAMP
-from creatures import Creature, Frames
+from creatures import Creature, Frames, burning_pipe
 from flesh import Bone, Look, bloodied, ember_glow, finish, frosted, limb, lit_by_fire, lump, shade
 from kit import Figure, noise, on_screen, tones
 
@@ -87,6 +87,8 @@ class Maw(Creature):
     name = "maw"
     about = "The boss of the ice desert. Breaks out of the ice, snaps, and lies there with its jaws open until it sinks back."
     tiles = 3.0
+    # With those of the pipe.
+    colours = 36
     # Its cell before it is halved, and where the hole is in it.
     canvas = (464, (232, 312))
     wide = (39.0, 38.0, 35.0, 33.0, 31.0)
@@ -125,9 +127,23 @@ class Maw(Creature):
         line = spun(pose.line, pose.turn)
         floes(look, self.hole, 30 * pose.ice, 3)
         limb(look, line, self.wide, BODY, lambda seen, share: plated(seen, 21.0, 341, pose.snow), detail=(620, 420), ends=(0.2, 0.6))
+        self.pipe(look, line, pose)
         self.spikes(look, line, pose)
         way = unit(spun([pose.look], pose.turn)[0])
         self.mouth(look, line[-1], way, pose)
+
+    def pipe(self, look, line, pose):
+        """Up its back between the spikes, and out beside its neck."""
+        at = lambda share: np.array([np.interp(share * (len(line) - 1), range(len(line)), line[:, axis]) for axis in range(3)])
+        behind, aside = spun([(-1, 0, 0), (0, 1, 0)], pose.turn)
+        points, outs = [], []
+        for share in (0.30, 0.34, 0.45, 0.60, 0.72, 0.84):
+            along = unit(at(share + 0.05) - at(share - 0.05))
+            out = behind + np.array([0, 0, 0.9 * share])
+            outs.append(unit(out - along * (out @ along)))
+            points.append(at(share) + outs[-1] * (3 + np.interp(share, np.linspace(0, 1, len(self.wide)), self.wide)))
+        points += [points[-1] + aside * 26 + along * 20, points[-1] + aside * 32 + along * 44]
+        burning_pipe(look, points, outs + [outs[-1]] * 2, 7.5, pose)
 
     def spikes(self, look, line, pose):
         """Ice that has grown out of its back."""

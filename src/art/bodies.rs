@@ -1512,6 +1512,27 @@ fn hollow(mut head: Model) -> Model {
     head
 }
 
+/// The pipe that a boss has along its back, burst over the fire in it, as in `creatures.py`. It is whole at
+/// its root and from where it bends away to its open end.
+fn burning_pipe(model: Model, line: &[[f32; 3]], thick: f32) -> Model {
+    let fire = textured(FIRE, Texture::Glowing);
+    let behind = |[x, y, z]: [f32; 3]| [x - thick * 0.85, y, z];
+    let burst: Vec<_> = line[1..line.len() - 2]
+        .iter()
+        .copied()
+        .map(behind)
+        .collect();
+    let end = line[line.len() - 1];
+    model
+        .bent(line, thick, iron(0.3).frosted(0.16))
+        .bent(&burst, thick * 0.42, fire)
+        .lump(
+            [end[0], end[1], end[2] + thick * 0.8],
+            [thick * 0.75, thick * 0.75, thick * 0.4],
+            fire,
+        )
+}
+
 /// A stoker who froze at his work and went on. Too tall, arms down to his shins, spikes for fingers, a jaw that
 /// hangs to his chest, and the fire of the boiler where his heart was.
 fn walker() -> Limbs {
@@ -2627,6 +2648,19 @@ fn maw() -> Limbs {
             model.capsule([-10.0, side, up], [-19.0, side * 2.0, up - 4.0], 1.5, ice)
         })
     });
+    // Up its back between the spikes, and out beside its neck.
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-10.0, 0.0, 3.0],
+            [-14.6, 0.0, 6.0],
+            [-14.0, 0.0, 22.0],
+            [-13.0, 0.0, 40.0],
+            [-12.0, 15.0, 50.0],
+            [-11.0, 20.0, 62.0],
+        ],
+        3.4,
+    );
     let head = Model::body()
         .lump([-1.0, 0.0, 0.0], [10.0, 11.4, 11.4], ice.frosted(0.2))
         .lump([5.4, 0.0, 0.0], [5.0, 8.6, 8.6], blood())
@@ -2869,6 +2903,19 @@ fn tenant() -> Limbs {
         .capsule([-4.0, -9.4, 31.0], [-4.6, -10.0, 40.0], 0.6, wire)
         .capsule([-4.2, -11.6, 37.4], [-4.4, -7.8, 37.4], 0.45, wire)
         .capsule([1.0, 0.0, 30.0], [2.5, 0.0, 37.0], 2.2, iron(0.2));
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-4.0, 1.0, 0.0],
+            [-7.6, 1.0, 2.5],
+            [-7.6, 1.0, 14.0],
+            [-8.0, 1.0, 27.0],
+            [-7.6, 3.0, 32.0],
+            [-6.0, 8.6, 36.0],
+            [-6.0, 9.0, 42.0],
+        ],
+        2.2,
+    );
     // A drum that lies on its side.
     let drum = iron(0.25).frosted(0.3);
     let head = Model::body()

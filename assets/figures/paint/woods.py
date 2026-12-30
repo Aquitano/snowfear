@@ -8,7 +8,7 @@ import flesh
 import kit
 from body import bend, seams, unit
 from colours import BLACK, INK, RAMP
-from creatures import (ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, ICE, LEG, PIPE, SHOULDER, SIDES, SKIRT, Brute, Crawler, Frames, Walker, claws)
+from creatures import (ARM, BOOT, CHEST, EXTRA, FOREARM, HAND, HEAD, ICE, LEG, PIPE, SHOULDER, SIDES, SKIRT, Brute, Crawler, Frames, Walker, burning_pipe, claws)
 from flesh import Bone, bloodied, cloth, ember_glow, frosted, icicles, iron, leather, limb, lit_by_fire, lump, skin, trunk
 from kit import Lying, noise, on_screen, tones
 
@@ -222,6 +222,7 @@ class Icebound(Large, Brute):
         for index, (f, r, u, high, thick) in enumerate(((-15, 0, 38, 36, 8.0), (-13, -15, 36, 34, 7.0), (-13, 15, 36, 30, 7.0), (-20, -7, 24, 30, 6.0), (-20, 8, 24, 27, 6.0))):
             root = bone.at([f, r, u])
             limb(look, [root, bone.at([f - high * 0.55, r * 1.7, u + high])], [thick, thick * 0.9, thick * 0.55, 0.6], PIPE + index, lambda seen, share, index=index: ice(seen, 561 + index, 0.42 + 0.3 * share), detail=(150, 60))
+        burning_pipe(look, bone.at([(-14, 0, -4), (-28, 0, 4), (-32, 0, 16), (-33, 0, 34), (-25, 4, 48), (-18, 12, 60), (-18, 13, 76)]), -bone.axes[0], 5.0, pose)
 
     def arms(self, look, bone, pose):
         for index, side in SIDES:
@@ -279,6 +280,8 @@ class Drowned(Large, Brute):
     name = "drowned"
     about = "The boss of the flooded station. Raises both arms before it slams or sends a swell, and jumps out of the water."
     tiles = 1.6
+    # With those of the pipe.
+    colours = 36
     scale = 1.05
 
     def frames(self):
@@ -309,11 +312,11 @@ class Drowned(Large, Brute):
             ankle = np.array([forward, side * (13.0 + aside), 9.0 + lift])
             hip = hips.at([0, side * 11.0, 0])
             knee, ankle = bend(hip, ankle, [1, side * 0.35, 0.1], 23.0, 21.0)
-            limb(look, [hip, knee, ankle], [14.0, 14.5, 11.0, 12.0, 9.0], LEG + index, lambda seen, share, index=index: self.canvas(seen, 601 + index, share * 0.5))
+            limb(look, [hip, knee, ankle], [14.0, 14.5, 11.0, 12.0, 9.0], LEG + index, lambda seen, share, index=index: self.wet_canvas(seen, 601 + index, share * 0.5))
             foot = Bone(ankle, pose.turn * 0.4 + side * 0.12, pitch)
             lump(look, foot, np.array([4.0, 0, -2.0]), np.array([15.0, 10.0, 8.0]), BOOT + index, lambda seen, around, up, index=index: iron(seen, 605 + index, 0.5, 0.42), nearer=0.6, square=0.7)
 
-    def canvas(self, seen, seed, wet=0.0):
+    def wet_canvas(self, seen, seed, wet=0.0):
         """A diving dress, green from the water and black where it is wet."""
         colours = cloth(seen, seed, "leaf", middle=0.50 - 0.2 * np.asarray(wet))
         slime = seen.mask & (noise(seen.u / 4.5, seen.v / 9.0, seed + 2) + 0.4 * noise(seen.u / 1.6, seen.v / 3.0, seed + 3) > 0.62)
@@ -324,7 +327,7 @@ class Drowned(Large, Brute):
         bone = Bone(pose.hips, pose.turn, pose.lean, pose.tip)
 
         def dress(seen, angle, up):
-            colours = self.canvas(seen, 611, np.clip(0.8 - up / 30, 0, 1))
+            colours = self.wet_canvas(seen, 611, np.clip(0.8 - up / 30, 0, 1))
             belt = np.abs(up - 6) < 4.0
             colours[belt & seen.mask] = leather(seen, 613, 0.55)[belt & seen.mask]
             lead = belt & (np.abs(np.sin(angle * 3.5)) > 0.45)
@@ -345,6 +348,7 @@ class Drowned(Large, Brute):
 
     def pipes(self, look, bone, pose):
         """The hoses. They hang from the back of the helmet to the ground and trail there."""
+        burning_pipe(look, bone.at([(-16, -2, -2), (-29, -2, 6), (-34, -2, 18), (-32, -2, 34), (-24, -5, 45), (-19, -20, 56), (-18, -23, 74)]), -bone.axes[0], 5.0, pose)
         if pose.lies:
             return
         x, y, _ = pose.hips
@@ -359,7 +363,7 @@ class Drowned(Large, Brute):
         for index, side in SIDES:
             shoulder = bone.at([0, side * 25.0, 38])
             elbow, wrist = bend(shoulder, pose.hands[index], pose.elbows[index], 33.0, 32.0)
-            limb(look, [shoulder, elbow], [12.0, 12.5, 10.5, 9.5], ARM + index, lambda seen, share, index=index: self.canvas(seen, 621 + index, 0.2))
+            limb(look, [shoulder, elbow], [12.0, 12.5, 10.5, 9.5], ARM + index, lambda seen, share, index=index: self.wet_canvas(seen, 621 + index, 0.2))
             limb(look, [elbow, wrist], [9.0, 10.5, 8.0, 6.4], FOREARM + index, lambda seen, share, index=index: bloodied(seen, skin(seen, 625 + index, 0.52), 0.1 - share, 627), nearer=0.4)
             cuff = wrist + (elbow - wrist) * 0.25
             limb(look, [cuff, cuff + (elbow - wrist) * 0.12], [9.4, 9.4], HAND + 4 + index, lambda seen, share: tones("gold", np.clip(0.4 + 0.9 * (seen.light - 0.5), 0.02, 0.95)), nearer=1.0, ends=(0.2, 0.2), detail=(70, 70))

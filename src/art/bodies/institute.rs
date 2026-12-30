@@ -238,6 +238,22 @@ fn grown(s: f32) -> Limbs {
             plain(DARK).grimy(0.6),
         );
     }
+    // What splits off it has none.
+    if s == 1.0 {
+        trunk = burning_pipe(
+            trunk,
+            &[
+                [-2.0, 0.0, 3.0],
+                [-6.4, 0.0, 4.6],
+                [-8.0, 0.0, 10.0],
+                [-10.0, 0.0, 17.0],
+                [-9.0, 0.5, 22.5],
+                [-7.0, 6.4, 27.5],
+                [-7.0, 7.4, 34.0],
+            ],
+            2.0,
+        );
+    }
     for side in [-1.0, 1.0] {
         let elbow = at(7.0, side * 15.0, 9.0);
         let wrist = at(19.0, side * 9.0, -2.0);

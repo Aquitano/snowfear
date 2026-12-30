@@ -66,6 +66,19 @@ pub(super) fn smelter() -> Limbs {
         )
         .lump([0.5, 15.4, 22.6], [6.2, 5.6, 6.0], iron(0.4).frosted(0.4))
         .lump([0.5, -15.4, 22.6], [6.2, 5.6, 6.0], iron(0.4).frosted(0.4));
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-9.0, 1.0, -1.0],
+            [-15.6, 1.0, 4.0],
+            [-17.4, 1.0, 10.0],
+            [-17.0, 1.0, 19.0],
+            [-13.6, 2.5, 26.0],
+            [-11.0, 10.0, 30.0],
+            [-10.5, 12.0, 37.0],
+        ],
+        2.5,
+    );
     // The chimney with its cowl.
     let head = Model::body()
         .turned(
@@ -163,6 +176,19 @@ pub(super) fn stargazer() -> Limbs {
             stiff(WINE).frosted(0.4),
         )
         .capsule([0.0, 0.0, 20.0], [1.0, 0.0, 27.0], 1.9, iron(0.2));
+    let trunk = burning_pipe(
+        trunk,
+        &[
+            [-2.0, 0.0, 0.0],
+            [-4.4, 0.0, 3.0],
+            [-4.9, 0.0, 10.0],
+            [-6.4, 0.0, 18.0],
+            [-6.8, 3.0, 19.5],
+            [-7.2, 7.0, 22.0],
+            [-7.4, 7.5, 25.0],
+        ],
+        1.9,
+    );
     // The tube, thicker towards its one eye.
     let mut head = Model::body();
     for (from, to, thick) in [
