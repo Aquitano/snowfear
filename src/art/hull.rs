@@ -11,6 +11,7 @@ use super::{
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
+use crate::train::CARS;
 
 const NEAR: f32 = 69.0;
 const FAR: f32 = -5.0;
@@ -94,17 +95,29 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
 
 /// The hull around what is inside of a car, for somebody who looks in. Its side door is pushed open, or all of
 /// its near side is gone.
-pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
+///
+/// `has_room` says that the room itself stands in it, for the view from the player's eyes. Then the plates stay
+/// under its floor, and the way to the next car is open.
+pub fn open_car(number: u8, lit: bool, has_side: bool, has_room: bool) -> Model {
     let (front, back, top) = (-2.0, CAR + 2.0, 66.0);
-    let hull = [
-        // Below and above, around the windows of the far side, and at both ends.
-        ([FAR, front, 9.0], [NEAR, back, 11.8]),
+    let below = if has_room { 9.7 } else { 11.8 };
+    let mut hull = vec![
+        // Below and above, and around the windows of the far side.
+        ([FAR, front, below - 2.8], [NEAR, back, below]),
         ([FAR, front, top], [NEAR, back, ROOF]),
         ([FAR, front, 9.0], [FAR + 1.0, back, 36.0]),
         ([FAR, front, 54.0], [FAR + 1.0, back, top]),
-        ([FAR, front, 9.0], [64.0, 0.0, top]),
-        ([FAR, CAR, 9.0], [64.0, back, top]),
     ];
+    // Both ends. The room has its own walls there, which end at the bulkhead in front and leave out the last window.
+    if !has_room {
+        hull.push(([FAR, front, 9.0], [64.0, 0.0, top]));
+        hull.push(([FAR, CAR, 9.0], [64.0, back, top]));
+    } else if number == 1 {
+        hull.push(([FAR, -6.0, 9.0], [64.0, -4.2, top]));
+    } else if usize::from(number) == CARS {
+        hull.push(([FAR, CAR, 9.0], [64.0, back, FLOOR + 22.0]));
+        hull.push(([FAR, CAR, FLOOR + 42.0], [64.0, back, top]));
+    }
     let [start, end] = SILL;
     let side = [
         ([64.0, front, 9.0], [NEAR, start - 3.0, top]),
@@ -113,7 +126,13 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
     ];
     let side = side.into_iter().filter(|_| has_side);
     let plates = hull.into_iter().chain(side);
-    let model = plates.fold(undercarriage(), |model, (min, max)| {
+    let below = if has_room {
+        // The bellows are a passage there.
+        Model::new().cuboid([2.0, 2.0, 1.0], [56.0, CAR, 9.0], UNDERSIDE)
+    } else {
+        undercarriage()
+    };
+    let model = plates.fold(below, |model, (min, max)| {
         model.carved(min, max, &[NEAR_CHAMFER, FAR_CHAMFER, TUCK], ARMOUR)
     });
     if !has_side {
@@ -128,7 +147,7 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
 pub fn at_platform(number: u8, lit: bool) -> Model {
     let [start, end] = SILL;
     let light = coach::pilot(number);
-    let mut model = coach::vestibule(open_car(number, lit, true), number, lit).cuboid(
+    let mut model = coach::vestibule(open_car(number, lit, true, false), number, lit).cuboid(
         [NEAR + 5.0, start, 6.5],
         [NEAR + 10.0, end, 7.5],
         HAZARD,

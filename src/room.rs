@@ -562,11 +562,15 @@ pub fn show_parts(
     run: Res<Run>,
     outlook: Res<Outlook>,
     own: Res<Own>,
-    eyes: Res<crate::eyes::Eyes>,
+    (eyes, gaze): (Res<crate::eyes::Eyes>, Res<crate::eyes::Gaze>),
     mut hull: Local<Option<[f32; CARS]>>,
     mut parts: Query<(&Shown, &mut Visibility, Option<&mut Sprite>)>,
 ) {
-    let inside = own.player.aboard && outlook.0.is_none();
+    let is_aboard = match *eyes {
+        crate::eyes::Eyes::Above => own.player.aboard,
+        crate::eyes::Eyes::Own => gaze.is_aboard(&own),
+    };
+    let inside = is_aboard && outlook.0.is_none();
     let car = car_at(own.tile.y);
     // Let the roof over the step dissolve first, then the neighbouring
     // carriages. The floor is there throughout, even on an immediate

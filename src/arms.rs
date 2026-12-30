@@ -380,6 +380,22 @@ impl Bullet {
         self.by == Some(who)
     }
 
+    /// Whether it is one of many that a scattergun fires at once.
+    pub fn is_shot(&self) -> bool {
+        self.fades.is_some()
+    }
+
+    /// The colour of the trace that it leaves in the air, seen from close by.
+    pub fn trace(&self) -> Vec3 {
+        match self.trick {
+            _ if self.is_theirs || self.is_hot => Vec3::new(1.0, 0.33, 0.08),
+            Trick::Chills => Vec3::new(0.3, 0.75, 1.0),
+            Trick::Jumps => Vec3::new(0.35, 0.5, 1.0),
+            Trick::Bounces(..) => Vec3::new(0.75, 0.86, 1.0),
+            _ => Vec3::new(1.0, 0.58, 0.16),
+        }
+    }
+
     /// Which way it flies.
     pub fn way(&self) -> Vec2 {
         self.velocity.normalize_or(Vec2::X)

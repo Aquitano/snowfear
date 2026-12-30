@@ -65,6 +65,7 @@ struct Lighting {
     // How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: vec4<f32>,
     // The gorge under the bridge: where its far and its near edge are along the line, and how deep it is.
+    // And how much of the mist outside one sees out of the train.
     gorge: vec4<f32>,
     // The numbers of the lamps whose light can show: outside, under a roof, and those with a halo. Behind them how
     // many of each there are. The fourth count is the number of crew figures.
@@ -1338,15 +1339,27 @@ fn drifting_snow(place: vec2<f32>) -> f32 {
 // The mist gets thinner with the height, by two thirds each time it has risen this far.
 const MIST: f32 = 17.0;
 
-// How much of what is behind it the mist hides.
-fn mist_before(ray: vec3<f32>, depth: f32) -> f32 {
+// Where a ray comes into the cars, which are one long box, and where it leaves them. The first is negative for
+// whoever stands in there, and larger if it does not meet them.
+fn through_the_cars(eye: vec3<f32>, ray: vec3<f32>) -> vec2<f32> {
+    let safe = select(ray, vec3<f32>(0.0001), abs(ray) < vec3<f32>(0.0001));
+    let low = (vec3<f32>(0.0, 0.0, FLOOR) - eye) / safe;
+    let high = (vec3<f32>(2.0 * MIDDLE_OF_CAR, TRAIN_END, CEILING) - eye) / safe;
+    let enters = min(low, high);
+    let leaves = max(low, high);
+    return vec2<f32>(max(enters.x, max(enters.y, enters.z)), min(leaves.x, min(leaves.y, leaves.z)));
+}
+
+// How much of what is behind it the mist hides. It begins at so much of the way.
+fn mist_before(ray: vec3<f32>, depth: f32, begins: f32) -> f32 {
+    let eye = lighting.eye.xyz + ray * begins;
     // It lies on the ground, and one looks through it into the gorge.
-    let to_ground = select(NEVER, max(lighting.eye.z, 0.0) / max(-ray.z, 0.001), ray.z < 0.0);
-    let far = min(min(depth, 700.0), to_ground);
+    let to_ground = select(NEVER, max(eye.z, 0.0) / max(-ray.z, 0.001), ray.z < 0.0);
+    let far = min(min(max(depth - begins, 0.0), 700.0), to_ground);
     let falls = ray.z / MIST;
     let climbs = select((1.0 - exp(-falls * far)) / falls, far, abs(falls * far) < 0.001);
-    let way = exp(-max(lighting.eye.z, 0.0) / MIST) * climbs;
-    let middle = lighting.eye.xy + ray.xy * min(far, 260.0) * 0.7;
+    let way = exp(-max(eye.z, 0.0) / MIST) * climbs;
+    let middle = eye.xy + ray.xy * min(far, 260.0) * 0.7;
     let cloud = grain_at((middle - lighting.wind.xy * 0.6) / vec2<f32>(54.0, 90.0));
     let thick = (0.0012 + 0.0035 * lighting.wind.z + 0.008 * lighting.wind.w) * (0.3 + 1.4 * cloud);
     return 1.0 - exp(-way * thick);
@@ -1391,14 +1404,9 @@ fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3
     let looks = select(16, 28, is_above);
     let dots = mix(0.5, dots_at(pixel), select(0.58, 1.0, is_above));
     var found = vec3<f32>(0.0);
-    // The cars are one long box.
-    let safe = select(ray, vec3<f32>(0.0001), abs(ray) < vec3<f32>(0.0001));
-    let to_low = (vec3<f32>(0.0, 0.0, FLOOR) - eye) / safe;
-    let to_high = (vec3<f32>(2.0 * MIDDLE_OF_CAR, TRAIN_END, CEILING) - eye) / safe;
-    let enters = min(to_low, to_high);
-    let leaves = max(to_low, to_high);
-    let begins = max(max(enters.x, enters.y), max(enters.z, 0.0));
-    let ends = min(min(leaves.x, leaves.y), min(leaves.z, min(depth, 220.0)));
+    let cars = through_the_cars(eye, ray);
+    let begins = max(cars.x, 0.0);
+    let ends = min(cars.y, min(depth, 220.0));
     let sun = lighting.beam_from.xyz;
     if ends > begins && any(lighting.beam.rgb > vec3<f32>(0.02)) {
         let stride = (ends - begins) / f32(looks);
@@ -1663,14 +1671,17 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     // Lit air around the lamps, as far as nothing is in front of it.
     let depth = select(here.far, NEVER, here.far == 0.0);
     if here.kind != HANDS {
-        let is_outside = lighting.eye.x < 0.0 || lighting.eye.x > 2.0 * MIDDLE_OF_CAR || lighting.eye.y < 0.0;
-        if is_outside {
-            color = mix(
-                color,
-                air_far_away(),
-                mist_before(ray, depth) * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w,
-            );
+        // There is no mist in the cars, but before them and behind them, so that nothing changes on the way through the
+        // open door. On the ride the windows stay clear.
+        var cars = through_the_cars(lighting.eye.xyz, ray);
+        if cars.x >= cars.y || cars.y <= 0.0 {
+            cars = vec2<f32>(NEVER);
         }
+        let is_in_there = cars.x < 0.0;
+        let before = mist_before(ray, min(depth, max(cars.x, 0.0)), 0.0);
+        let behind = mist_before(ray, depth, cars.y) * select(1.0, lighting.gorge.w, is_in_there);
+        let mist = 1.0 - (1.0 - before) * (1.0 - behind);
+        color = mix(color, air_far_away(), mist * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w);
         color += lit_air(lighting.eye.xyz, ray, depth, pixel) * vec3<f32>(1.18, 1.16, 1.08);
     }
     for (var nth = 0; nth < i32(lighting.shown_count.z); nth++) {

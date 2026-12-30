@@ -28,7 +28,7 @@ pub enum Line {
 }
 
 const REACHED: Color = Color::srgb(0.72, 0.44, 0.4);
-const TOO_FAR: Color = Color::srgb(0.55, 0.57, 0.61);
+pub const TOO_FAR: Color = Color::srgb(0.55, 0.57, 0.61);
 
 pub struct OutlinePlugin;
 

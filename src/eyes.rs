@@ -29,6 +29,7 @@ use crate::{
     ride::Ride,
     run::{Run, Screen},
     steps::{Clock, SECONDS},
+    train::TRAIN_WIDTH,
     view::{Mood, Outlook, WorldCamera, canvas_size},
 };
 
@@ -101,6 +102,16 @@ impl Gaze {
         let angles = Vec2::new(yaw.sin().atan2(yaw.cos()), pitch);
         bevy::input::mouse::MouseMotion {
             delta: angles.clamp_length_max(0.085) * (-1. / TURNS),
+        }
+    }
+
+    /// Whether the head is in the train. In a side door it comes after the body, and what one sees must not change
+    /// before it is through the wall.
+    pub fn is_aboard(&self, own: &Own) -> bool {
+        let beyond = self.eyes.x - TRAIN_WIDTH;
+        match self.away == 0.0 && beyond.abs() < 0.8 && own.player.leap.is_none() {
+            true => beyond < 0.15,
+            false => own.player.aboard,
         }
     }
 

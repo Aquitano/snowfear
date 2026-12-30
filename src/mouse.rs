@@ -24,6 +24,7 @@ use crate::{
     iso::{Layer, Pos, by_place, project, set_place, unproject},
     loot::Rich,
     menu::Menu,
+    outline::TOO_FAR,
     own::Own,
     player::Player,
     room::Item,
@@ -39,6 +40,8 @@ pub const CHEST: f32 = 18.0;
 /// The pointer means a body this close to it, in pixels of the world for each tile of its girth.
 const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
+/// What gives something when it is hit gets its line from so far away, in tiles.
+const SHOWS_WITHIN: f32 = 9.0;
 /// The stove before the first coal, when its line comes and goes.
 const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 /// The line around a copy, while it slips.
@@ -356,6 +359,7 @@ fn mark(
     menu: Res<Menu>,
     actions: Query<(Entity, &Action)>,
     items: Query<&Item>,
+    (aim, rich): (Res<Aim>, Query<&Pos, (With<Rich>, Without<Mark>)>),
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
     mut looked_for: Local<f32>,
@@ -394,9 +398,16 @@ fn mark(
             .filter(|(_, action)| **action == Action::Stove);
         stoves.next().map(|(entity, _)| entity)
     };
+    // What one can break shows that before one is close enough for a blow.
+    let far = (aim.on.iter().copied()).find(|entity| {
+        rich.get(*entity)
+            .is_ok_and(|at| at.tile.distance(own.tile) < SHOWS_WITHIN)
+    });
+    let is_far = own.target.entity.is_none() && far.is_some();
     let target = own
         .target
         .entity
+        .or(far)
         .or_else(|| stove().filter(|_| calls))
         // A blueprint glows by itself.
         .filter(|_| is_shown && own.target.action != Some(Action::Plan));
@@ -428,6 +439,7 @@ fn mark(
     }
     let glows = 0.5 + 0.5 * (time.elapsed_secs() * 3.5).sin();
     let color = match (calls, slips) {
+        _ if is_far => TOO_FAR,
         (true, _) => MARK.mix(&CALLS, glows),
         (_, true) => SLIPS,
         _ => MARK,
@@ -467,6 +479,7 @@ mod tests {
             .insert_resource(State::new(Screen::Playing))
             .init_resource::<Opening>()
             .init_resource::<Menu>()
+            .init_resource::<Aim>()
             .init_resource::<Assets<Image>>()
             .init_resource::<Marked>()
             .add_systems(Update, mark);

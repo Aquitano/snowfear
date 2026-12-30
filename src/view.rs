@@ -239,7 +239,8 @@ struct Lighting {
     above: Vec4,
     /// How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: Vec4,
-    /// The gorge under the bridge: where its far and its near edge are along the line, and how deep it is.
+    /// The gorge under the bridge: where its far and its near edge are along the line, and how deep it is. And
+    /// how much of the mist outside one sees out of the train, 0 to 1.
     gorge: Vec4,
     /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
     shown: [Vec4; MAX_LAMPS],
@@ -783,7 +784,12 @@ fn shine(
     camera: Single<&Transform, With<WorldCamera>>,
     deep_camera: Single<(&Transform, &Projection), (With<EyeCamera>, Without<WorldCamera>)>,
     mut materials: ResMut<Assets<LightMaterial>>,
-    (mut used_to_the_dark, mut weather_open, mut drift): (Local<f32>, Local<f32>, Local<Vec2>),
+    (mut used_to_the_dark, mut weather_open, mut mist_inside, mut drift): (
+        Local<f32>,
+        Local<f32>,
+        Local<f32>,
+        Local<Vec2>,
+    ),
 ) {
     /// Seconds until one sees in a house what there is.
     const GETS_USED: f32 = 0.7;
@@ -809,9 +815,13 @@ fn shine(
     let lighting = &mut material.lighting;
     lighting.warnings.gather(&ground, signals);
     lighting.glaze.bring_along(ground.stop, motion.stop_offset);
+    let mist_wanted = f32::from(u8::from(ground.is_door_open));
+    let mist_step = time.delta_secs() / 1.5;
+    *mist_inside += (mist_wanted - *mist_inside).clamp(-mist_step, mist_step);
     lighting.gorge = motion.bridge.map_or(Vec4::ZERO, |bridge| {
         Vec4::new(bridge.far_end() * 16.0, bridge.y * 16.0, DEEP, 0.0)
     });
+    lighting.gorge.w = *mist_inside;
     let Sky {
         fill, beam, from, ..
     } = mood.sky;

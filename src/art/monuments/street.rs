@@ -154,7 +154,6 @@ pub(in crate::art) fn lantern(part: Street) -> Option<Model> {
 
 fn lamp(part: Street) -> Model {
     use Street::*;
-    let red = textured(FLARE, Texture::Glowing);
     let blue = textured(COLD_LIGHT, Texture::Glowing);
     let mut m = Model::new()
         .shadow([0., 0.], [6., 6.])
@@ -208,7 +207,10 @@ fn lamp(part: Street) -> Model {
         }
         Deco | Marquee => {
             let z = if part == Deco { 52. } else { 46. };
-            let glass = if part == Deco { LIGHT } else { red };
+            let glass = match part {
+                Deco => LIGHT,
+                _ => textured(AMBER, Texture::Glowing),
+            };
             m = m
                 .cuboid([-2., -2., 7.], [2., 2., z + 12.], SLATE)
                 .cuboid([-4., -4., z - 10.], [4., 4., z + 10.], glass)

@@ -999,7 +999,7 @@ fn all_models() -> Vec<(Look, Model)> {
                 is_open: is_on,
                 is_heavy,
             };
-            models.push((look, station::door(along_x, is_on, is_heavy)));
+            models.push((look, station::door(along_x, is_on, is_heavy, 0.0)));
         }
     }
     monuments::include(&mut models);
