@@ -366,8 +366,8 @@ fn spawn_list(
                 spawn_title(room, font, choices, legacy);
                 return;
             }
-            // Seven rows, the progress header and both skill notes must fit at 640 × 360.
-            let (padding, gap) = if kind == MenuKind::Legacy {
+            // The skill book and the settings have seven rows each and must fit at 640 × 360.
+            let (padding, gap) = if matches!(kind, MenuKind::Legacy | MenuKind::Settings { .. }) {
                 (10, 4.0)
             } else {
                 (14, 8.0)
@@ -404,6 +404,8 @@ fn spawn_list(
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
                     _ if kind == MenuKind::Lands => (14.0, 1.0),
+                    // As high as the bars.
+                    _ if matches!(kind, MenuKind::Settings { .. }) => (16.0, 2.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
