@@ -177,12 +177,17 @@ fn from_afar(world: &mut World, who: Option<Entity>, happens: impl FnOnce(&mut W
     };
     let mut elsewhere = world.resource_mut::<Messages<CueAt>>();
     for By(cue, _) in theirs.iter_current_update_messages() {
-        // Nobody hears somebody else turn a page.
-        let is_a_page = matches!(
+        // Nobody hears somebody else turn a page, or the alarm of somebody else's needle.
+        let is_their_own = matches!(
             cue,
-            Cue::MenuOpen | Cue::MenuClose | Cue::MenuMove | Cue::MenuConfirm | Cue::MenuRefuse
+            Cue::MenuOpen
+                | Cue::MenuClose
+                | Cue::MenuMove
+                | Cue::MenuConfirm
+                | Cue::MenuRefuse
+                | Cue::NeedleFalls
         );
-        if is_a_page {
+        if is_their_own {
             continue;
         }
         elsewhere.write(CueAt { cue: *cue, tile });

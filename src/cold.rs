@@ -113,6 +113,9 @@ pub struct Exposure {
     been_in: [bool; CARS],
 }
 
+/// Out of a hundred. From here on somebody who freezes again is warned again.
+const WELL_OVER: f32 = 45.0;
+
 pub fn feel_the_cold(
     time: Res<Time>,
     ground: Res<Ground>,
@@ -132,6 +135,8 @@ pub fn feel_the_cold(
     let (player, pos, mut exposure) = player.into_inner();
     if run.me.fallen.is_some() {
         exposure.per_second = 0.0;
+        // Whoever is pulled up again is warned again.
+        exposure.worst = Stage::Warm;
         return;
     }
     let chill = match run.journey {
@@ -225,6 +230,7 @@ pub fn feel_the_cold(
         );
     }
     let is_ridden = run.me.rider.is_some();
+    let is_warm_here = exposure.per_second >= 0.0;
     if is_ridden {
         exposure.per_second = chills(exposure.per_second, run.warmth_share());
     }
@@ -247,6 +253,8 @@ pub fn feel_the_cold(
     }
     if run.me.warmth <= 0.0 {
         cues.write(by(Cue::Collapse));
+        // The sickbed may catch them, and then there is no time on the ground.
+        exposure.worst = Stage::Warm;
         run.fall(Ending::Frozen);
         return;
     }
@@ -254,11 +262,16 @@ pub fn feel_the_cold(
     // Whoever has got well over a mark can fall below it again. At its edge it is said only once.
     exposure.worst = match stage {
         Stage::Warm => Stage::Warm,
+        Stage::Chilled if run.warmth_share() > WELL_OVER => exposure.worst.min(Stage::Chilled),
         Stage::Chilled => exposure.worst.min(Stage::Freezing),
         Stage::Freezing | Stage::Numb => exposure.worst,
     };
     // Who believes in a fire that is none hears of it as soon as the needle falls.
     if stage <= exposure.worst || run.me.lie > 0.0 {
+        return;
+    }
+    // What sits on their back leaves them just enough, so beside a good stove nobody is dying of it.
+    if stage == Stage::Numb && is_ridden && is_warm_here {
         return;
     }
     exposure.worst = stage;

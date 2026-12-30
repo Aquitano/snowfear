@@ -18,6 +18,7 @@ use crate::{
     menu::Menu,
     own::Own,
     party::Party,
+    player::Player,
     run::{Run, SEATS, Screen},
 };
 
@@ -164,6 +165,7 @@ pub fn point_to_the_friends(
     menu: Res<Menu>,
     screen: Res<State<Screen>>,
     sight: Sight,
+    players: Query<&Player>,
     mut labels: Query<(
         &Whereabouts,
         &mut UiTransform,
@@ -181,6 +183,9 @@ pub fn point_to_the_friends(
     >,
 ) {
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
+    let is_down = run
+        .person(own.player.who)
+        .is_none_or(|it| it.fallen.is_some());
     let half = sight.half();
     let mut placed: Vec<Rect> = instruments
         .iter()
@@ -199,8 +204,12 @@ pub fn point_to_the_friends(
             .iter()
             .find(|(other, _)| other == who && !run.is_gone(*who));
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
-        // They do not see it themselves.
-        let is_ridden = run.person(*who).is_some_and(|it| it.rider.is_some());
+        // They do not see it themselves. It is said to whoever can get at it.
+        let is_ridden = run.person(*who).is_some_and(|it| it.rider.is_some())
+            && !is_down
+            && players
+                .iter()
+                .any(|it| it.who == *who && it.aboard == own.player.aboard);
         let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
             let up = match *sight.eyes {
                 // Over what looks over their shoulder.

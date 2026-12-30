@@ -2143,6 +2143,47 @@ fn whoever_freezes_is_warned_once_for_each_fall() {
 }
 
 #[test]
+fn whoever_is_pulled_up_is_warned_again() {
+    let mut game = Game::with_so_many(2);
+    game.set_off();
+    game.wait_until(20.0, |game| game.is_in_control());
+    game.arrive_late(Stop::Halt);
+    game.clear_the_deck();
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    let warning = |game: &mut Game, share: f32| {
+        game.run().me.warmth = game.run().max_warmth() * share / 100.0;
+        game.0.insert_resource(Banner::default());
+        game.wait(0.3);
+        let banner = game.0.world().resource::<Banner>();
+        let bad = banner.of(0).filter(|it| it.is_bad);
+        bad.map(|it| it.title.clone())
+    };
+    assert!(warning(&mut game, 14.0).is_some());
+    game.run().fall(Ending::Frozen);
+    game.wait(0.3);
+    game.run().me.fallen = None;
+    assert!(warning(&mut game, 34.0).is_some());
+}
+
+#[test]
+fn beside_a_good_stove_nobody_is_dying_of_what_sits_on_their_back() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.run().fire = Fire::burning(90.0);
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    game.run().me.warmth = 30.0;
+    game.wait(0.3);
+    game.run().saddle();
+    game.0.insert_resource(Banner::default());
+    game.run().me.warmth = 15.5;
+    game.wait(2.0);
+    let share = game.run().warmth_share();
+    assert!(share < 15.5, "{share}");
+    let banner = game.0.world().resource::<Banner>();
+    assert!(banner.of(0).is_none_or(|it| !it.is_bad));
+}
+
+#[test]
 fn the_settings_lead_back_to_where_it_was_opened() {
     for (mut game, behind) in [
         (Game::at_the_title(), MenuKind::Title),
