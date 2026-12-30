@@ -125,7 +125,7 @@ fn whole(look: Look) -> Option<Shell> {
         Look::Bollard(land, across) => monuments::cover(land, across, true),
         Look::Street(kind) => monuments::lantern(kind)?,
         Look::Monument(stops::Stop::Halt) => monuments::red_kiln(),
-        Look::Custodian(frame, worn, direction) => custodian::up_close(frame, worn, direction),
+        Look::Custodian(frame, worn, direction) => custodian::model(frame, worn, direction, true),
         Look::Gun(gun) => return Some(arsenal::whole_gun(gun)),
         Look::Tree(seed) => return Some(grove::tree(seed)),
         Look::Frozen(Frozen::Dune { large }) => ice::dune(large, true),

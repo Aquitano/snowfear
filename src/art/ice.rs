@@ -105,28 +105,20 @@ pub(super) fn dune(large: bool, close: bool) -> Model {
         let at = Vec2::new(x, y) * size;
         let [deep, long] = [19.0, 25.0].map(|half| half * size * share);
         let high = 13.0 * size.sqrt() * share;
+        let snow = DUNE.stained_from(index as f32 * 37.0);
         // Its crest lies closer to the lee, and runs down to both ends.
         let crest = [at.x + deep * 0.35, at.y, high];
         if close {
             // A long shallow slope runs up to the lip. The next wave of
             // snow curls around its foot, lower and a little further on.
-            let snow = DUNE.stained_from(index as f32 * 37.);
-            model = model
-                .ellipsoid(
-                    [at.x, at.y, -high * 0.74],
-                    [deep * 1.13, long * 1.1, high * 1.51],
-                    snow,
-                )
-                .ellipsoid(
-                    [crest[0], at.y - long * 0.13, -high * 0.22],
-                    [deep * 0.52, long * 0.81, high * 1.2],
-                    snow,
-                )
-                .ellipsoid(
-                    [at.x + deep * 0.4, at.y + long * 0.48, -high * 0.32],
-                    [deep * 0.61, long * 0.54, high * 0.77],
-                    snow,
-                );
+            for ([x, y, z], [wide, far, up]) in [
+                ([0., 0., -0.74], [1.13, 1.1, 1.51]),
+                ([0.35, -0.13, -0.22], [0.52, 0.81, 1.2]),
+                ([0.4, 0.48, -0.32], [0.61, 0.54, 0.77]),
+            ] {
+                let middle = [at.x + deep * x, at.y + long * y, high * z];
+                model = model.ellipsoid(middle, [deep * wide, long * far, high * up], snow);
+            }
             continue;
         }
         model = model.carved(
@@ -139,7 +131,7 @@ pub(super) fn dune(large: bool, close: bool) -> Model {
                 cut([-0.1, -high / (long * 0.95), 1.0], crest),
                 cut([0.5, 0.6, 1.4], [crest[0], at.y + long * 0.35, high * 0.72]),
             ],
-            DUNE.stained_from(index as f32 * 37.0),
+            snow,
         );
     }
     model

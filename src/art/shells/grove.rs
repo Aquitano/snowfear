@@ -27,10 +27,8 @@ impl Sprig {
             for y in -width..=width {
                 for x in -width..=width {
                     let p = at.as_ivec2() + IVec2::new(x, y);
-                    if p.min_element() < 2 || (CELL.as_ivec2() - p).min_element() < 3 {
-                        continue;
-                    }
-                    if x * x + y * y > (radius * radius) as i32 {
+                    let is_edge = p.min_element() < 2 || (CELL.as_ivec2() - p).min_element() < 3;
+                    if is_edge || x * x + y * y > (radius * radius) as i32 {
                         continue;
                     }
                     let n = 4 * (p.y * CELL.x as i32 + p.x) as usize;

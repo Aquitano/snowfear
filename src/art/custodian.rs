@@ -82,12 +82,9 @@ pub(super) fn folded() -> Model {
     model(Frame::Folded, 0, 3, false)
 }
 
-pub(super) fn up_close(frame: Frame, worn: u8, direction: u8) -> Model {
-    model(frame, worn, direction, true)
-}
-
 /// `worn` is 1 once its plates are gone on one side, and 2 when an arm hangs and its heart shows.
-fn model(frame: Frame, worn: u8, direction: u8, close: bool) -> Model {
+/// `close` adds what only shows up at eye level.
+pub(super) fn model(frame: Frame, worn: u8, direction: u8, close: bool) -> Model {
     let front = Vec2::from_angle(FRAC_PI_4 * f32::from(direction));
     let local = |x: f32, y: f32, z| (front * x + front.perp() * y).extend(z);
     let folded = frame == Frame::Folded;
@@ -236,13 +233,8 @@ fn model(frame: Frame, worn: u8, direction: u8, close: bool) -> Model {
             .cylinder(disk(15.7), 2, 18.1, 0.81, ROD);
         for i in 0..12 {
             let (s, c) = (TAU * i as f32 / 12.).sin_cos();
-            m = m.cylinder(
-                local(15. * c, 15. * s, low + 15.).into(),
-                2,
-                1.04,
-                13.,
-                CAST,
-            );
+            let foot = local(15. * c, 15. * s, low + 15.).into();
+            m = m.cylinder(foot, 2, 1.04, 13., CAST);
         }
     }
     m = match worn {
