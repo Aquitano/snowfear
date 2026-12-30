@@ -218,20 +218,22 @@ pub fn defend(
                 let delta = to - pos.tile;
                 let distance = delta.length();
                 let way = delta.normalize_or(Vec2::Y);
-                unit.facing = way;
                 if distance > range || !arena.ground.is_clear(pos.tile, to) {
                     unit.go_to(&arena.ground, &mut pos, to, speed, dt);
                     unit.perform_as(Act::Walk, 0.12);
                     continue;
                 }
+                unit.facing = way;
                 if guard.clock > 0. {
-                    if breed == Breed::Skimmer {
-                        let s = if guard.count.is_multiple_of(2) {
-                            1.
-                        } else {
-                            -1.
-                        };
-                        let strafe = way.perp() * s * dt * unit.walk_speed(2.);
+                    let s = if guard.count.is_multiple_of(2) {
+                        1.
+                    } else {
+                        -1.
+                    };
+                    let strafe = way.perp() * s * dt * unit.walk_speed(2.);
+                    let there = arena.ground.slide(pos.tile, strafe, false);
+                    // Behind a corner it would only have to come back.
+                    if breed == Breed::Skimmer && arena.ground.is_clear(there, to) {
                         unit.go(&arena.ground, &mut pos, strafe);
                         unit.perform_as(Act::Walk, 0.12);
                     } else {

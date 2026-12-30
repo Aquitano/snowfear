@@ -456,7 +456,7 @@ impl Ground {
     }
 
     /// Sweep the square body along the segment. A gap wide enough for a shot may catch a shoulder.
-    fn can_walk_to(&self, from: Vec2, to: Vec2, aboard: bool) -> bool {
+    pub fn can_walk_to(&self, from: Vec2, to: Vec2, aboard: bool) -> bool {
         let low = (from.min(to) - BODY).floor().as_ivec2();
         let high = (from.max(to) + BODY).floor().as_ivec2();
         let hits = |solid: Rect| meets(from, to, solid.inflate(BODY)).is_some();
