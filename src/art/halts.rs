@@ -44,6 +44,17 @@ impl Ruin {
         }
     }
 
+    /// A wall along the platform would stand in front of the open car if it were any higher.
+    fn height(self, arms: u8) -> f32 {
+        let height = self.masonry(0.0).height;
+        if arms & (TO_LEFT | TO_RIGHT) == 0 || arms & TO_BACK != 0 {
+            height.min(62.0)
+        } else {
+            height
+        }
+    }
+
+    /// Where a window begins and ends.
     fn opening(self, height: f32) -> (f32, f32) {
         match self {
             Ruin::Shop => (7.0, height * 0.72),
@@ -109,11 +120,6 @@ impl Ruin {
     }
 }
 
-/// One tile of a wall, as an arm to every side on which it goes on.
-pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
-    build_wall(ruin, arms, kind, worn, false)
-}
-
 /// Restore the walls taken down for the view from above.
 pub fn whole_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     let kind = match kind {
@@ -121,10 +127,15 @@ pub fn whole_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
         WallKind::Low => WallKind::Plain,
         other => other,
     };
-    build_wall(ruin, arms, kind, worn, true)
+    let built = wall(ruin, arms, kind, worn);
+    match ruin {
+        Ruin::Gallery | Ruin::Glass => built,
+        _ => weather::trim(built, ruin, arms, kind, worn),
+    }
 }
 
-fn build_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8, whole: bool) -> Model {
+/// One tile of a wall, as an arm to every side on which it goes on.
+pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     if ruin == Ruin::Gallery {
         return super::pit::wall(arms, kind == WallKind::Low, worn);
     }
@@ -132,17 +143,9 @@ fn build_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8, whole: bool) -> Mo
         return glass_wall(arms, kind == WallKind::Low, worn);
     }
     let Masonry {
-        face,
-        core,
-        dado,
-        height,
+        face, core, dado, ..
     } = ruin.masonry(worn as f32 * 64.0);
-    // A wall along the platform would stand in front of the open car if it were any higher.
-    let height = if arms & (TO_LEFT | TO_RIGHT) == 0 || arms & TO_BACK != 0 {
-        height.min(62.0)
-    } else {
-        height
-    };
+    let height = ruin.height(arms);
     let mut rng = fastrand::Rng::with_seed(worn as u64 * 11 + arms as u64);
     let is_straight = |along: u8| arms == along;
     let runs_along_x = is_straight(TO_LEFT | TO_RIGHT);
@@ -152,7 +155,7 @@ fn build_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8, whole: bool) -> Mo
     let place = |a: f32, b: f32, z: f32| {
         if runs_along_x { [a, b, z] } else { [b, a, z] }
     };
-    let built = match kind {
+    match kind {
         WallKind::Window if runs_along_x || runs_along_y => {
             // Whoever has something to sell wants it to be seen.
             let (sill, lintel) = ruin.opening(height);
@@ -281,11 +284,6 @@ fn build_wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8, whole: bool) -> Mo
             }
             model
         }
-    };
-    if whole {
-        weather::trim(built, ruin, arms, kind, worn, height)
-    } else {
-        built
     }
 }
 
