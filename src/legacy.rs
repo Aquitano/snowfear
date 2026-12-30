@@ -2,6 +2,7 @@
 //! the train behind.
 
 mod progress;
+pub mod rack;
 pub use progress::Progress;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -206,7 +207,7 @@ impl Legacy {
 }
 
 #[cfg(target_arch = "wasm32")]
-const KEY: &str = "snowfear-train-behind";
+const KEY: &str = "snowfear-proto-weapons";
 
 /// What the browser keeps for this page.
 #[cfg(target_arch = "wasm32")]

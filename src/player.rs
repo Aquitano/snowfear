@@ -557,6 +557,8 @@ pub fn hurt(
     player.spared = 0.55;
     let is_padded = toll == Toll::Strangers && run.has_made(Recipe::Coat);
     let damage = damage * if is_padded { COAT_TAKES } else { 1.0 };
+    let is_struck = toll == Toll::Strangers;
+    let damage = damage * if is_struck { run.brutality() } else { 1.0 };
     run.lose(damage, toll);
     player.dazed = player.dazed.max(0.16);
     player.shove += push;

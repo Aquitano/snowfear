@@ -1209,8 +1209,12 @@ impl Stranger {
     }
 
     /// An ice lance has gone through it.
-    pub fn chill(&mut self) {
-        self.chilled = 4.0;
+    pub fn chill(&mut self, seconds: f32) {
+        self.chilled = seconds;
+    }
+
+    pub fn is_chilled(&self) -> bool {
+        self.chilled > 0.0
     }
 
     /// The frost trap and the reversed field slow pursuit. Already marked

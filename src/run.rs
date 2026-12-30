@@ -16,6 +16,7 @@ use crate::{
     rival::Rival,
     station::Station,
     stops::{BossKind, Land, Stop, boss_kind},
+    strangers::Stranger,
     throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     trophies::Feats,
@@ -33,6 +34,13 @@ const FIRST_HOUR: f32 = 9.0;
 const BAG: usize = 10;
 /// Tiles per second.
 const WALKS: f32 = 3.75;
+const TOUGH_FROM: f32 = 1.3;
+const TOUGHER_EACH: f32 = 0.2;
+const TOUGHEST: f32 = 3.5;
+/// A boss is so much tougher, which every upgrade of a weapon makes up for.
+const BOSS_IS_TOUGHER: f32 = 1.4;
+const BRUTAL_EACH: f32 = 0.12;
+const MOST_BRUTAL: f32 = 2.2;
 /// Tiles per second lost for each thing in the bag.
 const LOAD_DRAG: f32 = 0.085;
 pub const SLOTS: usize = 3;
@@ -235,6 +243,8 @@ pub struct Person {
     /// Pieces they have picked up out there, for the embers these are worth.
     pub hauled: u32,
     pub perks: Vec<Perk>,
+    /// How often each weapon of theirs has been upgraded between the rounds.
+    pub forged: crate::legacy::rack::Levels,
     /// Things to learn that they have not chosen yet.
     pub lessons: u32,
     /// What they can choose from now, and what it was the last time.
@@ -275,6 +285,7 @@ impl Default for Person {
             level: 1,
             embers: 0,
             hauled: 0,
+            forged: default(),
             perks: Vec::new(),
             lessons: 0,
             cards: Vec::new(),
@@ -634,6 +645,7 @@ impl Run {
 
     pub fn start_with(&mut self, progress: Progress) {
         self.me.perks = progress.starting_skills();
+        self.me.forged = progress.rack.levels();
         self.me.warmth = self.max_warmth();
         if !self.tries.started_late {
             self.me.lessons = u32::from(self.legacy.rounds > 0 && self.me.perks.is_empty());
@@ -1083,6 +1095,18 @@ impl Run {
         tolls
     }
 
+    /// How much more everybody out there takes, and how much harder they strike, the further the train is.
+    pub fn toughness(&self, other: &Stranger) -> f32 {
+        if other.is_boss() {
+            return BOSS_IS_TOUGHER;
+        }
+        (TOUGH_FROM + TOUGHER_EACH * self.trips as f32).min(TOUGHEST)
+    }
+
+    pub fn brutality(&self) -> f32 {
+        (1.0 + BRUTAL_EACH * self.trips as f32).min(MOST_BRUTAL)
+    }
+
     /// What one blow with the bar does.
     pub fn blow(&self) -> f32 {
         let edge = if self.has_made(Recipe::Edge) {
@@ -1092,7 +1116,8 @@ impl Run {
         };
         let has_spike = self.me.gun().is_some_and(|held| held.has(Part::Spike));
         let spike = if has_spike { 4.0 } else { 0.0 };
-        (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32)
+        let forged = crate::legacy::rack::harm(self.me.forged[0]);
+        (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32) * forged
     }
 
     pub fn take_gun(&mut self, gun: Gun) {

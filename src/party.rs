@@ -429,7 +429,8 @@ impl Party {
             .map_or(run.legacy.progress, |(own, _)| own.progress)
     }
 
-    pub fn toggle_skill(&mut self, run: &mut Run, perk: crate::learn::Perk) -> bool {
+    /// Lets this change what the player on turn keeps between rounds, and writes it down.
+    pub fn change(&mut self, run: &mut Run, does: impl FnOnce(&mut Progress) -> bool) -> bool {
         // Every peer replays this seat's menu input. Only the owner writes to disk.
         let who = run.turn();
         let progress = match (who, &mut self.session) {
@@ -437,7 +438,7 @@ impl Party {
             (_, Some(session)) => &mut session.guests[who - 1],
             _ => return false,
         };
-        if !progress.toggle(perk) {
+        if !does(progress) {
             return false;
         }
         let selected = *progress;

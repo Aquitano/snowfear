@@ -36,6 +36,7 @@ pub enum MenuKind {
     Lands,
     /// Skills kept between rounds.
     Legacy,
+    Weapons,
     /// How several get on the same train.
     Friend,
     Crew {
@@ -272,6 +273,7 @@ impl MenuKind {
             MenuKind::Title => "SNOWFEAR",
             MenuKind::Lands => "BEGIN IN",
             MenuKind::Legacy => "LEGACY",
+            MenuKind::Weapons => "WEAPONS",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
             MenuKind::Crew { forget: false } => "SAVED CREW",
             MenuKind::Crew { forget: true } => "FORGET A FRIEND",

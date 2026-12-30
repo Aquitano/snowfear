@@ -3989,7 +3989,11 @@ fn how_the_bands_fare() {
 fn how_the_bots_fare() {
     const CAREFUL: u64 = 28;
     const STAY: u64 = 4;
-    const STOPS: u32 = 5;
+    let stops = std::env::var("STOPS").map_or(5, |it| it.parse().unwrap());
+    // `RACK=2` gives them every upgrade of every weapon.
+    let level = std::env::var("RACK").map_or(0, |it| it.parse().unwrap());
+    let mut legacy = Legacy::default();
+    legacy.progress.rack = crate::legacy::rack::Rack::with_all(level);
     let careful = (0..CAREFUL).map(|seed| (seed, false));
     let all: Vec<(u64, bool)> = careful.chain((0..STAY).map(|seed| (seed, true))).collect();
     let mut there = 0;
@@ -3999,14 +4003,20 @@ fn how_the_bots_fare() {
             .iter()
             .map(|&(seed, stays)| {
                 std::thread::spawn(move || {
-                    let mut bot = Bot::new(seed, stays);
-                    let seconds = bot.play(STOPS, 900.0);
+                    let mut bot = Bot::with_legacy(1, seed, stays, legacy);
+                    let seconds = bot.play(stops, 180.0 * stops as f32);
                     let run = bot.game.run();
                     let who = if stays { "stays" } else { "careful" };
-                    let end = format!("{} stops, {:?}", run.trips, run.ending);
+                    let end = format!(
+                        "{} stops, {:?}, {} kills, {} bosses",
+                        run.trips,
+                        run.ending,
+                        run.tally.kills,
+                        run.bosses_beaten.len()
+                    );
                     let report = bot.report.join("\n");
                     println!("== {who} {seed}: {seconds:4.0} s, {end}\n{report}");
-                    !stays && run.trips >= STOPS
+                    !stays && run.trips >= stops
                 })
             })
             .collect();
@@ -4014,7 +4024,7 @@ fn how_the_bots_fare() {
             there += u32::from(thread.join().unwrap());
         }
     }
-    println!("== {there} of {CAREFUL} careful ones reached {STOPS} stops");
+    println!("== {there} of {CAREFUL} careful ones reached {stops} stops");
 }
 
 /// Somebody who thinks a little gets through five stops, on most seeds.
