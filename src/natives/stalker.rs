@@ -25,6 +25,10 @@ const SEES: f32 = 0.45;
 /// at the edge of a look it would change its mind in every other step.
 const STILL_SEES: f32 = 0.2;
 const STICKS_TO_IT: f32 = 0.6;
+/// So close to the place it goes to, it looks for the next one, and so far whoever it goes around has to
+/// move for that.
+const ARRIVED: f32 = 1.0;
+const MOVED_ON: f32 = 1.5;
 /// A tree this close to its way is worth a step aside.
 const HIDES_WITHIN: f32 = 2.2;
 
@@ -34,8 +38,9 @@ pub struct Prowl {
     goes_around: bool,
     /// On which side, 1 or -1. A way around a wall can lead past the eyes of whoever looks.
     side: f32,
-    /// Where it goes meanwhile.
+    /// Where it goes meanwhile, and where whoever it goes around stood when it chose that.
     goal: Vec2,
+    chosen_at: Vec2,
     /// Seconds until it thinks again.
     left: f32,
 }
@@ -102,7 +107,13 @@ pub(super) fn act(
                     let is_left = facing.perp_dot(here - at) < 0.0;
                     prowl.side = if is_left { -1.0 } else { 1.0 };
                 }
-                prowl.goal = around(here, at, prowl.side, &ground, &trees);
+                // It goes on to where it wanted to. Seen from half the way around a wall, the next place
+                // could lie behind it, and it would walk to and fro.
+                let is_old = !goes_around || here.distance(prowl.goal) < ARRIVED;
+                if is_old || at.distance(prowl.chosen_at) > MOVED_ON {
+                    prowl.goal = around(here, at, prowl.side, &ground, &trees);
+                    prowl.chosen_at = at;
+                }
             }
         }
         if prowl.goes_around {
