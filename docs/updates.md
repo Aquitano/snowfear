@@ -8,7 +8,7 @@ git tag -a v0.4.2 -m "What is new" && git push origin v0.4.2
 
 A Mac at GitHub builds the game for Windows and for Macs, because it is about six times as fast as the Windows computers there. A real Windows and a real Mac then try what it built: both have to compute the same world and to replace a running program. Then it signs a short file, `latest.json`, and publishes it with both zip files on the release page of the tag.
 
-Every game asks for that file when it starts. If there is something newer, "Update to 0.4.2" stands on top of the title page. A click loads it, and the game starts again as the new version. What it remembers of the last rounds and how loud it is stay. How loud each kind of sound is also lies in a small file, `Snowfear/sound.txt` in the folder for settings of the system (`%APPDATA%`, `~/Library/Application Support` or `~/.config`). `SNOWFEAR_SOUND=off`, `low`, `normal` or `loud` sets the loudness for one start and then writes nothing into that file. Only an update hands it over for good. If the game stops on its own, the reason lies in `crash.txt` in the same folder.
+Every game asks for that file when it starts. If there is something newer, "Update to 0.4.2" stands on top of the title page. A click loads it, and the game starts again as the new version. What it remembers of the last rounds and how loud it is stay. How loud each kind of sound is and whether the picture shakes also lie in a small file, `Snowfear/sound.txt` in the folder for settings of the system (`%APPDATA%`, `~/Library/Application Support` or `~/.config`). `SNOWFEAR_SOUND=off`, `low`, `normal` or `loud` sets the loudness for one start and then writes nothing into that file. Only an update hands it over for good. If the game stops on its own, the reason lies in `crash.txt` in the same folder.
 
 - Only tags like `v0.4.2` reach the players. Each number goes up to 255. A tag like `v0.4.2-try` makes a release too, but GitHub marks it as a pre-release and no game offers it.
 - The number has to go up. The workflow stops if it does not.
@@ -58,7 +58,7 @@ Only a real Windows PC and a real Mac can show this.
 1. Load a release with a browser and open it. Its number is on the title page.
 2. Release the next one, close the game and open it again.
 3. Is the update offered? On a Mac, press it once while the game is still in Downloads. It should ask you to move it to Applications. Do that and go on.
-4. Turn some rows on the page "Sound" down, play a round and give up, so that the game has something to remember.
+4. Turn some rows on the page "Settings" down, play a round and give up, so that the game has something to remember.
 5. Press the row. The bar runs, the window closes, and the new version opens by itself. The title page still knows your last round, and the rows are still where they were.
 6. After half a minute on the title page nothing in the folder of the game begins with `.snowfear-update`. On a Mac, Shift+Command+. shows hidden files.
 7. Do it again on another computer and pull out the network in the middle. The game says that the download broke off, and the old one still starts.

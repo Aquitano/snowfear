@@ -13,7 +13,7 @@ use crate::{
     cold::Exposure,
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
-    effects::{Fades, Say},
+    effects::{Effects, Fades, Say},
     eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -46,7 +46,7 @@ use crate::{
     },
     tryout::{Extras, Try},
     turns::sit_down,
-    view::Outlook,
+    view::{Mood, Outlook},
     visitors::Near,
     volume::{Dial, Volume},
 };
@@ -2121,7 +2121,7 @@ fn the_first_gun_comes_with_rounds() {
 }
 
 #[test]
-fn the_page_of_the_sound_leads_back_to_where_it_was_opened() {
+fn the_settings_lead_back_to_where_it_was_opened() {
     for (mut game, behind) in [
         (Game::at_the_title(), MenuKind::Title),
         (Game::at_the_halt(), MenuKind::Pause),
@@ -2130,13 +2130,26 @@ fn the_page_of_the_sound_leads_back_to_where_it_was_opened() {
             game.tap(KeyCode::Escape);
         }
         let rows = behind.choices().iter();
-        let row = rows.clone().position(|it| *it == Choice::Sound).unwrap();
+        let row = rows.clone().position(|it| *it == Choice::Settings).unwrap();
         game.0.world_mut().resource_mut::<Menu>().cursor = row;
         game.tap(KeyCode::Enter);
         game.tap(KeyCode::KeyS);
         game.tap(KeyCode::KeyA);
         let volume = game.0.world().resource::<Volume>();
         assert_eq!([Dial::All, Dial::Fights].map(|it| volume.step(it)), [7, 6]);
+        // The row of the shaking.
+        game.tap(KeyCode::KeyW);
+        game.tap(KeyCode::KeyW);
+        game.tap(KeyCode::KeyW);
+        for shakes in [false, true] {
+            game.tap(KeyCode::Enter);
+            let world = game.0.world_mut();
+            world.resource_mut::<Effects>().jolt(14.0);
+            world.resource_mut::<Effects>().kick = Vec2::X * 14.0;
+            game.0.update();
+            let mood = game.0.world().resource::<Mood>();
+            assert_eq!([mood.shake > 0.0, mood.push != Vec2::ZERO], [shakes; 2]);
+        }
         game.tap(KeyCode::Escape);
         assert_eq!(game.open_page(), Some(behind));
         assert_eq!(game.0.world().resource::<Menu>().cursor, row);

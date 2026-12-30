@@ -50,7 +50,7 @@ To play again without sending a code, the host and each interested guest choose 
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
-| M | Sound on or off. “Sound” on the title and the pause page has a row for everything together and one for each kind of sound. Click a bar, or use A and D. The game remembers it. |
+| M | Sound on or off. “Settings” on the title and the pause page has a row for everything together and one for each kind of sound. Click a bar, or use A and D. “Screen shake” there keeps the picture still. The game remembers it. |
 | ESC | Pause, or one page back |
 
 In the menus, click a row or use W and S to move between rows. A and D move across icons. Press ENTER to choose.

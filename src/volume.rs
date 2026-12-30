@@ -1,5 +1,6 @@
-//! How loud the game is: everything together, and each kind of sound. It is kept for the next time, in
-//! a small file or by the browser. Each player has their own, and the rules know nothing about it.
+//! What each player sets for themselves: how loud the game is, everything together and each kind of
+//! sound, and whether the picture shakes. It is kept for the next time, in a small file or by the
+//! browser. The rules know nothing about it.
 
 use std::path::PathBuf;
 
@@ -74,6 +75,8 @@ pub struct Volume {
     steps: [u8; Dial::ALL.len()],
     /// What M brings back.
     before: u8,
+    /// Whether blows, shots and the cold shake the picture.
+    pub shakes: bool,
     /// Without it nothing is kept.
     kept_in: Option<PathBuf>,
 }
@@ -83,6 +86,7 @@ impl Default for Volume {
         Self {
             steps: [USUAL; _],
             before: USUAL,
+            shakes: true,
             kept_in: None,
         }
     }
@@ -120,6 +124,11 @@ impl Volume {
         self.set(dial, (self.step(dial) + 1) % (LOUDEST + 1));
     }
 
+    pub fn shake(&mut self, shakes: bool) {
+        self.shakes = shakes;
+        self.save();
+    }
+
     fn mute(&mut self) {
         let to = match self.step(Dial::All) {
             0 => self.before,
@@ -155,10 +164,12 @@ impl Volume {
 
     pub fn write(&self) -> String {
         let [all, fights, train, weather, small] = self.steps;
-        format!("1 {all} {fights} {train} {weather} {small} {}", self.before)
+        let (before, shakes) = (self.before, u8::from(self.shakes));
+        format!("2 {all} {fights} {train} {weather} {small} {before} {shakes}")
     }
 
-    /// Up to 0.4 there was only one loudness, and it had a name. Anything unknown changes nothing.
+    /// Up to 0.4 there was only one loudness, and it had a name. The first version with numbers did not say
+    /// whether the picture shakes. Anything unknown changes nothing.
     fn take(&mut self, text: &str) -> bool {
         let old = match text.trim() {
             "off" => Some(0),
@@ -176,13 +187,15 @@ impl Volume {
             .split_whitespace()
             .map(|word| word.parse().ok().filter(|step| *step <= LOUDEST))
             .collect();
-        let numbers = numbers.and_then(|numbers| <[u8; 7]>::try_from(numbers).ok());
-        let numbers = numbers.filter(|numbers| numbers[6] > 0);
-        let Some([1, all, fights, train, weather, small, before]) = numbers else {
-            return false;
+        (self.steps, self.before, self.shakes) = match numbers.as_deref() {
+            Some(&[1, a, b, c, d, e, before @ 1..=LOUDEST]) => {
+                ([a, b, c, d, e], before, self.shakes)
+            }
+            Some(&[2, a, b, c, d, e, before @ 1..=LOUDEST, shakes @ 0..=1]) => {
+                ([a, b, c, d, e], before, shakes == 1)
+            }
+            _ => return false,
         };
-        self.steps = [all, fights, train, weather, small];
-        self.before = before;
         true
     }
 
@@ -290,7 +303,18 @@ mod tests {
         let mut volume = Volume::open(Some(kept.0.clone()), None, false);
         assert_eq!(volume.steps, [0, 7, 7, 0, 7]);
         volume.mute();
+        volume.shake(false);
         assert_eq!(kept.open(None, false), [3, 7, 7, 0, 7]);
+        assert!(!Volume::open(Some(kept.0.clone()), None, false).shakes);
+    }
+
+    #[test]
+    fn a_file_from_before_the_picture_could_be_still_keeps_its_loudness() {
+        let kept = Kept::new("older");
+        std::fs::create_dir_all(kept.0.parent().unwrap()).unwrap();
+        std::fs::write(&kept.0, "1 3 7 2 0 7 3").unwrap();
+        let volume = Volume::open(Some(kept.0.clone()), None, false);
+        assert_eq!((volume.steps, volume.shakes), ([3, 7, 2, 0, 7], true));
     }
 
     #[test]
@@ -304,6 +328,7 @@ mod tests {
             "1 7 7 7 7 7 0",
             "2 1 1 1 1 1 1",
             "1 1 1 1 1 1 1 1",
+            "2 1 1 1 1 1 1 2",
             "\0",
         ] {
             std::fs::write(&kept.0, nonsense).unwrap();

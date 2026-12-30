@@ -41,6 +41,8 @@ pub enum Word {
     Pause,
     /// How loud it is.
     Loudness(Dial),
+    /// Whether the picture shakes.
+    Shake,
     /// Whether something is worn.
     Wear(Option<Wear>),
     /// Under the mirror: whose it is, what is marked.
@@ -279,6 +281,8 @@ pub fn show_lists(
             },
             Word::Promise(index) => (promises[index].as_str(), TEXT),
             Word::Loudness(dial) => (volume.name(dial), TEXT),
+            Word::Shake if volume.shakes => ("on", ACCENT),
+            Word::Shake => ("off", DIM),
             Word::Wear(Some(wear)) if trophies.worn().has(wear) => ("on", ACCENT),
             Word::Wear(_) => ("", TEXT),
             Word::Mirror => (mirror.0.as_str(), mirror.1),
@@ -319,7 +323,7 @@ fn spawn_list(
             | MenuKind::Call
             | MenuKind::Together
             | MenuKind::Update
-            | MenuKind::Sound { in_round: false }
+            | MenuKind::Settings { in_round: false }
     );
     let room = Node {
         padding: match kind {
@@ -763,6 +767,9 @@ fn spawn_choice(
         });
         match choice {
             Choice::Loudness(dial) => spawn_loudness(line, font, dial),
+            Choice::Shake => {
+                line.spawn((Word::Shake, lettering(font, "", 1.0, TEXT)));
+            }
             Choice::GiveUp => {
                 line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
             }

@@ -59,8 +59,9 @@ pub enum MenuKind {
     /// What is made at one of the stations.
     Station(Kind),
     Pause,
-    /// How loud each kind of sound is. In a round it lies behind the pause, else behind the title.
-    Sound {
+    /// How loud each kind of sound is, and whether the picture shakes. In a round it lies behind the
+    /// pause, else behind the title.
+    Settings {
         in_round: bool,
     },
     /// What the player here has earned in all rounds, and what they wear.
@@ -196,7 +197,7 @@ impl Menu {
             self.kind,
             Some(
                 MenuKind::Pause
-                    | MenuKind::Sound { in_round: true }
+                    | MenuKind::Settings { in_round: true }
                     | MenuKind::Controls
                     | MenuKind::Learn
                     | MenuKind::Blueprints
@@ -282,7 +283,7 @@ impl MenuKind {
             MenuKind::Build => "BUILD",
             MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
-            MenuKind::Sound { .. } => "SOUND",
+            MenuKind::Settings { .. } => "SETTINGS",
             MenuKind::Trophies => "TROPHIES",
             MenuKind::Album(_) => "STAMP BOOK",
             MenuKind::Controls => "CONTROLS",

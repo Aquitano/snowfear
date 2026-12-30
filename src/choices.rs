@@ -41,7 +41,7 @@ pub enum Choice {
     HangUp,
     /// Loads the newer version.
     Update,
-    Sound,
+    Settings,
     /// What bosses have left behind in all rounds.
     Trophies,
     StampBook,
@@ -49,6 +49,8 @@ pub enum Choice {
     /// Puts that on or takes it off. Without anything they are left with what they came in.
     Wear(Option<Wear>),
     Loudness(Dial),
+    /// Whether the picture shakes.
+    Shake,
     KeepGoing,
     Controls,
     GiveUp,
@@ -74,13 +76,14 @@ impl Choice {
             Choice::Contact(_) => "",
             Choice::HangUp => "Hang up",
             Choice::Update => "Update",
-            Choice::Sound => "Sound",
+            Choice::Settings => "Settings",
             Choice::Trophies => "Trophies",
             Choice::StampBook => "Stamp book",
             Choice::Page(land) => land.name(),
             Choice::Wear(Some(wear)) => wear.name(),
             Choice::Wear(None) => "Own clothes",
             Choice::Loudness(dial) => dial.label(),
+            Choice::Shake => "Screen shake",
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
             Choice::GiveUp => "Give up",
@@ -98,7 +101,7 @@ impl MenuKind {
                 Choice::Begin,
                 Choice::Friend,
                 Choice::Trophies,
-                Choice::Sound,
+                Choice::Settings,
                 Choice::Legacy,
             ],
             // The one with Halt 14 comes first, so whoever knows no land yet begins there.
@@ -154,22 +157,23 @@ impl MenuKind {
             MenuKind::Pause if tryout::IS_IN => &[
                 Choice::KeepGoing,
                 Choice::Controls,
-                Choice::Sound,
+                Choice::Settings,
                 Choice::Try(Try::Page(MenuKind::Try)),
                 Choice::GiveUp,
             ],
             MenuKind::Pause => &[
                 Choice::KeepGoing,
                 Choice::Controls,
-                Choice::Sound,
+                Choice::Settings,
                 Choice::GiveUp,
             ],
-            MenuKind::Sound { .. } => &[
+            MenuKind::Settings { .. } => &[
                 Choice::Loudness(Dial::All),
                 Choice::Loudness(Dial::Fights),
                 Choice::Loudness(Dial::Train),
                 Choice::Loudness(Dial::Weather),
                 Choice::Loudness(Dial::Small),
+                Choice::Shake,
                 Choice::Back,
             ],
             MenuKind::Try => &[
@@ -271,12 +275,12 @@ impl MenuKind {
             | MenuKind::Together
             | MenuKind::Update
             | MenuKind::Trophies
-            | MenuKind::Sound { in_round: false } => Some(MenuKind::Title),
+            | MenuKind::Settings { in_round: false } => Some(MenuKind::Title),
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
             MenuKind::Crew { forget: false } => Some(MenuKind::Friend),
             MenuKind::Crew { forget: true } => Some(MenuKind::Crew { forget: false }),
-            MenuKind::Controls | MenuKind::Try | MenuKind::Sound { in_round: true } => {
+            MenuKind::Controls | MenuKind::Try | MenuKind::Settings { in_round: true } => {
                 Some(MenuKind::Pause)
             }
             MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent => Some(MenuKind::Try),
@@ -297,7 +301,7 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
             Choice::Begin,
             Choice::Friend,
             Choice::Trophies,
-            Choice::Sound,
+            Choice::Settings,
             Choice::Legacy,
             Choice::Update,
         ],
@@ -369,6 +373,10 @@ pub fn use_choices(
     {
         volume.turn(dial, turn);
         cues.write(dial.sample());
+    }
+    if choice == Choice::Shake && turn != 0 && is_here {
+        volume.shake(turn > 0);
+        cues.write(by(Cue::MenuConfirm));
     }
     if !confirms && !(mouse.clicked && under_mouse.is_some()) {
         return;
@@ -461,14 +469,21 @@ pub fn use_choices(
             }
         }
         Choice::KeepGoing | Choice::Back => back(kind, &mut menu, &mut party, &mut cues),
-        Choice::Sound => {
+        Choice::Settings => {
             let in_round = kind == MenuKind::Pause;
-            go(&mut menu, Some(MenuKind::Sound { in_round }), &mut cues);
+            go(&mut menu, Some(MenuKind::Settings { in_round }), &mut cues);
         }
         Choice::Loudness(dial) => {
             if is_here {
                 volume.next(dial);
                 cues.write(dial.sample());
+            }
+        }
+        Choice::Shake => {
+            if is_here {
+                let shakes = !volume.shakes;
+                volume.shake(shakes);
+                cues.write(by(Cue::MenuConfirm));
             }
         }
         Choice::GiveUp => match menu.asked_at {
@@ -520,7 +535,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                 Choice::Trophies => left == Some(MenuKind::Trophies),
                 Choice::StampBook => matches!(left, Some(MenuKind::Album(_))),
                 Choice::Controls => left == Some(MenuKind::Controls),
-                Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
+                Choice::Settings => matches!(left, Some(MenuKind::Settings { .. })),
                 Choice::Try(Try::Page(page)) => left == Some(*page),
                 _ => false,
             };

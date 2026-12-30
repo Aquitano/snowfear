@@ -31,6 +31,7 @@ use crate::{
     steps::{Clock, SECONDS},
     train::TRAIN_WIDTH,
     view::{Mood, Outlook, WorldCamera, canvas_size},
+    volume::Volume,
 };
 
 /// From where one looks at the world.
@@ -353,7 +354,7 @@ pub fn follow(
     run: Res<Run>,
     (own, ride, effects): (Res<Own>, Res<Ride>, Res<Effects>),
     outlook: Res<Outlook>,
-    (mood, bursts): (Res<Mood>, Res<burst::Bursts>),
+    (mood, bursts, volume): (Res<Mood>, Res<burst::Bursts>, Res<Volume>),
     flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut gaze: ResMut<Gaze>,
@@ -409,8 +410,13 @@ pub fn follow(
         }
     }
     gaze.gait = gaze.paces.at(clock.share());
-    gaze.neck.feel(&own, &ride, gaze.yaw, mood.blow, dt);
-    let held = gaze.neck.held(run.warmth_share(), time.elapsed_secs());
+    // Whoever wants a still picture is neither shoved by a blow nor shivers. The rest of the head stays as it is.
+    let (blow, warmth) = match volume.shakes {
+        true => (mood.blow, run.warmth_share()),
+        false => (Vec2::ZERO, 100.0),
+    };
+    gaze.neck.feel(&own, &ride, gaze.yaw, blow, dt);
+    let held = gaze.neck.held(warmth, time.elapsed_secs());
     // Whoever has been left behind looks out of the eyes of somebody else.
     let is_down = run.is_down() && !run.is_gone(own.player.who);
     let falls = if is_down { 2.2 * dt } else { -1.4 * dt };

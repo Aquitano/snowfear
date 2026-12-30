@@ -31,6 +31,7 @@ use crate::{
     train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
     view::{Focus, Mood, Outlook, TITLE_VIEW, WorldCamera, lean},
+    volume::Volume,
 };
 
 /// Exactly one column of the light pass in each step, so the land glides evenly. A white fire drives
@@ -555,6 +556,7 @@ const STILL_RISES: f32 = 0.27;
 pub fn set_mood(
     time: Res<Time>,
     (screen, outlook, eyes): (Res<State<Screen>>, Res<Outlook>, Res<Eyes>),
+    volume: Res<Volume>,
     run: Res<Run>,
     motion: Res<Motion>,
     own: Res<Own>,
@@ -623,8 +625,10 @@ pub fn set_mood(
     mood.fade = (mood.fade - dt * 2.6).max(0.0);
     effects.jolt = (effects.jolt - dt * 16.0).max(0.0);
     effects.kick *= (-18.0 * dt).exp();
-    mood.shake = effects.jolt.min(14.0);
-    mood.push = effects.kick;
+    (mood.shake, mood.push) = match volume.shakes {
+        true => (effects.jolt.min(14.0), effects.kick),
+        false => default(),
+    };
     let left = effects.blow.length() - BLOW_FADES * dt;
     effects.blow = effects.blow.clamp_length_max(left.max(0.0));
     mood.blow = effects.blow;
