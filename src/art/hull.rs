@@ -89,7 +89,7 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
         ARMOUR,
     );
-    let model = on_top(near_side(hull, number, lit, false), number, lit);
+    let model = on_top(near_side(hull, number, lit, false), number, lit, false);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), WHEELS)
 }
 
@@ -101,6 +101,7 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
 pub fn open_car(number: u8, lit: bool, has_side: bool, has_room: bool) -> Model {
     let (front, back, top) = (-2.0, CAR + 2.0, 66.0);
     let below = if has_room { 9.7 } else { 11.8 };
+    let is_passage = has_room && usize::from(number) < CARS;
     let mut hull = vec![
         // Below and above, and around the windows of the far side.
         ([FAR, front, below - 2.8], [NEAR, back, below]),
@@ -136,9 +137,9 @@ pub fn open_car(number: u8, lit: bool, has_side: bool, has_room: bool) -> Model 
         model.carved(min, max, &[NEAR_CHAMFER, FAR_CHAMFER, TUCK], ARMOUR)
     });
     if !has_side {
-        return on_bogies(on_top(model, number, lit), LOW_WHEELS);
+        return on_bogies(on_top(model, number, lit, is_passage), LOW_WHEELS);
     }
-    let model = on_top(near_side(model, number, lit, true), number, lit);
+    let model = on_top(near_side(model, number, lit, true), number, lit, is_passage);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), LOW_WHEELS)
 }
 
@@ -319,11 +320,16 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
 }
 
 /// What is on the roof, and at the back of the last car.
-fn on_top(model: Model, number: u8, lit: bool) -> Model {
+/// `is_passage` leaves out the door at the back, where one walks on to the next car.
+fn on_top(model: Model, number: u8, lit: bool, is_passage: bool) -> Model {
     let glass = glass(number, lit);
-    coach::roof(model, number, lit)
+    let model = coach::roof(model, number, lit)
         .cylinder([49.0, 0.0, ROOF + 1.5], 1, 2.4, CAR - 2.0, ROOF_GEAR)
-        .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR)
+        .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR);
+    if is_passage {
+        return model;
+    }
+    model
         // Seen from behind on the last car.
         .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
