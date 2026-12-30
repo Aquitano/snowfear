@@ -610,8 +610,6 @@ pub struct OwnHands {
     loading: f32,
     /// Seconds that the gun takes to be loaded this time.
     loads_for: f32,
-    /// How far the gun in the hands is loaded, 0 to 1. One that is put away before that stays as it is.
-    loaded_by: Option<f32>,
     breech: Breech,
     since_shot: f32,
     fired: Option<Gun>,
@@ -1107,7 +1105,7 @@ impl OwnHands {
     }
 
     fn hold_the_gun(
-        &mut self,
+        &self,
         scene: &mut Scene,
         gun: Gun,
         sight: &Sight,
@@ -1121,10 +1119,11 @@ impl OwnHands {
         let weapon = sight.held(gun);
         let rounds = sight.run.me.rounds;
         // The old gun is still seen while it goes down, but only the new one can be loaded.
-        if sight.run.me.item() == Some(Item::Gun(gun)) {
-            let left = sight.run.me.loading;
-            self.loaded_by = (left > 0.0).then(|| 1.0 - left / self.loads_for.max(0.01));
-        }
+        let loading = match sight.run.me.item() == Some(Item::Gun(gun)) {
+            true => sight.run.me.loading,
+            false => 0.0,
+        };
+        let share = 1.0 - loading / self.loads_for.max(0.01);
         let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
         let cycle = match self.fired == Some(gun) {
             true => self.since_shot * weapon.marks().speed / quick,
@@ -1137,7 +1136,7 @@ impl OwnHands {
             right: None,
             brings: None,
         };
-        if let Some(share) = self.loaded_by {
+        if loading > 0.0 {
             pose = loads(gun, share);
         } else if gun == Gun::Longarm && (0.2..0.92).contains(&cycle) {
             // The bolt goes back for the next round while the rules let it wait.
@@ -1154,7 +1153,10 @@ impl OwnHands {
         show(keys::FRAME, Piece::Frame(gun), frame);
         show(keys::SLIDE, Piece::Slide(gun), moving);
         // The new magazine sits in its place before the time is over.
-        let fills = self.loaded_by.map_or(0.0, |share| (share - 0.66) / 0.3);
+        let fills = match loading > 0.0 {
+            true => (share - 0.66) / 0.3,
+            false => 0.0,
+        };
         if let Some(place) = mechanism(weapon, cycle, fills, rounds) {
             show(keys::WORKS, Piece::Works(gun), frame * place);
         }
@@ -1167,9 +1169,7 @@ impl OwnHands {
                 show(key, Piece::Fitted(gun, part), on);
             }
         }
-        if let Some(share) = self.loaded_by
-            && gun == Gun::Scattergun
-        {
+        if gun == Gun::Scattergun && loading > 0.0 {
             let shells = (self.breech).chambers(rounds, share, pose.slide, pose.brings);
             for (key, shell) in (keys::ROUNDS..).zip(shells) {
                 if let Some(place) = shell {
