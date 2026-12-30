@@ -18,14 +18,8 @@ const COPPER: Material = plain([0x351b14, 0x643725, 0x884530, 0xc07b50, 0xe9aa63
 const BLACK: Material = plain(COAL);
 
 /// A wool runner with a single woven star between the two brass lamps.
-fn runner(mut model: Model) -> Model {
-    let teal = [0x101c22, 0x192f35, 0x254447, 0x38625c, 0x668477];
-    let cloth = textured(teal, Texture::Creased).grimy(0.24);
-    model = model.cuboid(
-        [22., 24., FLOOR + 0.4],
-        [46., CAR - 40., FLOOR + 0.74],
-        cloth,
-    );
+fn runner(model: Model) -> Model {
+    const THREAD: Material = plain([0x4f3121, 0x71442d, 0x9d6336, 0xb28949, 0xcca66c]);
     const STAR: &str = "\
 .........++.........
 ........+..+........
@@ -47,26 +41,25 @@ fn runner(mut model: Model) -> Model {
 ........+..+........
 ........+..+........
 .........++.........";
-    const THREAD: Material = plain([0x4f3121, 0x71442d, 0x9d6336, 0xb28949, 0xcca66c]);
-    model = model.printed([0., 0., 1.], (-64., 44.5), STAR, |ink| {
-        Some(match ink {
-            'r' => plain(RED),
-            '+' => THREAD,
-            'o' => plain(LINEN),
-            _ => return None,
-        })
-    });
+    let teal = [0x101c22, 0x192f35, 0x254447, 0x38625c, 0x668477];
+    let cloth = textured(teal, Texture::Creased).grimy(0.24);
+    let end = CAR - 40.;
+    let mut m = model
+        .cuboid([22., 24., FLOOR + 0.4], [46., end, FLOOR + 0.74], cloth)
+        .printed([0., 0., 1.], (-64., 44.5), STAR, |ink| match ink {
+            'r' => Some(plain(RED)),
+            '+' => Some(THREAD),
+            'o' => Some(plain(LINEN)),
+            _ => None,
+        });
+    let (low, high) = (FLOOR + 0.7, FLOOR + 0.78);
     for x in [23., 44.] {
-        model = model.cuboid(
-            [x, 24., FLOOR + 0.7],
-            [x + 0.9, CAR - 40., FLOOR + 0.78],
-            THREAD,
-        );
+        m = m.cuboid([x, 24., low], [x + 0.9, end, high], THREAD);
     }
     for y in [26., 101.] {
-        model = model.cuboid([24., y, FLOOR + 0.7], [44., y + 1.6, FLOOR + 0.78], THREAD);
+        m = m.cuboid([24., y, low], [44., y + 1.6, high], THREAD);
     }
-    model
+    m
 }
 
 pub(super) fn fittings(mut m: Model, car: Compartment) -> Model {
@@ -81,30 +74,23 @@ pub(super) fn fittings(mut m: Model, car: Compartment) -> Model {
         Compartment::Foundry => COPPER,
     };
     // The jambs are worn bright where people step across to the next car.
-    let up = if car == Compartment::Foundry {
-        FLOOR + 42.
+    let door = if car == Compartment::Foundry {
+        42.
     } else {
-        FLOOR + 46.
+        46.
     };
+    let (foot, up, end) = (FLOOR + 6., FLOOR + door, CAR - 5.);
     for (x, hand) in [(15., 1.), (49., -1.)] {
         let at = |v: f32, z| [x + hand * v, CAR - 5.3, z];
         m = m
-            .cuboid(
-                [x - 1.6, CAR - 5., FLOOR],
-                [x + 1.6, CAR - 2., up + 2.],
-                frame,
-            )
+            .cuboid([x - 1.6, end, FLOOR], [x + 1.6, end + 3., up + 2.], frame)
             .cylinder(at(0., FLOOR), 2, 0.6, up - FLOOR - 5., trim)
             .capsule(at(0., up - 5.), at(4., up), 0.64, trim)
-            .cuboid(
-                [x - 2., CAR - 5.9, FLOOR],
-                [x + 2., CAR - 3., FLOOR + 6.],
-                OIL,
-            )
+            .cuboid([x - 2., CAR - 5.9, FLOOR], [x + 2., CAR - 3., foot], OIL)
             .cylinder(at(-0.15, up - 1.), 1, 1.4, 1.4, trim);
     }
     m = m
-        .cuboid([14., CAR - 5., up], [50., CAR - 2., up + 3.], OIL)
+        .cuboid([14., end, up], [50., end + 3., up + 3.], OIL)
         .cylinder([19., CAR - 5.3, up], 0, 0.64, 26., trim);
     // Two steam lines above the windows, one insulated, one bare.
     m = m
@@ -124,10 +110,11 @@ pub(super) fn fittings(mut m: Model, car: Compartment) -> Model {
                 continue;
             }
             let x = |n: f32| 32. + side * (32. - n);
-            let block = |a: f32, b: f32| [x(a).min(x(b)), x(a).max(x(b))];
-            let [left, right] = block(0., 17.);
-            let [post, edge] = block(0., 2.4);
-            let [foot, toe] = block(0., 3.1);
+            // From the wall this far into the car.
+            let block = |deep| [x(0.).min(x(deep)), x(0.).max(x(deep))];
+            let [left, right] = block(17.);
+            let [post, edge] = block(2.4);
+            let [foot, toe] = block(3.1);
             // The broad web tapers to a foot bolted to the waist rail.
             m = m
                 .carved(
@@ -141,8 +128,11 @@ pub(super) fn fittings(mut m: Model, car: Compartment) -> Model {
                 )
                 .cuboid([post, y - 1.25, 34.], [edge, y + 1.25, 50.], frame)
                 .cuboid([foot, y - 1.8, 36.], [toe, y + 1.8, 38.], trim)
-                .capsule([x(2.1), y, 46.], [x(5.6), y, 53.], 0.58, trim)
-                .capsule([x(5.6), y, 53.], [x(16.), y, 60.7], 0.58, trim)
+                .bent(
+                    &[[x(2.1), y, 46.], [x(5.6), y, 53.], [x(16.), y, 60.7]],
+                    0.58,
+                    trim,
+                )
                 .cylinder([x(5.), y - 1.68, 56.7], 1, 2.1, 3.36, OIL)
                 .cylinder([x(5.), y - 2., 56.7], 1, 1.25, 4., trim)
                 .cylinder([x(5.), y - 2.3, 56.7], 1, 0.54, 4.6, OIL);
@@ -150,14 +140,8 @@ pub(super) fn fittings(mut m: Model, car: Compartment) -> Model {
     }
     // A black cable sags between the clips of the lamp.
     for sign in [-1., 1.] {
-        let high = [32. + sign * 18., 72., 61.3];
-        let low = [32. + sign * 9., 73., 58.2];
-        m = m.capsule(high, low, 0.36, BLACK).capsule(
-            low,
-            [32. + sign * 2.5, 73.6, 59.2],
-            0.36,
-            BLACK,
-        );
+        let line = [(18., 72., 61.3), (9., 73., 58.2), (2.5, 73.6, 59.2)];
+        m = m.bent(&line.map(|(x, y, z)| [32. + sign * x, y, z]), 0.36, BLACK);
     }
     m
 }
@@ -196,6 +180,7 @@ dddddddddd";
         .capsule([51., back, 48.], [56., back, 51.], 0.24, BLACK)
         .capsule([61., back, 48.], [56., back, 51.], 0.24, BLACK)
         .cylinder([56., back - 0.7, 51.], 1, 0.62, 1.9, GILT);
+
     let wool = textured(RED, Texture::Creased);
     let fringe = plain(OCHRE);
     let rail = back - 2.6;
@@ -208,13 +193,9 @@ dddddddddd";
         .cuboid([6., rail - 1.5, 32.], [10., rail - 0.5, 48.], wool)
         .cuboid([6., rail - 1.6, 33.], [10., rail - 0.4, 34.], fringe);
     for x in [4., 12.] {
-        m = m.cylinder([x, rail, 48.], 1, 0.54, 2.6, OIL).cylinder(
-            [x, rail - 0.6, 48.],
-            1,
-            0.82,
-            0.95,
-            GILT,
-        );
+        for (y, radius, long, metal) in [(rail, 0.54, 2.6, OIL), (rail - 0.6, 0.82, 0.95, GILT)] {
+            m = m.cylinder([x, y, 48.], 1, radius, long, metal);
+        }
     }
     for i in 0..5 {
         let x = 4.38 + i as f32 * 0.84;
@@ -230,22 +211,10 @@ dddddddddd";
 pub(super) fn lamp() -> Model {
     let here = [0., 0., HANGING_LAMP];
     let enamel = plain(TEAL).rusty(0.3);
+    let shade = [(1.2, 6.2), (1.9, 5.8), (3.6, 2.7), (4.2, 2.6)];
     let mut m = Model::new()
-        .turned(
-            here,
-            &[[2.6, 2.6, -3.2], [4., 4., -1.8], [4., 4., 1.4]],
-            LAMP,
-        )
-        .turned(
-            here,
-            &[
-                [6.2, 6.2, 1.2],
-                [5.8, 5.8, 1.9],
-                [2.7, 2.7, 3.6],
-                [2.6, 2.6, 4.2],
-            ],
-            enamel,
-        )
+        .round(here, &[(-3.2, 2.6), (-1.8, 4.), (1.4, 4.)], LAMP)
+        .round(here, &shade, enamel)
         .cylinder([0., 0., 38.9], 2, 6.34, 0.62, GILT)
         .cylinder([0., 0., 37.0], 2, 4.2, 0.38, OIL)
         .cylinder([0., 0., 34.3], 2, 3.2, 0.96, OIL)
@@ -253,10 +222,8 @@ pub(super) fn lamp() -> Model {
         .cylinder([0., 0., 42.0], 2, 1.55, 3.8, OIL);
     for n in 0..8 {
         let (y, x) = (n as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-        let knee = [4.23 * x, 4.23 * y, 36.2];
-        m = m
-            .capsule([3.0 * x, 3.0 * y, 35.0], knee, 0.32, OIL)
-            .capsule(knee, [4.32 * x, 4.32 * y, 39.1], 0.32, OIL);
+        let wire = [(3.0, 35.0), (4.23, 36.2), (4.32, 39.1)];
+        m = m.bent(&wire.map(|(r, z)| [r * x, r * y, z]), 0.32, OIL);
     }
     m
 }
@@ -302,6 +269,7 @@ pub(super) fn stove() -> Model {
 /// reel of spare wire put away on the shelf below the bench.
 pub(super) fn bench() -> Model {
     let red = textured(RED, Texture::Flaking(IRON)).grimy(0.38);
+    let wire = textured(RUST, Texture::Wound(2.));
     let mut m = models::workbench()
         .cylinder([0., -10., 21.], 2, 4.6, 1.2, OIL)
         .cuboid([1., -15., 26.7], [3.2, -5., 28.6], OIL)
@@ -315,13 +283,7 @@ pub(super) fn bench() -> Model {
         .capsule([-2., 11., 27.1], [1.5, 11., 27.1], 0.48, plain(LEATHER))
         .cylinder([0., 3., 7.], 2, 4.2, 0.92, plain(WOOD))
         .cylinder([0., 3., 14.], 2, 4.2, 0.92, plain(WOOD))
-        .cylinder(
-            [0., 3., 7.8],
-            2,
-            3.4,
-            6.2,
-            textured(RUST, Texture::Wound(2.)),
-        );
+        .cylinder([0., 3., 7.8], 2, 3.4, 6.2, wire);
     for x in [-2., 1.5] {
         m = m.cylinder([x, 11., 25.7], 2, 0.39, 1.58, OIL);
     }
@@ -338,11 +300,7 @@ pub(super) fn cactus() -> Model {
     let pot = plain(BRICK).grimy(0.65);
     let skin = textured(GREEN, Texture::Eaten(LEAF, 0.3)).grimy(0.39);
     let mut m = Model::new()
-        .turned(
-            [0.; 3],
-            &[[3.6, 3.6, 0.], [3.7, 3.7, 1.4], [4.8, 4.8, 7.8]],
-            pot,
-        )
+        .round([0.; 3], &[(0., 3.6), (1.4, 3.7), (7.8, 4.8)], pot)
         .cylinder([0., 0., 7.], 2, 5.2, 2., pot)
         .cylinder([0., 0., 6.2], 2, 4.72, 0.48, plain(TEAL))
         .cylinder([0., 0., 8.95], 2, 4.6, 0.25, plain(SOIL))
@@ -357,12 +315,9 @@ pub(super) fn cactus() -> Model {
         m = m.ellipsoid([x, y, z], [width, 1.36, width * 1.73], skin);
         for side in [-1., 1.] {
             for i in -1..=1 {
-                let at = i as f32 * 1.6;
-                m = m.ellipsoid(
-                    [x + at * side * 0.44, y + side * 1.32, z + at],
-                    [0.23; 3],
-                    plain(LINEN),
-                );
+                let up = i as f32 * 1.6;
+                let thorn = [x + up * side * 0.44, y + side * 1.32, z + up];
+                m = m.ellipsoid(thorn, [0.23; 3], plain(LINEN));
             }
         }
     }
@@ -421,13 +376,10 @@ pub(super) fn regulator(notch: crate::fire::Notch) -> Model {
         .cylinder([0., 3.7, 25.], 1, 1.3, 1.1, OIL)
         .cylinder([0., 4.7, 25.], 1, 0.69, 0.43, GILT);
     for s in [-1., 1.] {
-        m = m.cuboid(
-            [9.1 * s - 0.64, 1.53, 20.44],
-            [9.1 * s + 0.64, 2.7, 39.6],
-            OIL,
-        );
+        let x = 9.1 * s;
+        m = m.cuboid([x - 0.64, 1.53, 20.44], [x + 0.64, 2.7, 39.6], OIL);
         for z in [21.64, 38.21] {
-            m = m.cylinder([9.1 * s, 2.58, z], 1, 0.57, 0.36, GILT);
+            m = m.cylinder([x, 2.58, z], 1, 0.57, 0.36, GILT);
         }
         let p = |i: i32, r: f32| {
             let (x, z) = (i as f32 * 0.177).sin_cos();
@@ -474,22 +426,18 @@ pub(super) fn table() -> Model {
         .cuboid([-2.4, 6.8, 11.1], [2.4, 7.33, 12.74], GILT)
         .cuboid([-8., 6.57, 19.92], [8., 8., 20.96], GILT)
         .cuboid([-8., -8., 19.91], [8., -6.57, 20.96], GILT);
-    for s in [-1., 1.] {
-        let x = 7.37 * s;
+    for x in [-7.37, 7.37] {
+        let leg = |z| [x * 0.83, 6.1, z];
         m = m
             .cuboid([x - 0.75, -6.61, 19.82], [x + 0.75, 6.61, 20.96], OIL)
-            .cylinder([x * 0.83, 6.1, 2.28], 2, 0.88, 11.82, OIL)
-            .cylinder([x * 0.83, 6.1, 2.34], 2, 1.1, 1.32, GILT)
-            .cylinder([x * 0.83, 6.1, 12.3], 2, 1.1, 1.58, GILT);
+            .cylinder(leg(2.28), 2, 0.88, 11.82, OIL)
+            .cylinder(leg(2.34), 2, 1.1, 1.32, GILT)
+            .cylinder(leg(12.3), 2, 1.1, 1.58, GILT);
     }
     for (x, y) in [(-5., -0.5), (1.5, -0.5), (1.5, 4.5), (5., -0.5)] {
-        m = m.cylinder([x, y, 20.64], 2, 1.21, 0.32, OIL).cylinder(
-            [x, y, 20.74],
-            2,
-            0.66,
-            0.62,
-            LAMP,
-        );
+        for (z, radius, high, stuff) in [(20.64, 1.21, 0.32, OIL), (20.74, 0.66, 0.62, LAMP)] {
+            m = m.cylinder([x, y, z], 2, radius, high, stuff);
+        }
     }
     m
 }
@@ -511,15 +459,11 @@ fn wheel(mut m: Model, [x, y, z]: [f32; 3], radius: f32, paint: Material) -> Mod
 }
 
 pub(super) fn radiator(hot: bool) -> Model {
-    let iron = if hot {
-        plain([0x211c1c, 0x453132, 0x674037, 0x99533d, 0xc78151])
+    let (iron, core) = if hot {
+        let warm = [0x211c1c, 0x453132, 0x674037, 0x99533d, 0xc78151];
+        (plain(warm), textured(EMBER, Texture::Glowing))
     } else {
-        OIL
-    };
-    let core = if hot {
-        textured(EMBER, Texture::Glowing)
-    } else {
-        BLACK
+        (OIL, BLACK)
     };
     let mut m = Model::new()
         .cylinder([2.5, 15., 1.], 2, 1.12, 47., COPPER)
@@ -557,26 +501,22 @@ pub(super) fn radiator(hot: bool) -> Model {
 }
 
 pub(super) fn bed() -> Model {
+    let pillow = textured(LINEN, Texture::Creased);
     let mut m = cars::sickbed()
-        .ellipsoid(
-            [0., -10.4, 15.3],
-            [6.68, 3.66, 2.43],
-            textured(LINEN, Texture::Creased),
-        )
+        .ellipsoid([0., -10.4, 15.3], [6.68, 3.66, 2.43], pillow)
         .cylinder([-3., 12., 40.], 2, 2.09, 2.78, plain(PALE))
         .cylinder([-3., 12., 34.26], 2, 1.47, 1.28, GILT)
         .capsule([-3., 12., 34.26], [-2.25, 12.41, 26.], 0.23, plain(GLASS))
-        .capsule([-2.25, 12.41, 26.], [-5.66, 11.38, 19.], 0.21, plain(GLASS))
-        .capsule([-5.66, 11.38, 19.], [-6.5, 12., 15.], 0.21, plain(GLASS));
-    for y in [-15., 15.] {
-        let top = if y < 0. { 28. } else { 18. };
+        .bent(
+            &[[-2.25, 12.41, 26.], [-5.66, 11.38, 19.], [-6.5, 12., 15.]],
+            0.21,
+            plain(GLASS),
+        );
+    for (y, top) in [(-15., 28.), (15., 18.)] {
         m = m.capsule([-7.8, y, top], [7.8, y, top], 0.94, OIL);
         for x in [-7.53, 7.53] {
-            m = m.capsule([x, y, 1.], [x, y, top], 0.86, OIL).ellipsoid(
-                [x, y, top],
-                [1.15; 3],
-                GILT,
-            );
+            m = m.capsule([x, y, 1.], [x, y, top], 0.86, OIL);
+            m = m.ellipsoid([x, y, top], [1.15; 3], GILT);
         }
     }
     m.cuboid([-4., 16.22, 8.], [4., 16.5, 13.], plain(PAPER))
@@ -586,21 +526,14 @@ pub(super) fn bed() -> Model {
 pub(super) fn trolley() -> Model {
     let mut m = cars::trolley().capsule([-5., 6., 20.2], [5., 6., 20.2], 0.64, OIL);
     for x in [-5., 5.] {
-        m = m.capsule([x, 6., 15.], [x, 6., 20.2], 0.64, OIL).capsule(
-            [x, -6., 17.6],
-            [x, 6., 17.6],
-            0.32,
-            OIL,
-        );
+        for (y, low, high, thick) in [(6., 15., 20.2, 0.64), (-6., 17.6, 17.6, 0.32)] {
+            m = m.capsule([x, y, low], [x, 6., high], thick, OIL);
+        }
     }
     for (x, y) in [(0., -4.), (2.4, -4.), (3., -1.6)] {
-        m = m.cylinder([x, y, 15.5], 2, 1., 2.8, plain(LINEN)).cylinder(
-            [x, y, 18.24],
-            2,
-            0.56,
-            0.12,
-            plain(WOOD),
-        );
+        for (z, radius, high, stuff) in [(15.5, 1., 2.8, LINEN), (18.24, 0.56, 0.12, WOOD)] {
+            m = m.cylinder([x, y, z], 2, radius, high, plain(stuff));
+        }
     }
     m
 }
@@ -614,13 +547,9 @@ pub(super) fn press() -> Model {
         .cuboid([7., -4., 3.], [7.51, 4., 7.], OIL);
     for i in 0..5 {
         let y = i as f32 * 2.15 - 4.3;
-        m = m.cylinder([5.5, y, 16.], 2, 0.79, 2.48, GILT).cylinder(
-            [5.5, y, 18.48],
-            2,
-            0.48,
-            0.97,
-            COPPER,
-        );
+        for (z, radius, high, metal) in [(16., 0.79, 2.48, GILT), (18.48, 0.48, 0.97, COPPER)] {
+            m = m.cylinder([5.5, y, z], 2, radius, high, metal);
+        }
     }
     m
 }
@@ -632,15 +561,12 @@ pub(super) fn forge() -> Model {
     }
     // Tongs lie across the lip with the jaws in the coal.
     for side in [-1., 1.] {
+        let grip = [10., 3.6 - side * 0.63, 19.];
+        let wood = plain(DARK_WOOD);
         m = m
             .capsule([0., 2. + side, 20.8], [5.5, 3., 19.2], 0.51, OIL)
             .capsule([5.5, 3., 19.2], [13.2, 4. - side, 18.75], 0.47, OIL)
-            .capsule(
-                [10., 3.6 - side * 0.63, 19.],
-                [13.53, 4. - side, 18.75],
-                0.75,
-                plain(DARK_WOOD),
-            );
+            .capsule(grip, [13.53, 4. - side, 18.75], 0.75, wood);
     }
     m.cylinder([5.5, 3., 18.64], 2, 0.74, 1.41, GILT)
 }
