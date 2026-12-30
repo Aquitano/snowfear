@@ -30,6 +30,8 @@ const DAMAGE: f32 = 10.0;
 /// Where the wind of the waste goes, and how fast it carries somebody.
 const WIND: Vec2 = Vec2::new(0.45, 0.9);
 const CARRIED: f32 = 4.6;
+/// The share of that which is enough to go on.
+const GETS_ON: f32 = 0.2;
 /// Seconds from one breath to the next.
 const BREATHES: f32 = 1.1;
 
@@ -106,8 +108,13 @@ pub(super) fn act(
                 };
                 other.rouse();
                 other.facing = (at - pos.tile).normalize_or(Vec2::Y);
-                if at.distance(pos.tile) < TOO_CLOSE && !is_due {
-                    (drift.step, drift.clock) = (Step::Leaves(leaves(other.facing)), LEAVES * 0.5);
+                let way = leaves(other.facing);
+                // In a corner it stays and aims, or it would turn around in every step.
+                let carried = way * CARRIED * dt;
+                let there = ground.slide(pos.tile, carried, other.aboard);
+                let is_free = (there - pos.tile).dot(way) >= CARRIED * dt * GETS_ON;
+                if at.distance(pos.tile) < TOO_CLOSE && !is_due && is_free {
+                    (drift.step, drift.clock) = (Step::Leaves(way), LEAVES * 0.5);
                 } else if is_due {
                     (drift.step, drift.clock) = (Step::Aims, AIMS);
                     let glint = Vec3::new(1.0, 0.25, 0.1);
@@ -134,10 +141,11 @@ pub(super) fn act(
             }
             Step::Leaves(way) => {
                 other.perform_as(Act::Walk, 0.1);
-                other.facing = way;
                 let got = other.slip(&ground, &mut pos, way * CARRIED * dt);
-                if is_due || got < CARRIED * dt * 0.2 {
+                if is_due || got < CARRIED * dt * GETS_ON {
                     (drift.step, drift.clock) = (Step::Comes, RESTS);
+                } else {
+                    other.facing = way;
                 }
             }
         }

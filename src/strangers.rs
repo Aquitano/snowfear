@@ -579,6 +579,8 @@ pub struct Stranger {
     stands_for: f32,
     held_up: HeldUp,
     is_in_light: bool,
+    /// Seconds for which it still keeps back after a light has driven it off.
+    wavers: f32,
     act: Act,
     /// Seconds since that began.
     acts_for: f32,
@@ -650,7 +652,9 @@ impl Route {
         let shift = self.destination.distance(to);
         let moved = shift > REPLAN_DISTANCE;
         if self.check_in <= 0.0 || arrived || moved {
-            let keep = !direct && !arrived && !moved;
+            // Several who turn the same corner keep each other off its middle, so close by is enough.
+            let is_near = self.waypoint.is_some_and(|at| from.distance(at) < 0.5);
+            let keep = !direct && !is_near && !moved;
             let via = self.waypoint.filter(|_| keep);
             // At a turn, a small sidestep across a tile boundary can make the way back
             // look shorter. Finish routing to the same spot until the player moves on.
@@ -676,8 +680,10 @@ impl Route {
 #[derive(Default, Debug)]
 struct HeldUp {
     is_so: bool,
-    looks_again_in: f32,
-    was_at: Vec2,
+    /// Seconds since the last look, and how many tiles it has got ahead since then. Somebody who turns
+    /// around is soon where they were, and still gets on.
+    since: f32,
+    got: f32,
 }
 
 impl HeldUp {
@@ -685,12 +691,12 @@ impl HeldUp {
     const EVERY: f32 = 0.3;
     const GETS_ON: f32 = 0.35;
 
-    fn look(&mut self, at: Vec2, speed: f32, dt: f32) -> bool {
-        self.looks_again_in -= dt;
-        if self.looks_again_in <= 0.0 {
-            self.is_so = self.was_at.distance(at) < speed * Self::EVERY * Self::GETS_ON;
-            self.looks_again_in = Self::EVERY;
-            self.was_at = at;
+    fn look(&mut self, got: f32, speed: f32, dt: f32) -> bool {
+        self.since += dt;
+        self.got += got;
+        if self.since >= Self::EVERY {
+            self.is_so = self.got < speed * self.since * Self::GETS_ON;
+            (self.since, self.got) = (0.0, 0.0);
         }
         self.is_so
     }
@@ -705,6 +711,10 @@ const WATCHES_UNTIL: f32 = 5.0;
 const MAKES_ROOM: f32 = 3.0;
 const COMES_BACK_BEHIND: f32 = 0.5;
 const STEPS_ASIDE: f32 = 1.5;
+/// This close to the edge of a light somebody backs out of it without turning around, and keeps back for
+/// so many seconds. Coming back at once would throw it to and fro in front of a light that moves.
+const BACKS_OFF: f32 = 0.5;
+const WAVERS_FOR: f32 = 0.6;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 /// The share of his health below which the driver calls for the others.
@@ -748,6 +758,7 @@ const ON_TOP: f32 = 0.5;
 /// So many go for one person at the same time. The others circle this far beyond their reach, and slower.
 const AT_ONCE: usize = 2;
 const WAITS_BEYOND: f32 = 0.4;
+const HOLDS_WITHIN: f32 = 0.6;
 const CIRCLES_AT: f32 = 0.7;
 /// For how long a shot stops the light ones.
 const STAGGERS: f32 = 0.16;
@@ -1271,14 +1282,24 @@ impl Stranger {
 
     /// One step of a move of its own towards a place, around walls. Says how far it got.
     pub fn go_to(&mut self, ground: &Ground, at: &mut Pos, to: Vec2, speed: f32, dt: f32) -> f32 {
+        self.go_in_the_dark(ground, &[], at, to, speed, dt)
+    }
+
+    /// The same for somebody who keeps out of these lights.
+    pub fn go_in_the_dark(
+        &mut self,
+        ground: &Ground,
+        lights: &[(Pos, f32)],
+        at: &mut Pos,
+        to: Vec2,
+        speed: f32,
+        dt: f32,
+    ) -> f32 {
         let before = at.tile;
         if let Some(goal) = self.route.follow(ground, before, to, false, dt) {
             let way = goal - before;
-            at.tile = ground.slide(
-                before,
-                way.clamp_length_max(self.walk_speed(speed) * dt),
-                false,
-            );
+            let step = way.clamp_length_max(self.walk_speed(speed) * dt);
+            at.tile = step_in_the_dark(ground, lights, before, step, false);
             if way.length() > TURNS_FROM {
                 self.face_walk(way);
             }
@@ -1390,10 +1411,14 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
 }
 
 /// The way out of all light around a place that reaches it, the closest one counting most.
-fn away_from_all<'a>(lights: impl Iterator<Item = &'a (Pos, f32)>, from: Vec2) -> Option<Vec2> {
+fn away_from_all<'a>(
+    lights: impl Iterator<Item = &'a (Pos, f32)>,
+    from: Vec2,
+    room: f32,
+) -> Option<Vec2> {
     lights
-        .map(|(light, reach)| (from - light.tile, reach))
-        .filter(|(away, reach)| away.length() < **reach)
+        .map(|(light, reach)| (from - light.tile, reach + room))
+        .filter(|(away, reach)| away.length() < *reach)
         .map(|(away, reach)| away.normalize_or(Vec2::X) * (reach - away.length()))
         .reduce(|a, b| a + b)
         .map(|away| away.normalize_or(Vec2::X))
@@ -1412,6 +1437,32 @@ fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Opti
         .map(|cell| cell.as_vec2() + 0.5)
         .find(|at| !lights.iter().any(|it| covers(it, *at)))?;
     ground.waypoint(from, out, false, None)
+}
+
+/// A step that leads into no light. At the edge of one it goes along it, and stands where that hardly
+/// gets it any further. Stepping in and fleeing again would turn it around many times a second.
+fn step_in_the_dark(
+    ground: &Ground,
+    lights: &[(Pos, f32)],
+    from: Vec2,
+    step: Vec2,
+    aboard: bool,
+) -> Vec2 {
+    let to = ground.slide(from, step, aboard);
+    let is_lit = |at: Vec2| !aboard && away_from_all(lights.iter(), at, 0.0).is_some();
+    if is_lit(from) || !is_lit(to) {
+        return to;
+    }
+    let mut along = step;
+    for (light, _) in lights.iter().filter(|it| it.0.tile.distance(to) < it.1) {
+        let out = (from - light.tile).normalize_or_zero();
+        along -= out * along.dot(out).min(0.0);
+    }
+    if along.length() < step.length() * HeldUp::GETS_ON {
+        return from;
+    }
+    let to = ground.slide(from, along, aboard);
+    if is_lit(to) { from } else { to }
 }
 
 /// One blow against something in the train. A few of them break a machine, and each one against the stove
@@ -1709,9 +1760,16 @@ pub fn hunt(
             continue;
         }
 
+        // The driver walks through all of them.
+        let shunned: &[(Pos, f32)] = match other.breed {
+            Breed::Driver => &[],
+            _ => &flares,
+        };
+        // Once it is in the light, it only stops a little outside.
+        let room = if other.is_in_light { BACKS_OFF } else { 0.0 };
         let flare = match other.aboard {
             true => None,
-            false => away_from_all(flares.iter(), pos.tile),
+            false => away_from_all(flares.iter(), pos.tile, room),
         };
         other.think_in -= dt;
         // Where it wanted to go before does not count in the light.
@@ -1727,6 +1785,14 @@ pub fn hunt(
         // Nobody aims at somebody behind a wall, or strikes through it.
         let here = pos.tile;
         let is_clear = || ground.is_clear(here, at.tile);
+        // Nobody runs at somebody over a thing or into a light that is sure to stop them, again and again.
+        let meets_from = traits.girth * RUNS_OVER + PLAYER_GIRTH;
+        let is_aboard = other.aboard;
+        let gets_there = || {
+            let ends = here + towards * (distance - meets_from).max(0.0);
+            let is_deep = |it: &(Pos, f32)| it.0.tile.distance(at.tile) < it.1 - meets_from;
+            ground.can_walk_to(here, ends, is_aboard) && (is_aboard || !flares.iter().any(is_deep))
+        };
         // They do not all stand in the same place.
         let spread = other.lane as f32 - 2.0;
         let shoots_from = || {
@@ -1755,7 +1821,7 @@ pub fn hunt(
                     let way = goal - pos.tile;
                     let step = way.clamp_length_max(traits.speed * dt);
                     let before = pos.tile;
-                    pos.tile = ground.slide(pos.tile, step, false);
+                    pos.tile = step_in_the_dark(&ground, shunned, before, step, false);
                     other.face_walk(way);
                     other.stride += before.distance(pos.tile);
                 }
@@ -1804,9 +1870,10 @@ pub fn hunt(
             Mood::Reeling(_) => Mood::Hunting,
             Mood::Circling(left) if left > 0.0 => {
                 let around = (-towards + towards.perp() * 0.8).normalize();
-                pos.tile = ground.slide(pos.tile, around * 1.6 * dt, other.aboard);
+                let before = pos.tile;
+                pos.tile = ground.slide(before, around * 1.6 * dt, other.aboard);
                 other.facing = towards;
-                other.stride -= 1.6 * dt;
+                other.stride -= before.distance(pos.tile);
                 Mood::Circling(left - dt)
             }
             Mood::Circling(_) => Mood::Hunting,
@@ -1820,10 +1887,27 @@ pub fn hunt(
                     .goal
                     .and_then(|goal| (goal - pos.tile).try_normalize())
                     .unwrap_or(flee);
-                let step = flee * 3.4 * dt;
-                pos.tile = ground.slide(pos.tile, step, other.aboard);
-                other.facing = flee;
-                other.stride += 3.4 * dt;
+                let before = pos.tile;
+                pos.tile = ground.slide(before, flee * 3.4 * dt, other.aboard);
+                let gone = before.distance(pos.tile);
+                let is_deep = |it: &(Pos, f32)| it.0.tile.distance(before) < it.1 - BACKS_OFF;
+                if flares.iter().any(is_deep) {
+                    other.facing = flee;
+                }
+                other.stride += gone.copysign(other.facing.dot(flee));
+                other.wavers = WAVERS_FOR;
+                // In a corner right outside it there is no way further back.
+                let is_outside = away_from_all(flares.iter(), pos.tile, 0.0).is_none();
+                if is_outside && gone < 3.4 * dt * 0.1 {
+                    other.is_in_light = false;
+                }
+                Mood::Idle(0.6)
+            }
+            Mood::Idle(_) if other.wavers > 0.0 => {
+                other.wavers -= dt;
+                if distance < SIGHT {
+                    other.face_walk(towards);
+                }
                 Mood::Idle(0.6)
             }
             Mood::Winding(left) if left > 0.0 => {
@@ -1929,8 +2013,7 @@ pub fn hunt(
                 other.facing = way;
                 other.stride += RUSHES * dt;
                 let is_stopped = before.distance(pos.tile) < runs.length() * 0.35;
-                let is_met = distance < traits.girth * RUNS_OVER + PLAYER_GIRTH
-                    && ground.is_clear(pos.tile, at.tile);
+                let is_met = distance < meets_from && ground.is_clear(pos.tile, at.tile);
                 if is_met && !player.is_dashing() {
                     other.leads = false;
                     other.follows_through = BLOW_SECONDS;
@@ -2129,9 +2212,10 @@ pub fn hunt(
             }
             Mood::Hunting if is_ranged && distance <= 2.2 && is_clear() => {
                 let step = -towards * traits.speed * dt;
-                pos.tile = ground.slide(pos.tile, step, other.aboard);
+                let before = pos.tile;
+                pos.tile = step_in_the_dark(&ground, shunned, before, step, other.aboard);
                 other.facing = towards;
-                other.stride -= traits.speed * dt;
+                other.stride -= before.distance(pos.tile);
                 if other.think_in <= 0.0 {
                     other.think_in = 1.0;
                     Mood::Winding(traits.winds * 0.7)
@@ -2150,18 +2234,31 @@ pub fn hunt(
                 let side = if from.perp_dot(back) < 0.0 { -0.6 } else { 0.6 };
                 let turn = if from.dot(back) > 0.8 { 0.0 } else { side };
                 let far = reach.max(1.8) + WAITS_BEYOND;
+                // Whoever has come a little closer stays there, or they would step up and back again
+                // with each turn that somebody else takes.
+                let far = distance.clamp((far - HOLDS_WITHIN).max(reach), far);
                 let way = at.tile + Vec2::from_angle(turn).rotate(from) * far - pos.tile;
                 let ahead = way.clamp_length_max(1.0);
                 let (room, aboard) = (traits.girth + 0.2, other.aboard);
                 let steer = in_a_crowd(ahead, pos.tile, room, born, aboard, &crowd);
                 let before = pos.tile;
                 let step = steer * traits.speed * CIRCLES_AT * dt;
-                pos.tile = ground.slide(before, step, aboard);
-                other.facing = towards;
+                let next = step_in_the_dark(&ground, shunned, before, step, aboard);
+                // Behind a corner it would only have to come back.
+                let is_a_step = before.distance(next) > traits.speed * CIRCLES_AT * dt * 0.1;
+                if is_a_step && ground.is_clear(next, at.tile) {
+                    pos.tile = next;
+                }
+                other.face_walk(towards);
                 other.stride += before.distance(pos.tile);
                 Mood::Hunting
             }
-            Mood::Hunting if distance < reach && is_clear() => {
+            Mood::Hunting
+                if distance < reach
+                    && is_clear()
+                    && (!matches!(other.breed, Breed::Crawler | Breed::Stalker)
+                        || gets_there()) =>
+            {
                 attackers[who] += 1;
                 other.charges = false;
                 if other.breed == Breed::Stalker {
@@ -2174,7 +2271,8 @@ pub fn hunt(
                 if other.breed == Breed::Brute
                     && attackers[who] < AT_ONCE
                     && (3.0..5.5).contains(&distance)
-                    && is_clear() =>
+                    && is_clear()
+                    && gets_there() =>
             {
                 attackers[who] += 1;
                 cues_there.write(Cue::Roars.at(pos.tile));
@@ -2194,13 +2292,14 @@ pub fn hunt(
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
             Mood::Idle(_) => {
                 if other.think_in <= 0.0 {
-                    // Along the trail towards whoever has left it.
+                    // Along the trail towards whoever has left it. At its end it does not go back.
                     let scent = trail
                         .iter()
-                        .filter(|(_, at)| (0.5..SMELLS_BLOOD).contains(&at.tile.distance(pos.tile)))
+                        .filter(|(_, at)| at.tile.distance(pos.tile) < SMELLS_BLOOD)
                         .max_by(|(a, at_a), (b, at_b)| {
                             a.left.total_cmp(&b.left).then(by_place(at_a, at_b))
                         })
+                        .filter(|(_, at)| at.tile.distance(pos.tile) > 0.5)
                         .and_then(|(_, at)| ground.waypoint(pos.tile, at.tile, false, None));
                     other.think_in = if scent.is_some() { 0.3 } else { 1.6 };
                     let turn = Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU);
@@ -2223,6 +2322,10 @@ pub fn hunt(
                 .route
                 .follow(&ground, pos.tile, destination, aboard, dt)
                 .map(|goal| (goal, speed));
+            if walk.is_none() && sees {
+                // Nothing leads there.
+                other.face_walk(towards);
+            }
         } else {
             other.route = Route::default();
         }
@@ -2234,12 +2337,15 @@ pub fn hunt(
                 let steer = in_a_crowd(ahead, pos.tile, traits.girth + 0.2, born, aboard, &crowd);
                 let length = (speed * dt).min(distance);
                 let before = pos.tile;
-                pos.tile = ground.slide(before, steer * length, aboard);
+                let step =
+                    |way: Vec2| step_in_the_dark(&ground, shunned, before, way * length, aboard);
+                pos.tile = step(steer);
                 // Fall in line where there is no room to pass.
                 if steer != ahead && (pos.tile - before).dot(ahead) < length * HeldUp::GETS_ON {
-                    pos.tile = ground.slide(before, ahead * length, aboard);
+                    pos.tile = step(ahead);
                 }
-                if other.held_up.look(pos.tile, speed, dt) {
+                let got = (pos.tile - before).dot(ahead);
+                if other.held_up.look(got, speed, dt) {
                     // It stands there and looks at whom it wants.
                     if sees {
                         other.face_walk(towards);
@@ -2251,6 +2357,8 @@ pub fn hunt(
                     }
                     other.stride += before.distance(pos.tile);
                 }
+            } else {
+                other.held_up = HeldUp::default();
             }
         } else {
             // It does not walk, so nothing holds it up.
@@ -2791,7 +2899,7 @@ mod tests {
         let flares = [0.0, 4.0].map(|x| (Pos::new(x, 0.0, 0.0), 4.4));
         let mut at = Vec2::new(2.2, 0.4);
         for _ in 0..100 {
-            let Some(way) = away_from_all(flares.iter(), at) else {
+            let Some(way) = away_from_all(flares.iter(), at, 0.0) else {
                 return;
             };
             at += way * 0.1;
