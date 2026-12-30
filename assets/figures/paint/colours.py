@@ -66,8 +66,8 @@ RAMPS = {
     "linen": "55565a 77787a 989894 b4b3ab cbc9be",
     "burgundy": "241015 3b1820 55232b 6d3037 844448",
     # What one has earned. It has to be told apart at a glance and in the dark, so it is brighter than cloth.
-    "cinder": "17120f 261c18 382824 4a342c 5e4438",
-    "amber": "4a2c12 7a4a18 a86c1e cf8f2c e8b552",
+    "soot": "111115 1d1e23 2c2e35 444853",
+    "buoy": "7c2a12 bf4a1a ee7430",
     "pitch": "1f1510 32221a 463126",
     "midnight": "14163a 1f2458 2e3678 4350a0 6a7cc8",
     "starlight": "d9c274 fff2b8",
@@ -75,13 +75,14 @@ RAMPS = {
     "sailcloth": "6f7a84 9aa5ac c4ccce eaeee8",
     "kelp": "0f2f28 1b4a3c 2a6a50 45906a 7cc090",
     "night": "15131c 201d2b 2d293c 3d3850",
-    "neon": "7a1260 c81f94 ff4cc4",
+    "lamp": "7d4210 e0861a ffcb5e",
     "cyan": "12707f 27b8c8 8af6f2",
     "hazard": "5f5410 978616 cdb322 eedb48 fbf2a0",
     "signal": "4f1016 85191f b92c31 dc5a50",
     "antler": "54412f 80664a a98c67 cfb893",
     "copper": "3f2012 713a1e a85c30 d98b52",
     "crown": "5e3f12 a87718 e4b534 ffe58c",
+    "silver": "76838b b9c5ca f1f7f7",
 }
 PALETTE, RAMP = [], {}
 for name, colours in RAMPS.items():
