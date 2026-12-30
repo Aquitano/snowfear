@@ -5,7 +5,7 @@ pub mod show;
 
 use std::f32::consts::FRAC_PI_2;
 
-use bevy::{math::ops, platform::collections::HashSet, prelude::*};
+use bevy::{ecs::query::Allow, math::ops, platform::collections::HashSet, prelude::*};
 
 use crate::{
     art::{Art, Frozen, Look, Mine},
@@ -28,6 +28,7 @@ use crate::{
     stops::{AtStop, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::ENGINE_LENGTH,
+    turns::Away,
     view::Glow,
 };
 
@@ -292,6 +293,7 @@ pub fn work(
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Target)>,
     valve: Query<Entity, With<SteamValve>>,
+    crew: Query<&Pos, (With<Player>, Allow<Away>)>,
 ) {
     let (mut player, mut target) = player.into_inner();
     let (Some(Action::Pit(handle)), Some(entity)) = (target.action, target.entity) else {
@@ -334,9 +336,13 @@ pub fn work(
             };
             run.make_sound(3.0);
             ground.unblock(FACE.as_ivec2());
-            for tile in CHAMBERS {
-                let other = new_stranger(Breed::Walker, false).hunt_at_once();
-                spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
+            // Nobody comes out of the chamber that somebody is looking through.
+            let is_empty = |tile: &Vec2| crew.iter().all(|at| at.tile.distance(*tile) > 3.0);
+            let [near, far] = CHAMBERS;
+            for (tile, other) in [(near, far), (far, near)] {
+                let tile = if is_empty(&tile) { tile } else { other };
+                let walker = new_stranger(Breed::Walker, false).hunt_at_once();
+                spawn_stranger(&mut commands, &art, tile, 0.0, walker).insert(AtStop);
             }
             steam(
                 &mut commands,

@@ -43,10 +43,10 @@ fn scene(stop: Stop) -> &'static [Person] {
         ],
         // Two hands on one crate.
         Stop::ColdStore => &[
-            ([11, 9], Lineman, Reaches, 7),
-            ([13, 7], Trapper, Reaches, 3),
+            ([8, 13], Lineman, Reaches, 7),
+            ([10, 11], Trapper, Reaches, 3),
         ],
-        Stop::Yard => &[([13, 13], Welder, Carries, 1)],
+        Stop::Yard => &[([11, 13], Welder, Reaches, 0)],
         Stop::Timber => &[([12, 10], Trapper, Carries, 7), ([13, 9], Hunter, Idle, 3)],
         // On the way to the switch of the lamps.
         Stop::Signals => &[([13, 7], Lineman, Reaches, 1)],
@@ -63,33 +63,39 @@ fn scene(stop: Stop) -> &'static [Person] {
         Stop::Pit => &[([11, 5], Miner, Carries, 1), ([20, 5], Miner, Reaches, 0)],
         // The queue in front of the shop. Somebody has left it.
         Stop::Boulevard => &[
-            ([21, 9], Nurse, Idle, 2),
-            ([21, 8], Hunter, Breathing, 2),
-            ([21, 6], Student, Carries, 2),
-            ([21, 5], Fisher, Idle, 2),
+            ([11, 20], Nurse, Idle, 2),
+            ([11, 19], Hunter, Breathing, 2),
+            ([11, 17], Student, Carries, 2),
+            ([11, 16], Fisher, Idle, 2),
         ],
         // Neighbours, on the stairs with the shopping.
         Stop::TowerBlock => &[([8, 8], Nurse, Carries, 7), ([9, 7], Drifter, Idle, 3)],
         // Next to their car.
         Stop::Parking => &[([13, 2], Hiker, Reaches, 0), ([13, 4], Student, Carries, 1)],
         // In the lee of the sledge.
-        Stop::Caravan => &[([12, 8], Hiker, Hurt, 1), ([12, 9], Drifter, Hurt, 1)],
+        Stop::Caravan => &[([16, 8], Hiker, Hurt, 1), ([16, 9], Drifter, Hurt, 1)],
         Stop::DrillCamp => &[
             ([16, 13], Welder, Reaches, 7),
             ([18, 11], Diver, Reaches, 3),
         ],
         // The door did not open for them any more.
         Stop::Laboratory => &[([9, 8], Nurse, Reaches, 3), ([11, 8], Officer, Idle, 3)],
-        Stop::Ward => &[([12, 18], Nurse, Reaches, 3)],
+        Stop::Ward => &[([10, 4], Nurse, Reaches, 7)],
         _ => &[],
     }
 }
 
-/// Every picture that the scenes need of somebody.
-pub fn poses_of(skin: Skin) -> HashSet<(Pose, u8)> {
-    let everybody = Stop::ALL.into_iter().flat_map(scene);
-    let those = everybody.filter(|(_, who, ..)| *who == skin);
-    those.map(|&(_, _, pose, way)| (pose, way)).collect()
+fn look((_, skin, pose, direction): Person) -> Look {
+    Look::Iced {
+        skin,
+        pose,
+        direction,
+    }
+}
+
+/// How everybody looks, at all stops.
+pub fn everybody() -> impl Iterator<Item = Look> {
+    Stop::ALL.into_iter().flat_map(scene).copied().map(look)
 }
 
 #[cfg(test)]
@@ -105,8 +111,8 @@ pub fn stand(
     offset: f32,
     blocked: &mut HashSet<IVec2>,
 ) {
-    for &(cell, skin, pose, direction) in scene(stop) {
-        let cell = MAP_CORNER + IVec2::from(cell);
+    for &person in scene(stop) {
+        let cell = MAP_CORNER + IVec2::from(person.0);
         blocked.insert(cell);
         let mut person = commands.spawn((
             AtStop,
@@ -116,11 +122,7 @@ pub fn stand(
             },
             Pos::at(cell.as_vec2() + 0.5 + Vec2::Y * offset, 0.0),
             Layer::NearSide,
-            art.sprite(Look::Iced {
-                skin,
-                pose,
-                direction,
-            }),
+            art.sprite(look(person)),
         ));
         if stop == Stop::Pit {
             let shimmer = Glow::new(Vec3::new(0.42, 0.8, 1.0), 70.0, 0.85).lifted(28.0);
@@ -137,12 +139,15 @@ pub fn shatter(
     cues: &mut MessageWriter<CueAt>,
     met: &mut MessageWriter<Met>,
     people: &mut Query<(Entity, &mut Iced, &Pos), impl QueryFilter>,
-    (way, by): (Vec2, Option<usize>),
+    (from, way, by): (Vec2, Vec2, Option<usize>),
     hits: impl Fn(Vec2) -> bool,
 ) -> bool {
     let mut has_hit = false;
     let in_order = people.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
     for (entity, mut person, at) in in_order.filter(|(_, it, at)| !it.has_burst && hits(at.tile)) {
+        if !ground.is_clear(from, at.tile) {
+            continue;
+        }
         has_hit = true;
         person.has_burst = true;
         commands.entity(entity).despawn();

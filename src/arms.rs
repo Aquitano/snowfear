@@ -718,7 +718,7 @@ pub fn swing(
             &mut cues_there,
             &mut met,
             &mut iced,
-            (facing, Some(run.turn())),
+            (from, facing, Some(run.turn())),
             hits,
         );
     // Whoever has no coal breaks up what they have, whoever comes.
@@ -1082,7 +1082,7 @@ pub fn fly_bullets(
                 &mut cues_there,
                 &mut met,
                 &mut iced,
-                (way, bullet.by),
+                (bullet.at, way, bullet.by),
                 |at| is_met(bullet.at, at),
             );
             if bullet.is_theirs {

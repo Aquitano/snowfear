@@ -572,11 +572,13 @@ fn all_looks() -> Vec<Look> {
         .flat_map(|skin| GUISES.map(|guise| (skin, guise)))
         .flat_map(|(skin, guise)| figure_looks(skin, guise));
     let creatures = creatures::cut_all().map(|cut| cut.look());
+    let iced = Skin::ALL.into_iter().flat_map(iced_looks);
     let looks = all_models()
         .into_iter()
         .map(|(look, _)| look)
         .chain(crew)
         .chain(creatures)
+        .chain(iced)
         .chain(flat)
         .chain(snowfields())
         .chain(seeded)
@@ -1104,6 +1106,12 @@ fn figure_looks(skin: Skin, guise: Option<Guise>) -> impl Iterator<Item = Look> 
     })
 }
 
+/// Everything that the scenes at the stops need of somebody.
+fn iced_looks(skin: Skin) -> impl Iterator<Item = Look> {
+    crate::iced::everybody()
+        .filter(move |look| matches!(look, Look::Iced { skin: who, .. } if *who == skin))
+}
+
 fn standing(skin: Skin, guise: Option<Guise>) -> Look {
     Look::Figure {
         skin,
@@ -1313,21 +1321,22 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         pictures.insert(look, picture);
     }
     for skin in Skin::ALL {
-        let poses = crate::iced::poses_of(skin);
-        let Some(sheet) = Sheet::of(skin, None).filter(|_| !poses.is_empty()) else {
+        let mut looks = iced_looks(skin).peekable();
+        let Some(sheet) = looks.peek().and_then(|_| Sheet::of(skin, None)) else {
             continue;
         };
-        for (pose, direction) in poses {
+        for look in looks {
+            let Look::Iced {
+                pose, direction, ..
+            } = look
+            else {
+                continue;
+            };
             let Some(cut) = sheet.iced(pose, direction) else {
                 continue;
             };
             let picture = drawn(cut, &mut images);
             footprints.insert(picture.image.id(), figures::stand_in().footprint());
-            let look = Look::Iced {
-                skin,
-                pose,
-                direction,
-            };
             pictures.insert(look, picture);
         }
     }
