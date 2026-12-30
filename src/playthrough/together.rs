@@ -2834,7 +2834,7 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
 }
 
 #[test]
-fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() {
+fn pit_two_hands_on_one_valve_draw_just_two_creatures_and_mount_one_shared_drill() {
     use crate::pit::{Cart, Drill, Track};
 
     let mut pair = Group::meet(3, 0, 4, [SMOOTH; 2].map(computer));

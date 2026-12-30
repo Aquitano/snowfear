@@ -239,7 +239,6 @@ pub enum Look {
     MinePoints {
         to_drill: bool,
     },
-    FrozenMiner,
     Barricade,
     IceDrill,
     MinersChest,
@@ -340,6 +339,12 @@ pub enum Look {
         /// What it is if it only looks like somebody.
         guise: Option<Guise>,
         half: Half,
+        direction: u8,
+    },
+    /// All of somebody who froze where they stood.
+    Iced {
+        skin: Skin,
+        pose: Pose,
         direction: u8,
     },
     /// Something in the hands of a figure.
@@ -835,7 +840,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::MineCart, pit::cart()),
         (Look::MinePoints { to_drill: false }, pit::points(false)),
         (Look::MinePoints { to_drill: true }, pit::points(true)),
-        (Look::FrozenMiner, pit::miner()),
         (Look::Barricade, pit::barricade()),
         (Look::IceDrill, pit::drill()),
         (Look::MinersChest, pit::chest()),
@@ -1307,6 +1311,25 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             footprints.insert(picture.image.id(), footprint);
         }
         pictures.insert(look, picture);
+    }
+    for skin in Skin::ALL {
+        let poses = crate::iced::poses_of(skin);
+        let Some(sheet) = Sheet::of(skin, None).filter(|_| !poses.is_empty()) else {
+            continue;
+        };
+        for (pose, direction) in poses {
+            let Some(cut) = sheet.iced(pose, direction) else {
+                continue;
+            };
+            let picture = drawn(cut, &mut images);
+            footprints.insert(picture.image.id(), figures::stand_in().footprint());
+            let look = Look::Iced {
+                skin,
+                pose,
+                direction,
+            };
+            pictures.insert(look, picture);
+        }
     }
     for planned in Planned::all() {
         let whole = &pictures[&planned.look()];

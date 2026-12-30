@@ -13,6 +13,7 @@ mod woods;
 
 use super::{
     creatures::{Creature, Guise},
+    figures::frosted,
     raster::{Material, Model, Ramp, Texture, cut, plain, textured},
 };
 use crate::wardrobe::Skin;
@@ -76,6 +77,8 @@ const LEFT: [f32; 3] = [0.0, -1.0, 0.0];
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Whose {
     Person(Skin, Option<Guise>),
+    /// Frozen where they stood.
+    Iced(Skin),
     Beast(Creature),
 }
 
@@ -132,6 +135,9 @@ const PERSON: Bones = Bones {
 pub fn limbs(whose: Whose) -> Option<Limbs> {
     match whose {
         Whose::Person(skin, guise) => Some(person(skin, guise)),
+        Whose::Iced(skin) => {
+            Some(person(skin, None).map(|part| part.recoloured(|ramp| ramp.map(frosted))))
+        }
         Whose::Beast(who) => beast(who),
     }
 }

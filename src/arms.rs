@@ -13,6 +13,7 @@ use crate::{
     effects::{Effects, Met, Particle, Say, flash, speck, spray},
     fire::steam,
     ground::{Ground, Side},
+    iced::{Iced, is_met, shatter},
     interact::{Action, Target},
     iso::{Born, Layer, Nudge, Pos, by_place, by_turn, project},
     learn::{Perk, Recipe},
@@ -520,12 +521,20 @@ pub fn swing(
     mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &Target)>,
     mut strangers: Query<(&mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
-    (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
+    (items, mut panels, mut iced): (
+        Query<&Standing>,
+        Query<&mut Panel>,
+        Query<(Entity, &mut Iced, &Pos)>,
+    ),
+    (mut cues, mut cues_there, mut met): (
+        MessageWriter<By>,
+        MessageWriter<CueAt>,
+        MessageWriter<Met>,
+    ),
 ) {
     let (mut player, pos, target) = player.into_inner();
     let by_right = controls.of(Button::Hit);
@@ -701,6 +710,17 @@ pub fn swing(
         from,
         on_this_side,
     );
+    has_hit |= !player.aboard
+        && shatter(
+            &mut commands,
+            &art,
+            &mut ground,
+            &mut cues_there,
+            &mut met,
+            &mut iced,
+            (facing, Some(run.turn())),
+            hits,
+        );
     // Whoever has no coal breaks up what they have, whoever comes.
     let is_calm = !foe_is_near && run.rival.phase.is_none() && run.may_destroy();
     let may_break = player.aboard
@@ -1007,7 +1027,7 @@ pub fn fly_bullets(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    ground: Res<Ground>,
+    mut ground: ResMut<Ground>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
@@ -1018,7 +1038,10 @@ pub fn fly_bullets(
     mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut tanks: Query<(&mut Tank, &Pos), (Without<Bullet>, Without<Stranger>)>,
-    mut rods: Query<(Entity, &mut HotRod, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    (mut rods, mut iced): (
+        Query<(Entity, &mut HotRod, &Pos), (Without<Bullet>, Without<Stranger>)>,
+        Query<(Entity, &mut Iced, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    ),
     mut quiet: Local<f32>,
 ) {
     const STRIDE: f32 = 0.22;
@@ -1051,6 +1074,17 @@ pub fn fly_bullets(
             bullet.at = wall.map_or(next, |wall| wall - way * BEFORE);
             let beside = bullet.beside * (1.0 - bullet.gone / MEETS_AFTER).max(0.0);
             pos.tile = bullet.at + beside;
+            // The ice does not stop it.
+            shatter(
+                &mut commands,
+                &art,
+                &mut ground,
+                &mut cues_there,
+                &mut met,
+                &mut iced,
+                (way, bullet.by),
+                |at| is_met(bullet.at, at),
+            );
             if bullet.is_theirs {
                 let is_met = bullet.at.distance(at.tile) < 0.45;
                 if is_met && !player.is_dashing() && ground.is_clear(bullet.at, at.tile) {

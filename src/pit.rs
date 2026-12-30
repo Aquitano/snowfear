@@ -42,7 +42,8 @@ const DRILL: Vec2 = Vec2::new(19.5, 5.5);
 const POINTS: Vec2 = Vec2::new(19.5, 0.5);
 // The far side of the line keeps the red wheel clear of the foreground wall.
 const VALVE: Vec2 = Vec2::new(22.5, 0.5);
-const MINERS: [Vec2; 2] = [Vec2::new(15.5, 1.5), Vec2::new(24.5, 0.5)];
+/// The two old chambers, off the gallery on both sides.
+const CHAMBERS: [Vec2; 2] = [Vec2::new(19.5, -1.5), Vec2::new(25.5, 4.5)];
 const LOAD: u32 = 8;
 /// So much of the load can still be picked up beside the wreck.
 const SPARED: u32 = 2;
@@ -61,7 +62,7 @@ const BRAKES: f32 = 15.0;
 /// How hard whoever stands in the way is thrown, for each tile a second of the cart, and how high.
 const THROWS: f32 = 1.5;
 const THROWS_UP: f32 = 13.0;
-/// Seconds to draw the thawing miners onto the line.
+/// Seconds to draw whoever comes for the noise onto the line.
 const HISS: f32 = 1.5;
 const BLUE: Vec3 = Vec3::new(0.42, 0.8, 1.0);
 const AMBER: Vec3 = Vec3::new(1.0, 0.55, 0.18);
@@ -212,11 +213,11 @@ impl Handle {
             Self::Points => Prompt::press(key, format!("Drill selected. Switch to {LOAD} coal")),
             Self::Steam(Track::Home) => Prompt::hold(
                 key,
-                format!("Wake the miners. Send {LOAD} coal to the train"),
+                format!("Send {LOAD} coal to the train. The steam is loud"),
             ),
             Self::Steam(Track::Spur) => Prompt::hold(
                 key,
-                format!("Wake the miners and break the boards. Keeps {SPARED} of {LOAD} coal"),
+                format!("Break the boards. Keeps {SPARED} of {LOAD} coal. The steam is loud"),
             ),
             Self::Drill => Prompt::hold(key, "Fit the ice drill to the engine"),
         }
@@ -225,8 +226,6 @@ impl Handle {
 
 #[derive(Component)]
 pub struct Boards;
-#[derive(Component)]
-pub struct FrozenMiner;
 #[derive(Component)]
 pub struct SteamValve;
 
@@ -267,15 +266,7 @@ pub fn set_up(
     show::furnish(commands, art, offset);
     blocked.extend(show::TAKEN);
     commands.spawn((part(BARRIER, Look::Barricade), Boards));
-    for tile in MINERS {
-        commands.spawn((
-            part(tile, Look::FrozenMiner),
-            FrozenMiner,
-            Soft,
-            Glow::new(BLUE, 70.0, 0.85).lifted(28.0),
-        ));
-    }
-    for tile in [POINTS, VALVE, BARRIER, FACE].into_iter().chain(MINERS) {
+    for tile in [POINTS, VALVE, BARRIER, FACE] {
         blocked.insert(tile.floor().as_ivec2());
     }
     cover.insert(BARRIER.floor().as_ivec2());
@@ -301,7 +292,6 @@ pub fn work(
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Target)>,
     valve: Query<Entity, With<SteamValve>>,
-    miners: Query<Entity, With<FrozenMiner>>,
 ) {
     let (mut player, mut target) = player.into_inner();
     let (Some(Action::Pit(handle)), Some(entity)) = (target.action, target.entity) else {
@@ -344,22 +334,9 @@ pub fn work(
             };
             run.make_sound(3.0);
             ground.unblock(FACE.as_ivec2());
-            for frozen in &miners {
-                commands.entity(frozen).despawn();
-            }
-            // Spawn in map order, regardless of the order the old figures were drawn in.
-            for tile in MINERS {
-                ground.unblock(tile.as_ivec2());
+            for tile in CHAMBERS {
                 let other = new_stranger(Breed::Walker, false).hunt_at_once();
                 spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
-                spray(
-                    &mut commands,
-                    &art,
-                    Pos::at(tile, 16.0),
-                    Layer::NearSide,
-                    Color::srgb(0.6, 0.9, 1.0),
-                    16,
-                );
             }
             steam(
                 &mut commands,

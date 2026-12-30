@@ -13,7 +13,7 @@ use super::{
     creatures::{self, Guise},
     file,
     palette::DENIM,
-    raster::{self, Model, plain},
+    raster::{self, Model, mix, plain, tone},
 };
 use crate::{arms::Gun, wardrobe::Skin};
 
@@ -505,6 +505,68 @@ impl Sheet {
         let at = UVec2::new(half.column(&self.notes)?, row as u32);
         let origin = feet.into();
         Some(cut(&self.picture, cell, at, mirrored, origin, stands))
+    }
+}
+
+/// What the cold makes of colours, and what lies on whatever faces the sky.
+const FROST: raster::Ramp = [0x24465c, 0x47758f, 0x7aa9bf, 0xb4d6e2, 0xeef9fb];
+const HOAR: u32 = 0xe6f4f8;
+
+/// Clothes and faces still show through the ice.
+pub(super) fn frosted(color: u32) -> u32 {
+    let [_, red, green, blue] = color.to_be_bytes().map(f32::from);
+    let light = (red * 0.30 + green * 0.55 + blue * 0.15) / 255.0;
+    mix(tone(&FROST, 0.35 + light * 4.6), color, 0.36)
+}
+
+impl Sheet {
+    /// All of somebody in one piece, frozen in this pose. There is hoar on their head and shoulders, and
+    /// the snow has crept up their boots.
+    pub fn iced(&self, pose: Pose, direction: u8) -> Option<(Image, Vec2)> {
+        let (row, mirrored) = row(direction);
+        let [x, y] = self.notes.upper_moves.get(ROWS[row])?.first().copied()?;
+        let moves = Vec2::new(if mirrored { -x } else { x }, y);
+        let halves = [
+            (self.half(Half::Legs(Legs::Stand), direction)?, Vec2::ZERO),
+            (self.half(Half::Body(pose), direction)?, moves),
+        ];
+        let corner = |((_, origin), moves): &((Image, Vec2), Vec2)| (*moves - *origin).round();
+        let min = halves.iter().map(corner).reduce(Vec2::min)?;
+        let ends = halves.iter().map(|it| corner(it) + it.0.0.size_f32());
+        let size = (ends.reduce(Vec2::max)? - min).as_uvec2();
+        let mut whole: Vec<[u8; 4]> = vec![[0; 4]; size.element_product() as usize];
+        for half in &halves {
+            let from = (corner(half) - min).as_uvec2();
+            let (image, wide) = (&half.0.0, half.0.0.width());
+            let texels = image.data.as_deref()?.as_chunks::<4>().0;
+            for (index, texel) in (0..).zip(texels).filter(|(_, texel)| texel[3] > 0) {
+                let at = from + UVec2::new(index % wide, index / wide);
+                whole[(at.y * size.x + at.x) as usize] = *texel;
+            }
+        }
+        let is_clear =
+            |x: u32, y: Option<u32>| y.is_none_or(|y| whole[(y * size.x + x) as usize][3] == 0);
+        let mut pixels = Vec::with_capacity(whole.len() * 4);
+        for (index, &[red, green, blue, alpha]) in (0..).zip(&whole) {
+            if alpha == 0 {
+                pixels.extend([0; 4]);
+                continue;
+            }
+            let (x, y) = (index % size.x, index / size.x);
+            let hoar = if is_clear(x, y.checked_sub(1)) {
+                0.85
+            } else if is_clear(x, y.checked_sub(2)) && (x * 7 + y * 3).is_multiple_of(3) {
+                0.45
+            } else {
+                0.0
+            };
+            let from_the_ground = -min.y - y as f32;
+            let snow = (1.0 - from_the_ground / 7.0).clamp(0.0, 1.0) * 0.6;
+            let color = frosted(u32::from_be_bytes([0, red, green, blue]));
+            let [_, red, green, blue] = mix(color, HOAR, snow.max(hoar)).to_be_bytes();
+            pixels.extend([red, green, blue, alpha]);
+        }
+        Some((raster::image(size.x, size.y, pixels), -min))
     }
 }
 

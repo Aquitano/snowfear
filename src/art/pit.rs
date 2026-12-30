@@ -361,38 +361,6 @@ pub fn points(to_drill: bool) -> Model {
         .outlined()
 }
 
-/// A hunched figure caught in a seam of ice. The lamp on the cap is still on.
-pub fn miner() -> Model {
-    let rime = plain(RIME).snowed(0.35);
-    let mut model = Model::new()
-        .ellipsoid([0.0, 0.0, 5.0], [8.0, 7.0, 6.0], plain(ICE))
-        .ellipsoid([0.0, 0.0, 17.0], [6.0, 5.0, 11.0], rime)
-        .ellipsoid([1.0, 1.0, 28.0], [5.0, 5.0, 6.0], plain(HULL))
-        .cylinder([1.0, 1.0, 30.0], 2, 6.1, 1.5, plain(BRASS))
-        .ellipsoid([1.0, 1.0, 32.0], [5.0, 5.0, 3.5], plain(OCHRE))
-        .ellipsoid(
-            [4.3, 4.3, 31.0],
-            [2.0; 3],
-            textured(COLD_LIGHT, Texture::Glowing),
-        );
-    for (x, y, high) in [(-5.0, -3.0, 40.0), (5.0, -3.0, 24.0), (-4.0, 5.0, 19.0)] {
-        model = model
-            .carved(
-                [x - 3.0, y - 3.0, 0.0],
-                [x + 3.0, y + 3.0, high],
-                &[cut([1.0, 0.5, 0.38], [x - 2.0, y, high])],
-                plain(ICE),
-            )
-            .capsule(
-                [x + 1.0, y + 3.0, 1.0],
-                [x + 1.0, y + 3.0, high * 0.62],
-                0.6,
-                rime,
-            );
-    }
-    model.shadow([0.0, 0.0], [9.0, 8.0]).outlined()
-}
-
 pub fn barricade() -> Model {
     let mut frame = Model::new();
     for x in [-7.0, 7.0] {
