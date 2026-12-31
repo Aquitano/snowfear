@@ -2200,15 +2200,20 @@ fn the_settings_lead_back_to_where_it_was_opened() {
             game.tap(KeyCode::Escape);
         }
         let rows = behind.choices().iter();
-        let row = rows.clone().position(|it| *it == Choice::Settings).unwrap();
+        let main = Choice::Settings(crate::settings::Page::Main);
+        let row = rows.clone().position(|it| *it == main).unwrap();
         game.0.world_mut().resource_mut::<Menu>().cursor = row;
+        game.tap(KeyCode::Enter);
         game.tap(KeyCode::Enter);
         game.tap(KeyCode::KeyS);
         game.tap(KeyCode::KeyA);
         let volume = game.0.world().resource::<Volume>();
         assert_eq!([Dial::All, Dial::Fights].map(|it| volume.step(it)), [7, 6]);
-        // The row of the shaking.
-        game.tap(KeyCode::KeyW);
+        // The row of the shaking is the last one but one among the graphics.
+        game.tap(KeyCode::Escape);
+        game.tap(KeyCode::KeyS);
+        game.tap(KeyCode::KeyS);
+        game.tap(KeyCode::Enter);
         game.tap(KeyCode::KeyW);
         game.tap(KeyCode::KeyW);
         for shakes in [false, true] {
@@ -2220,6 +2225,7 @@ fn the_settings_lead_back_to_where_it_was_opened() {
             let mood = game.0.world().resource::<Mood>();
             assert_eq!([mood.shake > 0.0, mood.push != Vec2::ZERO], [shakes; 2]);
         }
+        game.tap(KeyCode::Escape);
         game.tap(KeyCode::Escape);
         assert_eq!(game.open_page(), Some(behind));
         assert_eq!(game.0.world().resource::<Menu>().cursor, row);

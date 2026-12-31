@@ -868,7 +868,8 @@ pub fn use_target(
             let make = item.kind.make();
             let line = match make.marks.get(thing.mark) {
                 _ if run.is_frozen(thing.id) => {
-                    "Colder than the window. Press Q to move it to the stove.".into()
+                    let key = crate::settings::key(KeyCode::KeyQ);
+                    format!("Colder than the window. Press {key} to move it to the stove.")
                 }
                 Some((_, wrong)) if item.fake => (*wrong).into(),
                 Some((note, _)) => (*note).into(),

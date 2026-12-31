@@ -30,6 +30,7 @@ use crate::{
     player::Player,
     room::Item,
     run::{Run, Screen},
+    settings::Settings,
     steps::run_steps,
     strangers::Stranger,
     turns::Away,
@@ -307,13 +308,13 @@ fn resize_cursor(
     keys: Res<ButtonInput<KeyCode>>,
     mut letters: MessageReader<KeyboardInput>,
     cursors: Res<Crosshairs>,
+    mut settings: ResMut<Settings>,
     mut cursor: Single<&mut CursorIcon, With<PrimaryWindow>>,
 ) {
-    // Clicks on the controls page press a physical key.
     let mut wanted = if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
-        Some(&cursors.large)
+        Some(true)
     } else if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
-        Some(&cursors.small)
+        Some(false)
     } else {
         None
     };
@@ -330,14 +331,21 @@ fn resize_cursor(
         }
         if let Key::Character(sign) = &event.logical_key {
             match sign.as_str() {
-                "+" => wanted = Some(&cursors.large),
-                "-" => wanted = Some(&cursors.small),
+                "+" => wanted = Some(true),
+                "-" => wanted = Some(false),
                 _ => {}
             }
         }
     }
-    if let Some(wanted) = wanted {
-        cursor.set_if_neq(wanted.clone());
+    if let Some(is_large) = wanted.filter(|it| *it != settings.has_large_cursor) {
+        settings.change(|it| it.has_large_cursor = is_large);
+    }
+    let wanted = match settings.has_large_cursor {
+        true => &cursors.large,
+        false => &cursors.small,
+    };
+    if **cursor != *wanted {
+        **cursor = wanted.clone();
     }
 }
 

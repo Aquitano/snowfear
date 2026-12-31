@@ -23,6 +23,7 @@ use crate::{
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
+    settings::key,
     stops::{AtStop, BossKind, Stop, boss_kind, bounds, districts},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
@@ -677,7 +678,10 @@ pub fn try_out(
                     }
                 }
                 run.me.rounds = run.me.rounds.max(200);
-                say.write(Say::new("You have everything. TAB shows it."));
+                say.write(Say::new(format!(
+                    "You have everything. {} shows it.",
+                    key(KeyCode::Tab)
+                )));
             }
             Try::NextCar => {
                 if run.next_car().is_some() {
@@ -875,9 +879,14 @@ pub fn try_out(
                     run.kit.unlock(preferred, who);
                     run.expedition.field = default();
                     say.write(Say::new(if *wanted == Try::Workshop {
-                        "Q   Build    Hang a machine between windows"
+                        format!(
+                            "{}   Build    Hang a machine between windows",
+                            key(KeyCode::KeyQ)
+                        )
                     } else {
-                        "C   Use    X   Swap    G   Guide"
+                        let [use_it, swap, guide] =
+                            [KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyG].map(key);
+                        format!("{use_it}   Use    {swap}   Swap    {guide}   Guide")
                     }));
                 }
             }

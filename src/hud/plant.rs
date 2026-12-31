@@ -46,7 +46,11 @@ pub fn update(
     if let Some((number, stop)) = crate::tryout::flight(&run) {
         show(&mut plate, true);
         put(&mut name, format!("Map {number}. {}", stop.name()));
-        put(&mut way, "Q back   E next   R wide   P land".into());
+        put(&mut way, {
+            let [back, next, wide] =
+                [KeyCode::KeyQ, KeyCode::KeyE, KeyCode::KeyR].map(crate::settings::key);
+            format!("{back} back   {next} next   {wide} wide   P land")
+        });
         return;
     }
     let boss = match run.journey {

@@ -139,7 +139,7 @@ impl Volume {
 
     pub fn load() -> Self {
         // The tests leave alone what the player has.
-        let place = place().filter(|_| !cfg!(test));
+        let place = place_of("sound.txt").filter(|_| !cfg!(test));
         let handed = std::env::var("SNOWFEAR_SOUND").ok();
         let follows = std::env::var_os(FOLLOWS).is_some();
         Self::open(place, handed.as_deref(), follows)
@@ -222,39 +222,37 @@ pub fn folder() -> Option<PathBuf> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn place() -> Option<PathBuf> {
-    Some(folder()?.join("sound.txt"))
+pub fn place_of(name: &str) -> Option<PathBuf> {
+    Some(folder()?.join(name))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read(place: &PathBuf) -> Option<String> {
+pub fn read(place: &PathBuf) -> Option<String> {
     std::fs::read_to_string(place).ok()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn write(place: &PathBuf, text: &str) {
+pub fn write(place: &PathBuf, text: &str) {
     let folder = place.parent().map_or(Ok(()), std::fs::create_dir_all);
     if let Err(why) = folder.and_then(|()| std::fs::write(place, text)) {
-        warn_once!(
-            "How loud it is cannot be kept in {}: {why}",
-            place.display()
-        );
+        warn_once!("The settings cannot be kept in {}: {why}", place.display());
     }
 }
 
 /// The name under which the browser keeps it.
 #[cfg(target_arch = "wasm32")]
-fn place() -> Option<PathBuf> {
-    Some("snowfear-sound".into())
+pub fn place_of(name: &str) -> Option<PathBuf> {
+    let name = name.split('.').next()?;
+    Some(format!("snowfear-{name}").into())
 }
 
 #[cfg(target_arch = "wasm32")]
-fn read(place: &PathBuf) -> Option<String> {
+pub fn read(place: &PathBuf) -> Option<String> {
     crate::legacy::store()?.get_item(place.to_str()?).ok()?
 }
 
 #[cfg(target_arch = "wasm32")]
-fn write(place: &PathBuf, text: &str) {
+pub fn write(place: &PathBuf, text: &str) {
     if let (Some(store), Some(key)) = (crate::legacy::store(), place.to_str()) {
         // A browser that keeps nothing is as loud as ever the next time.
         let _ = store.set_item(key, text);

@@ -28,6 +28,7 @@ use crate::{
     own::Own,
     ride::Ride,
     run::{Run, Screen},
+    settings::Settings,
     steps::{Clock, SECONDS},
     train::TRAIN_WIDTH,
     view::{Mood, Outlook, WorldCamera, canvas_size},
@@ -266,7 +267,7 @@ fn look_around(
     eyes: Res<Eyes>,
     mouse: Res<AccumulatedMouseMotion>,
     (screen, menu, outlook): (Res<State<Screen>>, Res<Menu>, Res<Outlook>),
-    own: Res<Own>,
+    (own, settings): (Res<Own>, Res<Settings>),
     mut gaze: ResMut<Gaze>,
     mut heading: ResMut<Heading>,
 ) {
@@ -281,8 +282,10 @@ fn look_around(
         gaze.pitch = LEVEL;
     }
     if is_out_there(&screen, &menu, &outlook) {
-        gaze.yaw = (gaze.yaw - mouse.delta.x * TURNS).rem_euclid(std::f32::consts::TAU);
-        gaze.pitch = (gaze.pitch - mouse.delta.y * TURNS).clamp(-STEEPEST, STEEPEST);
+        let turns = TURNS * settings.speed();
+        let up = if settings.is_inverted { -turns } else { turns };
+        gaze.yaw = (gaze.yaw - mouse.delta.x * turns).rem_euclid(std::f32::consts::TAU);
+        gaze.pitch = (gaze.pitch - mouse.delta.y * up).clamp(-STEEPEST, STEEPEST);
     }
     heading.set_if_neq(Heading::of(gaze.yaw));
 }
@@ -353,7 +356,7 @@ pub fn follow(
     clock: Res<Clock>,
     run: Res<Run>,
     (own, ride, effects): (Res<Own>, Res<Ride>, Res<Effects>),
-    outlook: Res<Outlook>,
+    (outlook, settings): (Res<Outlook>, Res<Settings>),
     (mood, bursts, volume): (Res<Mood>, Res<burst::Bursts>, Res<Volume>),
     flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -438,7 +441,7 @@ pub fn follow(
     // From the flat picture the camera comes closer while its lens opens, so what is around the player only
     // gets deeper at first.
     let share = gaze.dive * gaze.dive * (3.0 - 2.0 * gaze.dive);
-    let wide = (LENS / 2.0).tan();
+    let wide = (settings.lens() / 2.0).tan();
     let half = NARROW.lerp(wide, share);
     let high = canvas_size(window.physical_size()).y as f32 / 2.0 * PIXEL;
     let slant = Quat::from_euler(EulerRot::YXZ, FLAT_YAW, -std::f32::consts::FRAC_PI_6, 0.0);

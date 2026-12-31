@@ -20,6 +20,7 @@ use crate::{
     room::Item as Standing,
     route_table::{self, Way},
     run::{Journey, Loot, Run, SLOTS},
+    settings,
     sound::{By, Cue, by},
     steps,
     stops::{Land, Stop},
@@ -60,16 +61,14 @@ pub enum MenuKind {
     /// What is made at one of the stations.
     Station(Kind),
     Pause,
-    /// How loud each kind of sound is, and whether the picture shakes. In a round it lies behind the
-    /// pause, else behind the title.
+    /// In a round it lies behind the pause, else behind the title.
     Settings {
+        page: settings::Page,
         in_round: bool,
     },
     /// What the player here has earned in all rounds, and what they wear.
     Trophies,
     Album(Land),
-    /// What each key does.
-    Controls,
     /// Anything in the game at once, for trying it out.
     Try,
     TryStop,
@@ -114,7 +113,7 @@ impl Pocket {
             Pocket::Goods(..) => ("Rounds", "All your guns use them.", Icon::Rounds),
             Pocket::Flares => (
                 "Flares",
-                "F throws one. Nothing comes near while it burns.",
+                "Throw one, and nothing comes near while it burns.",
                 Icon::Flare,
             ),
             Pocket::Item(Item::Bar) => (
@@ -198,8 +197,7 @@ impl Menu {
             self.kind,
             Some(
                 MenuKind::Pause
-                    | MenuKind::Settings { in_round: true }
-                    | MenuKind::Controls
+                    | MenuKind::Settings { in_round: true, .. }
                     | MenuKind::Learn
                     | MenuKind::Blueprints
                     | MenuKind::Try
@@ -285,10 +283,15 @@ impl MenuKind {
             MenuKind::Build => "BUILD",
             MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
-            MenuKind::Settings { .. } => "SETTINGS",
+            MenuKind::Settings { page, .. } => match page {
+                settings::Page::Main => "SETTINGS",
+                settings::Page::Sound => "SOUND",
+                settings::Page::Mouse => "MOUSE",
+                settings::Page::Graphics => "GRAPHICS",
+                settings::Page::Controls => "CONTROLS",
+            },
             MenuKind::Trophies => "TROPHIES",
             MenuKind::Album(_) => "STAMP BOOK",
-            MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
             MenuKind::TryStop | MenuKind::TryNewStop => "GO TO",
             MenuKind::TryEvent => "MAKE IT HAPPEN",
