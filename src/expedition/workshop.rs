@@ -57,7 +57,7 @@ pub fn service(
     if let Some(car) = run.working_car(Land::Ice) {
         for (mut other, pos) in &mut others {
             if other.aboard && car_at(pos.tile.y) == car {
-                other.chill();
+                other.chill(4.0);
             }
         }
     }

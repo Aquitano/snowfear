@@ -1,6 +1,7 @@
 //! Skills belong to the player across rounds. Only the ranks packed for the next
 //! journey count toward its skill limits or change which cards can be dealt.
 
+use super::rack::Rack;
 use crate::{
     learn::Perk,
     run::{Ending, Run},
@@ -14,10 +15,12 @@ pub struct Progress {
     marks: u8,
     learned: [u8; SKILLS],
     equipped: [u8; SKILLS],
+    pub rack: Rack,
 }
 
 impl Progress {
-    pub const LENGTH: usize = 1 + SKILLS * 2;
+    const BOOK: usize = 1 + SKILLS * 2;
+    pub const LENGTH: usize = Self::BOOK + Rack::LENGTH;
 
     pub fn marks(self) -> u8 {
         self.marks
@@ -82,6 +85,7 @@ impl Progress {
         if marks == 0 {
             return self;
         }
+        self.rack = self.rack.after(run);
         let max = THRESHOLDS[THRESHOLDS.len() - 1];
         self.marks = (u32::from(self.marks) + marks).min(u32::from(max)) as u8;
         // Only the cards taken this round go home with the crew.
@@ -99,13 +103,19 @@ impl Progress {
     pub fn pack(self) -> [u8; Self::LENGTH] {
         let mut bytes = [self.marks; Self::LENGTH];
         bytes[1..=SKILLS].copy_from_slice(&self.learned);
-        bytes[1 + SKILLS..].copy_from_slice(&self.equipped);
+        bytes[1 + SKILLS..Self::BOOK].copy_from_slice(&self.equipped);
+        bytes[Self::BOOK..].copy_from_slice(&self.rack.pack());
         bytes
     }
 
     pub fn unpack(bytes: &[u8]) -> Option<Self> {
-        let [marks, ranks @ ..] = bytes else {
+        let (book, rack) = bytes.split_at_checked(Self::BOOK)?;
+        let [marks, ranks @ ..] = book else {
             return None;
+        };
+        let rack = match rack {
+            [] => Rack::from_before(*marks),
+            rack => Rack::unpack(rack)?,
         };
         if *marks > THRESHOLDS[THRESHOLDS.len() - 1] || ranks.len() != SKILLS * 2 {
             return None;
@@ -115,6 +125,7 @@ impl Progress {
             marks: *marks,
             learned: learned.try_into().ok()?,
             equipped: equipped.try_into().ok()?,
+            rack,
         };
         for perk in Perk::ALL {
             if usize::from(book.learned(perk)) > perk.most()

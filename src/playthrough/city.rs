@@ -144,6 +144,7 @@ fn listen_for_a_dash(seed: u64) {
 /// at nothing that they cannot see in the dark.
 fn fight_the_tenant(gun: Gun, far: f32) -> (f32, u32, u32) {
     let mut game = Game::at_a_hard_stop(Stop::Skyline);
+    game.upgrade_weapons();
     let (boss, _) = game.find(Breed::Tenant).unwrap();
     let world = game.0.world_mut();
     let mut others = world.query::<(Entity, &Stranger)>();

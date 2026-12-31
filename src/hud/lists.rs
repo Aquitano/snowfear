@@ -189,7 +189,11 @@ pub fn show_lists(
     for (word, mut text, mut color, mut node) in &mut words {
         let (line, tint) = match *word {
             Word::SkillDetail | Word::SkillAction => {
-                let (detail, action) = super::legacy::hint(choices[menu.cursor], legacy.progress);
+                let (detail, action) = super::legacy::hint(
+                    choices[menu.cursor],
+                    legacy.progress,
+                    menu.kind == Some(MenuKind::Weapons),
+                );
                 if matches!(word, Word::SkillDetail) {
                     (detail, TEXT)
                 } else {
@@ -387,6 +391,10 @@ fn spawn_list(
             page.with_children(|page| {
                 if kind == MenuKind::Legacy {
                     super::legacy::spawn_book(page, font, art, legacy.progress, choices);
+                    return;
+                }
+                if kind == MenuKind::Weapons {
+                    super::legacy::spawn_rack(page, font, art, legacy.progress, choices);
                     return;
                 }
                 if let MenuKind::Album(land) = kind {

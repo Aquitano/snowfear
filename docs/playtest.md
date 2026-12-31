@@ -23,6 +23,18 @@ The first slot is free. The next four open at 8, 22, 42 and 68 marks. Each depar
 
 At level L, the next level costs L × (L + 4) embers. The first four cost 5, 12, 21 and 32. Each player can use ten skill ranks in a run, counting starting skills, level-ups and car rewards together. Further levels still count toward marks. Only players with empty starting slots get the free card on a retry.
 
+### Weapon upgrades
+
+Legacy, Weapons spends marks on the crowbar and on every gun somebody has had in a round. The three upgrades of a weapon cost 5, 12 and 20 marks, and the last one also takes a heart. Each adds a fifth to its harm and changes how it plays. They stay for good, and a gun has them whenever it is made again. `src/legacy/rack.rs` has the list.
+
+These marks are counted apart from the ones for skill slots. A round pays the same number, one more for each stop past the fifth, two more for each branch boss and five more for taking the core. Each branch boss gives one heart and the core gives two. A save from before the upgrades may spend the marks it has earned so far.
+
+Whoever beats a boss may set off into a deeper cold, up to five steps. Each step makes enemies a quarter tougher and their blows 15% harder, and a round pays half as many marks again. Beating a boss in the deepest open one opens the next. In a crew the host's choice counts.
+
+Enemies get tougher with every stop, and by a fifth for each friend. Bosses have a fixed extra, which two upgrades make up for. The last one has more.
+
+`RACK=3 COLD=2 STOPS=16 cargo test how_the_bots_fare -- --ignored --nocapture` shows how far careful bots get with all upgrades in the second cold.
+
 In co-op everyone picks their own starting skills under Legacy in the lobby. The host starts the train. Each player takes the crew's new cards and marks home to their own save. Skills brought aboard stay with their owner.
 
 `cargo test how_veterans -- --ignored --nocapture` compares empty slots with five starting ranks on the same two routes for solo players and crews of two to four. Both use the same rival. Each round runs for up to 65 minutes.
@@ -345,7 +357,7 @@ The debug build (`mise run play-debug`, `mise run web-debug`) has a page for try
 
 In the solo debug build, start at the title with 4 for the plant. Once stopped, four more presses take you through the gate, to the running turbine, into the hall and to the cradle. To operate the machinery, use I to visit the wheel, gate and turbine or J to visit the two pumps. Press or hold E when prompted. Use 5 for Works, 6 for Woods, 7 for Waste, 8 for City, 9 for Ice or 0 for Institute. Repeat a number to cycle its districts. I jumps to the first street. J visits the two shelters. L rides the train into the same stop so you can watch the country pass by. B visits all eight branch fights, starting in the current land. Move or attack to start one. N changes the light, O hides the instruments and K equips all field tools and recharges them. These runs do not write progress.
 
-Desktop saves live in `legacy.txt` beside the sound settings. The browser uses local storage. Version 2 adds marks and learned and equipped ranks after the number of rounds given up. Old saves start with an empty skill book. On desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` runs with a temporary record (version, rounds, wins, face, gun, best level).
+Desktop saves live in `legacy.txt` beside the sound settings. The browser uses local storage. Version 2 adds marks and learned and equipped ranks after the number of rounds given up. Marks and hearts to spend, the cold and the weapons follow after those. Old saves start with an empty skill book. On desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` runs with a temporary record (version, rounds, wins, face, gun, best level).
 
 ## What to watch for
 

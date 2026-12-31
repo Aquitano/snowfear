@@ -314,7 +314,7 @@ pub fn use_device(
                     Land::Woods => other.stagger(6.),
                     Land::Waste => other.hurt(0., away * 29., true, Some(who)),
                     Land::City => other.stagger(3.),
-                    Land::Ice => other.chill(),
+                    Land::Ice => other.chill(4.0),
                     Land::Institute => other.stagger(2.),
                 }
             }
@@ -526,7 +526,7 @@ pub fn live(
                 Land::Works | Land::Ice if !active => other.hurt(22., Vec2::Y * 9., true, None),
                 Land::Woods if active => other.stagger(2.),
                 Land::City if active => other.hurt(16., Vec2::ZERO, true, None),
-                Land::Institute if active => other.chill(),
+                Land::Institute if active => other.chill(4.0),
                 _ => {}
             }
         }

@@ -7,10 +7,14 @@ use super::{
     pages::Pick, row,
 };
 use crate::{
-    art::{Art, trim::Trim},
+    arms::Item,
+    art::{Art, icons::Icon, trim::Trim},
     choices::Choice,
     learn::{Card, Perk},
-    legacy::Progress,
+    legacy::{
+        Progress,
+        rack::{DEEPEST, MOST, Rack, words},
+    },
     party::Party,
     run::{Ending, Run},
 };
@@ -59,6 +63,13 @@ pub fn reward(run: &Run, party: &Party) -> String {
         [one, two, more @ ..] => format!("Kept {one}, {two} and {} more", more.len()),
     };
     let mut summary = format!("{headline}\n{kept}");
+    summary.push_str(&format!("\nWeapons: +{} marks", Rack::pay(run)));
+    if Rack::hearts_from(run) > 0 {
+        summary.push_str(&format!(" and {}", hearts(Rack::hearts_from(run))));
+    }
+    if book.rack.open() > before.rack.open() {
+        summary.push_str(&format!("   Deeper cold {} is open", book.rack.open()));
+    }
     if let Some(trim) = Trim::worn(book) {
         let previous = Trim::worn(before).map_or(0, Trim::stripes);
         let name = trim.name();
@@ -71,7 +82,159 @@ pub fn reward(run: &Run, party: &Party) -> String {
     summary
 }
 
-pub fn hint(choice: Choice, book: Progress) -> (&'static str, &'static str) {
+fn hearts(count: u8) -> String {
+    let noun = if count == 1 { "heart" } else { "hearts" };
+    format!("{count} {noun}")
+}
+
+fn on_the_rack(item: Item, book: Progress) -> (&'static str, &'static str) {
+    let level = usize::from(book.rack.level(item));
+    let all = words(item);
+    match book.rack.price(item) {
+        _ if !book.rack.knows(item) => (all[0], "You or a friend must make it in a round first."),
+        None => (all[1], all[2]),
+        Some(price) => (
+            all[level],
+            if price > book.rack.purse() {
+                "Not enough marks. Every round earns some."
+            } else if !book.rack.can_pay(item) {
+                "This one takes the heart of a boss."
+            } else {
+                "Select to spend the marks. It stays for good."
+            },
+        ),
+    }
+}
+
+/// Every weapon with what has been made of it.
+pub fn spawn_rack(
+    page: &mut ChildSpawnerCommands,
+    font: &Font,
+    art: &Art,
+    book: Progress,
+    choices: &[Choice],
+) {
+    page.spawn(row(8.0)).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                padding: UiRect::axes(px(6), px(1)),
+                ..default()
+            },
+        ))
+        .with_child(ink(font, "WEAPONS", INK));
+        let purse = format!(
+            "{} marks   {}",
+            book.rack.purse(),
+            hearts(book.rack.hearts())
+        );
+        head.spawn(lettering(font, &purse, 1.0, ACCENT));
+    });
+    let height = choices.len().div_ceil(2);
+    page.spawn(row(6.0)).with_children(|spread| {
+        for (side, entries) in choices.chunks(height).enumerate() {
+            spread.spawn(column(0.0)).with_children(|list| {
+                for (place, &choice) in entries.iter().enumerate() {
+                    let index = side * height + place;
+                    list.spawn((
+                        Pick(index),
+                        Plate::Row { lit: false }.node(),
+                        Node {
+                            width: px(158),
+                            height: px(18),
+                            padding: UiRect::horizontal(px(6)),
+                            ..row(4.0)
+                        },
+                    ))
+                    .with_children(|line| {
+                        let icon = match choice {
+                            Choice::Forge(Item::Bar) => Some(Icon::SharpBar),
+                            Choice::Forge(Item::Gun(gun)) => {
+                                Some(Card::Recipe(gun.recipe()).facts().2)
+                            }
+                            _ => None,
+                        };
+                        if let Some(icon) = icon {
+                            line.spawn((
+                                ImageNode::new(art.icon(icon)),
+                                Node {
+                                    width: px(14),
+                                    height: px(14),
+                                    ..default()
+                                },
+                            ));
+                        }
+                        line.spawn((
+                            Word::Label(index),
+                            lettering(font, choice.label(), 1.0, TEXT),
+                        ));
+                        line.spawn(Node {
+                            flex_grow: 1.0,
+                            ..default()
+                        });
+                        match choice {
+                            Choice::Forge(item) => {
+                                let level = book.rack.level(item);
+                                let (label, color) = match book.rack.price(item) {
+                                    _ if !book.rack.knows(item) => ("Not made yet".into(), DIM),
+                                    None => ("Complete".into(), ACCENT),
+                                    Some(price) => {
+                                        let color = if level > 0 { ACCENT } else { TEXT };
+                                        let label = if book.rack.takes_a_heart(item) {
+                                            format!("{level} / {MOST}   {price} + heart")
+                                        } else {
+                                            format!("{level} / {MOST}   {price} marks")
+                                        };
+                                        (label, color)
+                                    }
+                                };
+                                line.spawn(lettering(font, &label, 1.0, color));
+                            }
+                            Choice::Cold => {
+                                let (cold, open) = (book.rack.cold(), book.rack.open());
+                                let label = match open {
+                                    0 => "Closed".into(),
+                                    _ => format!("{cold} / {open}"),
+                                };
+                                let color = if cold > 0 { ACCENT } else { DIM };
+                                line.spawn(lettering(font, &label, 1.0, color));
+                            }
+                            Choice::Back => cap(line, font, "ESC"),
+                            _ => {}
+                        }
+                    });
+                }
+            });
+        }
+    });
+    page.spawn(column(1.0)).with_children(|notes| {
+        notes.spawn((Word::SkillDetail, lettering(font, "", 1.0, TEXT)));
+        notes.spawn((Word::SkillAction, lettering(font, "", 1.0, ACCENT)));
+    });
+}
+
+pub fn hint(choice: Choice, book: Progress, is_rack: bool) -> (&'static str, &'static str) {
+    match choice {
+        Choice::Weapons => return ("Spend marks on your weapons.", "They keep it for good."),
+        Choice::Forge(item) => return on_the_rack(item, book),
+        Choice::Cold => {
+            return (
+                "Tougher enemies, and half as many marks again. The host decides.",
+                match book.rack.open() {
+                    0 => "Beat a boss to open it.",
+                    DEEPEST => "This is as cold as it gets.",
+                    _ => "Beat a boss in the deepest one to open the next.",
+                },
+            );
+        }
+        Choice::Back if is_rack => {
+            return (
+                "Every weapon has three upgrades, the last takes a heart.",
+                "Guns that your crew has made once can be upgraded.",
+            );
+        }
+        _ => {}
+    }
     let Choice::Skill(perk) = choice else {
         return (
             "Leave a stop or gain a level to earn a mark.",
@@ -200,7 +363,7 @@ pub fn spawn_book(
                                 _ => (format!("{active} / {learned}"), ACCENT),
                             };
                             line.spawn(lettering(font, &label, 1.0, color));
-                        } else {
+                        } else if choice == Choice::Back {
                             cap(line, font, "ESC");
                         }
                     });
@@ -231,7 +394,7 @@ mod tests {
         let third = first.after(&run);
         party.reward = Some((first, third));
         let summary = reward(&run, &party);
-        assert_eq!(summary.lines().count(), 3);
+        assert_eq!(summary.lines().count(), 4);
         assert!(summary.ends_with("3 trims earned   Signal cuffs and dial"));
 
         run.trips = 1;

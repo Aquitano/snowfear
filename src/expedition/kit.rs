@@ -352,7 +352,7 @@ pub fn live(
                         && at.tile.distance_squared(cast.at) <= ICE_RADIUS.powi(2)
                         && ground.is_clear(cast.at, at.tile)
                     {
-                        foe.chill();
+                        foe.chill(4.0);
                     }
                 }
             }
