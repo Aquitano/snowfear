@@ -91,7 +91,7 @@ fn on_the_rack(item: Item, book: Progress) -> (&'static str, &'static str) {
     let level = usize::from(book.rack.level(item));
     let all = words(item);
     match book.rack.price(item) {
-        _ if !book.rack.knows(item) => (all[0], "Make this gun in a round first."),
+        _ if !book.rack.knows(item) => (all[0], "You or a friend must make it in a round first."),
         None => (all[1], all[2]),
         Some(price) => (
             all[level],
@@ -225,6 +225,12 @@ pub fn hint(choice: Choice, book: Progress, is_rack: bool) -> (&'static str, &'s
                     DEEPEST => "This is as cold as it gets.",
                     _ => "Beat a boss in the deepest one to open the next.",
                 },
+            );
+        }
+        Choice::Back if is_rack => {
+            return (
+                "Every weapon has three upgrades, the last takes a heart.",
+                "Guns that your crew has made once can be upgraded.",
             );
         }
         _ => {}

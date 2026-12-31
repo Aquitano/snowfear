@@ -884,6 +884,8 @@ pub struct Trigger {
     /// Seconds for which a click still counts as one that has just come.
     clicked: f32,
     shots: u32,
+    /// Those of them out of the organ, of which some are free.
+    pipes: u32,
 }
 
 /// The number keys bring something else into the hand.
@@ -978,7 +980,8 @@ pub fn shoot(
     trigger.shots += 1;
     run.make_sound(SHOT_SOUND);
     run.note_a_shot();
-    let is_free = gun == Gun::Organ && level > 2 && trigger.shots.is_multiple_of(3);
+    trigger.pipes += u32::from(gun == Gun::Organ);
+    let is_free = gun == Gun::Organ && level > 2 && trigger.pipes.is_multiple_of(3);
     if let Some(held) = run.me.held_mut(gun).filter(|_| !is_free) {
         held.loaded -= 1;
     }
