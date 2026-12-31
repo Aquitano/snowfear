@@ -229,7 +229,10 @@ pub fn lie(
     // A step too near to it for a moment is not worth a word.
     if run.me.lie > 6.0 {
         effects.jolt(4.0);
-        cues.write(by(Cue::NeedleFalls));
+        // The warning that they freeze comes with the same sound.
+        if !exposure.is_about_to_warn(run.warmth_share()) {
+            cues.write(by(Cue::NeedleFalls));
+        }
         say.write(Say::new(match is_near {
             true => "Your hands are blue. This fire is cold.",
             false => "It never warmed you.",

@@ -108,7 +108,7 @@ pub fn show_warmth(
         0.0.. => speed,
         _ => -speed,
     };
-    let numb = Stage::of(run.warmth_share()) == Stage::Numb;
+    let is_low = Stage::of(run.felt_share()) >= Stage::Freezing;
     let reading = Reading {
         trim: own.trim,
         // The needle falls from mark to mark and does not glide.
@@ -124,7 +124,7 @@ pub fn show_warmth(
         } else {
             trend
         },
-        alarm: watch.ticked > 0.0 || numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
+        alarm: watch.ticked > 0.0 || is_low && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
     };
     watch.warmth = run.felt_share();
     if watch.drawn != Some(reading) {

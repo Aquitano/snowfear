@@ -125,6 +125,8 @@ pub struct Notice {
     /// A new weapon has a sign of its own, see `hud::prize`.
     pub gun: Option<Gun>,
     pub left: f32,
+    /// Warns this one alone, and leaves a warning for everybody in its place.
+    is_own: bool,
     rank: Rank,
 }
 
@@ -162,6 +164,16 @@ impl Banner {
             is_bad: true,
             ..notice(title, line, Rank::Warning)
         });
+    }
+
+    /// The same for this one alone.
+    pub fn warn_one(&mut self, who: usize, title: &str, line: &str) {
+        let warning = Notice {
+            is_bad: true,
+            is_own: true,
+            ..notice(title, line, Rank::Warning)
+        };
+        self.put(who, warning);
     }
 
     pub fn name_place(&mut self, title: impl Into<String>, line: impl Into<String>) {
@@ -224,16 +236,20 @@ impl Banner {
         (0..SEATS).for_each(|who| self.put(who, notice.clone()));
     }
 
-    /// Only what somebody has got waits for its turn. Everything else takes the place of what is older.
+    /// News take the place of older news, and warnings that of both. But no news hide a warning, and what
+    /// somebody has got or is warned of themselves waits for its turn.
     fn put(&mut self, who: usize, notice: Notice) {
         let queue = &mut self.notices[who];
         let is_news = |rank: Rank| matches!(rank, Rank::Warning | Rank::News);
         queue.retain(|old| match notice.rank {
             Rank::Prize => true,
             Rank::Learnt => old.rank != Rank::Learnt,
-            Rank::Warning | Rank::News => !is_news(old.rank),
+            Rank::News => old.rank != Rank::News,
+            Rank::Warning if notice.is_own => !old.is_own,
+            Rank::Warning => old.is_own || !is_news(old.rank),
         });
-        let at = queue.iter().position(|old| old.rank > notice.rank);
+        let comes_after = |old: &Notice| (old.rank, old.is_own) > (notice.rank, notice.is_own);
+        let at = queue.iter().position(comes_after);
         queue.insert(at.unwrap_or(queue.len()), notice);
     }
 }
@@ -245,6 +261,7 @@ fn notice(title: impl Into<String>, line: impl Into<String>, rank: Rank) -> Noti
         is_bad: false,
         is_place: false,
         gun: None,
+        is_own: false,
         left: Banner::LASTS,
         rank,
     }

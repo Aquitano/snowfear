@@ -141,7 +141,7 @@ pub enum Cue {
     RiderBreathes,
     RiderBurns,
     RiderFalls,
-    /// A fire that only seemed to warm somebody: they feel how cold they are, and it breaks.
+    /// Somebody feels how cold they are, and the fire that only seemed to warm them breaks.
     NeedleFalls,
     ColdFireBreaks,
     /// The warmth gauge, when something aboard takes the warmth.

@@ -13,7 +13,7 @@ use crate::{
     cold::Exposure,
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
-    effects::{Effects, Fades, Say},
+    effects::{Banner, Effects, Fades, Say},
     eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -2118,6 +2118,71 @@ fn the_first_gun_comes_with_rounds() {
     game.wait(1.2);
     assert_eq!(game.run().me.rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
+}
+
+#[test]
+fn whoever_freezes_is_warned_once_for_each_fall() {
+    let mut game = Game::at_the_halt();
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    let mut falls = |from: f32, to: f32| {
+        let mut warnings = Vec::new();
+        for share in [from, to + 0.5] {
+            game.run().me.warmth = game.run().max_warmth() * share / 100.0;
+            game.0.insert_resource(Banner::default());
+            game.wait(1.0);
+            let world = game.0.world();
+            let bad = world.resource::<Banner>().of(0).filter(|it| it.is_bad);
+            warnings.extend(bad.map(|it| it.title.clone()));
+        }
+        warnings
+    };
+    assert_eq!(falls(90.0, 35.0), ["YOU ARE FREEZING"]);
+    assert!(falls(45.0, 35.0).is_empty(), "it does not nag at the edge");
+    assert_eq!(falls(30.0, 15.0), ["YOU ARE NEARLY DEAD"]);
+    assert!(falls(20.0, 15.0).is_empty(), "nor there");
+    assert_eq!(falls(30.0, 15.0), ["YOU ARE NEARLY DEAD"]);
+    assert_eq!(falls(70.0, 35.0), ["YOU ARE FREEZING"], "without the train");
+}
+
+#[test]
+fn whoever_is_pulled_up_is_warned_again() {
+    let mut game = Game::with_so_many(2);
+    game.set_off();
+    game.wait_until(20.0, |game| game.is_in_control());
+    game.arrive_late(Stop::Halt);
+    game.clear_the_deck();
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    let warning = |game: &mut Game, share: f32| {
+        game.run().me.warmth = game.run().max_warmth() * share / 100.0;
+        game.0.insert_resource(Banner::default());
+        game.wait(0.3);
+        let banner = game.0.world().resource::<Banner>();
+        let bad = banner.of(0).filter(|it| it.is_bad);
+        bad.map(|it| it.title.clone())
+    };
+    assert!(warning(&mut game, 14.0).is_some());
+    game.run().fall(Ending::Frozen);
+    game.wait(0.3);
+    game.run().me.fallen = None;
+    assert!(warning(&mut game, 34.0).is_some());
+}
+
+#[test]
+fn beside_a_good_stove_nobody_is_dying_of_what_sits_on_their_back() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.run().fire = Fire::burning(90.0);
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    game.run().me.warmth = 30.0;
+    game.wait(0.3);
+    game.run().saddle();
+    game.0.insert_resource(Banner::default());
+    game.run().me.warmth = 15.5;
+    game.wait(2.0);
+    let share = game.run().warmth_share();
+    assert!(share < 15.5, "{share}");
+    let banner = game.0.world().resource::<Banner>();
+    assert!(banner.of(0).is_none_or(|it| !it.is_bad));
 }
 
 #[test]

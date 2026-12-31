@@ -2,21 +2,24 @@
 //! warm beside a good fire, they hear a second breath, and it is seen in the air behind them. A friend
 //! sees it all the time and can strike it off. Alone one turns one's back to the fire.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     arms::{SWING_SECONDS, swing_reaches},
     art::{
         Art, Look,
         creatures::{Act, Creature, Creatures},
+        figures::Figures,
     },
+    body::Stance,
     cold::Warms,
     effects::{Cloud, Effects, Particle, Say, speck, spray},
+    eyes::Eyes,
     ground::Ground,
     iso::{Layer, Nudge, Pos, visible_if},
     loot::{Chance, drop_embers},
     own::Own,
-    player::{Player, direction_index},
+    player::Player,
     run::Run,
     sound::{By, Cue, by},
     stops::AtStop,
@@ -290,23 +293,22 @@ pub struct OnBack(pub usize);
 /// Only a picture, and not the same one on both computers.
 pub fn show(
     mut commands: Commands,
-    art: Res<Art>,
-    creatures: Res<Creatures>,
+    (art, creatures, figures): (Res<Art>, Res<Creatures>, Res<Figures>),
     run: Res<Run>,
     own: Res<Own>,
-    players: Query<(&Player, &Pos, &Layer), Without<OnBack>>,
+    eyes: Res<Eyes>,
+    players: Query<(&Player, &Stance, &Pos, &Layer), Without<OnBack>>,
     mut backs: Query<(
         Entity,
         &OnBack,
         &mut Pos,
         &mut Layer,
-        &mut Nudge,
         &mut Sprite,
-        &mut bevy::sprite::Anchor,
+        &mut Anchor,
         &mut Visibility,
     )>,
 ) {
-    for (player, at, on) in &players {
+    for (player, stance, at, on) in &players {
         let back = backs.iter_mut().find(|back| back.1.0 == player.who);
         let Some(rider) = run.person(player.who).and_then(|it| it.rider) else {
             if let Some((entity, ..)) = back {
@@ -316,19 +318,17 @@ pub fn show(
         };
         let look = Look::Creature {
             who: Creature::Crawler,
-            // Keep the idle breathing cycle so the hitchhiker reads as alive while it clings on.
-            frame: creatures.frame(Creature::Crawler, Act::Idle, rider.since, 0.0),
-            direction: direction_index(player.facing),
+            frame: creatures.frame(Creature::Crawler, Act::Cling, rider.since, 0.0),
+            direction: stance.facing,
         };
-        let Some((_, _, mut pos, mut layer, mut nudge, mut sprite, mut anchor, mut visibility)) =
-            back
-        else {
+        let Some((_, _, mut pos, mut layer, mut sprite, mut anchor, mut visibility)) = back else {
             commands.spawn((
                 crate::InRun,
                 OnBack(player.who),
                 *at,
                 *on,
-                Nudge(0.0),
+                // Its picture is cut where they are in front of it, so it lies over all that they are and hold.
+                Nudge(0.7),
                 Visibility::Hidden,
                 art.sprite(look),
             ));
@@ -337,15 +337,17 @@ pub fn show(
         let is_own = player.who == own.player.who;
         let shows_itself =
             run.players() == 1 && rider.since > 3.0 && rider.since % SHOWS_EVERY < SHOWS_FOR;
-        let is_seen = !is_own || shows_itself || rider.burnt > 0.0;
+        // Nobody sees their own back through their own eyes.
+        let is_seen = !is_own || *eyes == Eyes::Above && (shows_itself || rider.burnt > 0.0);
         visibility.set_if_neq(visible_if(is_seen));
-        *pos = Pos::at(at.tile - player.facing * 0.2, at.height + 13.0);
+        *pos = *at;
         layer.set_if_neq(*on);
-        // Seen from behind it covers them, from the front it looks over their shoulders.
-        let is_in_front = player.facing.element_sum() < 0.1;
-        nudge.0 = if is_in_front { 1.0 } else { -0.4 };
         let hot = Color::srgb(2.2, 1.0, 0.5);
         let color = Color::WHITE.mix(&hot, rider.burnt.min(1.0));
         art.repaint(look, color, &mut sprite, &mut anchor);
+        // It goes up and down with the upper body that it holds on to.
+        let moves = figures.moves(stance.legs, stance.way);
+        let stands_at = art.sprite(look).1;
+        anchor.set_if_neq(Anchor(stands_at.0 - moves / art.size(look)));
     }
 }

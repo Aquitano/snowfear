@@ -37,7 +37,8 @@
     "hit": {"first": 15, "count": 1, "seconds": 0.09},
     "reel": {"first": 16, "count": 2, "seconds": 0.2, "loops": true},
     "die": {"first": 18, "count": 3, "seconds": 0.14},
-    "dead": {"first": 21, "count": 1}
+    "dead": {"first": 21, "count": 1},
+    "cling": {"first": 22, "count": 4, "seconds": 0.3, "loops": true}
    }
   },
   "shooter": {

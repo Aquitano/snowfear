@@ -7,17 +7,21 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 import body
+import figures
 import kit
 from body import bend, seams, unit
 from colours import BLACK, INK, PALETTE, RAMP
 from flesh import Bone, Look, bloodied, cloth, ember_glow, finish, frosted, icicles, iron, leather, limb, lit_by_fire, lump, skin, trunk
 from kit import Figure, Lying, noise, on_screen, tones
+from people import PEOPLE
 
 RIGHT, LEFT = 0, 1
 SIDES = ((RIGHT, 1), (LEFT, -1))
 # Numbers that tell pieces apart, so that lines are drawn between them.
 LEG, BOOT, ARM, FOREARM, HAND, SHOULDER = 100, 102, 104, 106, 108, 110
 SKIRT, CHEST, HEAD, JAW, PIPE, ICE, EXTRA = 120, 121, 122, 123, 124, 126, 130
+# Whoever something clings to: nearly everybody is as wide as the lineman.
+CARRIER, CARRIED = PEOPLE[0], 200
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,8 @@ class Pose:
     heat: float = 0.6
     snow: float = 0.0
     lies: bool = False
+    # Holds on to somebody's back. Then all places are counted from between their feet.
+    clings: bool = False
 
 
 @dataclass(frozen=True)
@@ -377,16 +383,38 @@ class Crawler(Creature):
         reeled = replace(reel, hips=(-14, 3, 11), tip=-0.55, turn=0.25, hands=((26, 30, 3), (18, -36, 30)), tilt=-0.7)
         burst = replace(reared, hips=(-15, 0, 10), lean=-0.08, hands=((8, 40, 44), (2, -40, 50)), nod=-0.6, tilt=0.4, jaw=2.1, heat=1.1)
         sinks = replace(base, hips=(-15, 0, 10), lean=1.30, hands=((32, 31, 3), (22, -36, 3)), nod=0.4, tilt=0.7, jaw=1.0, heat=0.35)
+        # On somebody's back: its claws are in their chest, its head lies on their right shoulder, and it breathes into their ear.
+        clings = Pose(hips=(-21, 3, 27), lean=0.16, tip=0.10, feet=(), hands=((14, 11, 43), (14, -9, 47)), elbows=((-0.1, 0.9, 0.8), (-0.1, -0.9, 0.8)), claws=((0.45, -0.5, -0.75), (0.45, 0.5, -0.75)),
+                      nod=0.0, tilt=0.35, look=-0.15, jaw=0.5, heat=0.8, clings=True)
+        breathes = replace(clings, hips=(-22, 3, 28.5), tilt=0.15, jaw=1.1, heat=1.0)
+        shifts = replace(clings, hips=(-21, 4, 27.5), tilt=-0.35, look=-0.35, jaw=1.3, heat=1.0, hands=((14, 11, 43), (13, -11, 53)))
         dead = replace(base, hips=(-16, 0, 8), lean=1.50, tip=0.12, hands=((40, 24, 2), (4, -42, 2)), elbows=((0, 1, 0.1), (0, -1, 0.1)), nod=0.6, tilt=1.2, jaw=1.5, heat=0.0)
         return {
             "idle": Frames(idle, 0.24, True), "walk": Frames(tuple(walk), 0.0, True), "wind": Frames((rears, reared), 0.10), "attack": Frames((jumps, lands), 0.14),
             "leap": Frames((replace(jumps, jaw=1.2),), 0.0), "hit": Frames((hit,), 0.09), "reel": Frames((reel, reeled), 0.20, True), "die": Frames((burst, sinks, replace(dead, heat=0.2)), 0.14),
-            "dead": Frames((replace(dead, snow=0.22),), 0.0),
+            "dead": Frames((replace(dead, snow=0.22),), 0.0), "cling": Frames((clings, breathes, clings, shifts), 0.30, True),
         }
+
+    def cells(self, view, pose):
+        """What is on somebody's back is cut where they are in front of it, so that it can be laid over them."""
+        if not pose.clings:
+            return super().cells(view, pose)
+        if view < 2:
+            # Seen from the front it would hide behind their head.
+            pose = replace(pose, hips=np.add(pose.hips, (5, 7, 4)), tip=pose.tip + 0.22)
+        look = Look(Figure(), view)
+        figures.paint_legs(look.figure, view, CARRIER, np.zeros(3), figures.feet_of("stand", view))
+        figures.paint_upper(look.figure, view, CARRIER, "idle", from_reference=False)
+        look.figure.part[look.figure.part >= 0] = CARRIED
+        self.paint(look, pose)
+        hidden = look.figure.part == CARRIED
+        for layer, empty in ((look.figure.cells, -1), (look.figure.part, -1), (look.figure.depth, -1e9)):
+            layer[hidden] = empty
+        return finish(look.figure)
 
     def paint(self, look, pose):
         bone = Bone(pose.hips, pose.turn, pose.lean, pose.tip)
-        self.remains(look, bone, pose)
+        (self.holds_on if pose.clings else self.remains)(look, bone, pose)
         self.coat(look, bone, pose)
         self.arms(look, bone, pose)
         self.head(look, bone, pose)
@@ -411,6 +439,25 @@ class Crawler(Creature):
 
             limb(look, [bone.at([0, aside * 0.25, 2]), end(far * 0.35, aside * 0.8, 4), end(far * 0.7, aside * 0.7, 2.5), end(far, aside * 1.25, 2.5)], [thick, thick * 1.25, thick, thick * 1.2, thick * 0.6],
                  EXTRA + 1 + index, rope, detail=(200, 80))
+
+    def holds_on(self, look, bone, pose):
+        """The ropes are slung around the waist of whoever carries it, and the spine hangs down behind them."""
+        sway = 5 * pose.tilt
+
+        def rope(seen, share):
+            value = 0.36 + 0.75 * (seen.light - 0.5) + 0.12 * np.sin(seen.u * 0.9)
+            return frosted(seen, tones("gore", np.clip(value, 0.05, 0.95)), 0.10, 205)
+
+        def bones(seen, share):
+            colours = skin(seen, 201, 0.62)
+            colours[(seen.u % 5.2) < 1.5] = RAMP["gore"][1]
+            return colours
+
+        x, y, z = pose.hips
+        limb(look, [bone.at([0, 0, 3]), [x - 3, y + sway * 0.3, z - 9], [x - 2, y + sway, z - 20]], [4.2, 3.4, 1.7], EXTRA, bones, detail=(200, 90))
+        for index, (side, down) in enumerate(((1, 0.0), (-1, 5.0))):
+            around = [[-1 + 19 * np.cos(a), side * 20 * np.sin(a), 30 - down + 3 * np.cos(2 * a)] for a in np.linspace(np.pi * 0.95, 0.12, 9)]
+            limb(look, [bone.at([0, side * 4, 1]), *around], [2.8, 3.4, 2.7, 3.2, 1.6], EXTRA + 1 + index, rope, nearer=6.0, detail=(320, 80))
 
     def coat(self, look, bone, pose):
         def cloth_of(seen, angle, up):

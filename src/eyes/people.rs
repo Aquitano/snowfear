@@ -1010,7 +1010,7 @@ fn walker(act: Act, share: f32, seconds: f32) -> Posture {
         ..Posture::even(0.2, 0.0, 0.0, 0.0)
     };
     match act {
-        Act::Idle | Act::Knock => {
+        Act::Idle | Act::Knock | Act::Cling => {
             // The head falls to one side, too far, and comes back.
             let falls = ((seconds * 1.3).sin() * 3.0 - 1.6).clamp(0.0, 1.0);
             Posture {
@@ -1171,6 +1171,15 @@ fn crawler(act: Act, share: f32, seconds: f32) -> Posture {
             };
             sways(one, other, seconds, 7.0)
         }
+        // Its hips are at the belt of whoever carries it, and its arms reach over their shoulders.
+        Act::Cling => Posture {
+            sink: -8.5 - (seconds * 2.6).sin() * 0.5,
+            ahead: -9.0,
+            nod: -0.1,
+            tilt: 0.35 + (seconds * 1.3).sin() * 0.3,
+            hands: holds([7.0, 22.0, -4.0], [7.0, 21.0, 4.8]),
+            ..Posture::even(0.16, 0.0, 0.0, 0.0)
+        },
         Act::Die | Act::Dead => Posture {
             sink: 1.6,
             nod: 0.2,
