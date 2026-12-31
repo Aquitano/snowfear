@@ -353,6 +353,10 @@ fn canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
+/// Through one's own eyes there are so many samples along each side of a pixel. Whatever is thinner than a pixel would
+/// otherwise be hit in one place and missed in the next, and flicker with every step. `SAMPLES` in light.wesl.
+const SAMPLES: u32 = 2;
+
 /// The canvas through one's own eyes. Alpha gives the distance, RGB carries both the
 /// paint and the direction and gloss of its surface. See `enamel` in eyes/solid.wesl.
 fn deep_canvas_image(size: UVec2) -> Image {
@@ -647,7 +651,8 @@ fn fit_canvas(
     }
     if is_used && *deep_fitted != physical {
         *deep_fitted = physical;
-        **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
+        **deep_target =
+            RenderTarget::Image(images.add(deep_canvas_image(deep_size * SAMPLES)).into());
     }
     if let Some(mut material) = light_materials.get_mut(&table.2.0)
         && material.mountains == Handle::default()

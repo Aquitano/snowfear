@@ -497,7 +497,6 @@ fn paint_side(
         .filter(|mark| mark.on.contains(&side.solid) && mark.touches(low, high, side.normal))
         .collect();
     let (bottom, _) = shape.extent();
-    let is_block = matches!(shape, Shape::Cuboid { .. });
     let lit = seen_from_everywhere(side.normal);
     let place_at = |cell: UVec2| {
         let flat = (patch.from + cell.as_vec2() + 0.5) * texel;
@@ -525,14 +524,6 @@ fn paint_side(
             {
                 continue;
             }
-            // The upper edges of a block are worn, and one of the upright ones.
-            let to_edge = |axis: usize| (place[axis] - low[axis]).min(high[axis] - place[axis]);
-            let is_rim = is_block
-                && match c {
-                    2 => side.normal.z > 0.9 && to_edge(0).min(to_edge(1)) < texel,
-                    1 => high[a] - place[a] < texel,
-                    _ => false,
-                };
             let shade = model.shade_at(place.clamp(low, high), &looks, &near);
             let spot = match model.is_body {
                 false => Spot::lit_from_the_corner(place, lit),
@@ -550,7 +541,8 @@ fn paint_side(
             let mut material = over.unwrap_or(*material);
             material.rust = 0.;
             material.grime *= 0.64;
-            let color = paint(&material, &spot, is_rim, shade);
+            // From above the edges of a block are worn. From close by these marks are thinner than a pixel and flicker.
+            let color = paint(&material, &spot, false, shade);
             let [_, red, green, blue] = color.to_be_bytes();
             let glow = matches!(material.texture, Texture::Glowing);
             let solid = if glow { GLOWS } else { 255 };

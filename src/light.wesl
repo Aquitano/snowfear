@@ -106,6 +106,8 @@ const THINS_FROM: f32 = 120.0;
 const BEAM_REACH: f32 = 176.0;
 // Farther than any light reaches.
 const NEVER: f32 = 10000.0;
+// Along each side of a pixel through one's own eyes. `SAMPLES` in src/view.rs.
+const SAMPLES: i32 = 2;
 // A lamp is this large, so its own housing does not put it out.
 const LAMP: f32 = 11.0;
 // Nor does the post it stands on.
@@ -560,7 +562,7 @@ fn felt(seen: vec3<f32>, uv: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     if lighting.eye.w > 0.0 {
-        return through_own_eyes(mesh.uv);
+        return all_samples(mesh.uv);
     }
     return from_above(mesh.uv);
 }
@@ -1255,7 +1257,7 @@ fn marks_beside(here: Spot, pixel: vec2<i32>, size: vec2<f32>) -> vec2<f32> {
     for (var away = 1; away <= 3; away++) {
         for (var i = 0; i < 4; i++) {
             let side = select(vec2<i32>(away, 0), vec2<i32>(0, away), i > 1) * select(-1, 1, i % 2 == 1);
-            let texel = textureLoad(canvas, clamp(pixel + side, vec2<i32>(0), last), 0);
+            let texel = textureLoad(canvas, clamp(pixel + side * SAMPLES, vec2<i32>(0), last), 0);
             // What hangs flat on a wall is as far away as the wall itself.
             let is_marked = texel.b < 0.0 && texel.r >= 0.0 && texel.a > 0.0;
             // The fire in the stove belongs to it.
@@ -1281,8 +1283,8 @@ fn open_around(here: Spot, normal: vec3<f32>, pixel: vec2<i32>, size: vec2<f32>)
     const LOOKS: i32 = 12;
     let close = here.kind == HANDS;
     let crease = select(12.0, 1.65, close);
-    let reach = clamp(crease / here.far * size.y * 0.5 / length(lighting.above.xyz), 2.0, 52.0);
-    let turned = dots_at(pixel) * select(0.13, 0.018, close);
+    let reach = clamp(crease / here.far * size.y * 0.5 / length(lighting.above.xyz), 2.0 * f32(SAMPLES), 52.0 * f32(SAMPLES));
+    let turned = dots_at(pixel / SAMPLES) * select(0.13, 0.018, close);
     var shut = 0.0;
     for (var i = 0; i < LOOKS; i++) {
         let share = (f32(i) + 0.72) / f32(LOOKS);
@@ -1472,23 +1474,49 @@ fn winter_light(lit: vec3<f32>) -> vec3<f32> {
     return print;
 }
 
-fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
+// Where all samples of a pixel lie on the same side, only their paint differs, so one of them is lit for all. Across an
+// edge each of them is.
+fn all_samples(uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(canvas));
-    let pixel = vec2<i32>(floor(uv * size));
+    let first = vec2<i32>(floor(uv * size / f32(SAMPLES))) * SAMPLES;
+    let count = SAMPLES * SAMPLES;
+    let here = textureLoad(canvas, first, 0);
+    let surface = floor(here.rgb / 32.0);
+    var paint = vec3<f32>(0.0);
+    var is_flat = here.a > 0.0 && all(here.rgb >= vec3<f32>(0.0));
+    for (var i = 0; i < count && is_flat; i++) {
+        let texel = textureLoad(canvas, first + vec2<i32>(i % SAMPLES, i / SAMPLES), 0);
+        let other = floor(texel.rgb / 32.0);
+        paint += (texel.rgb - other * 32.0) / f32(count);
+        is_flat = texel.a > 0.0 && all(texel.rgb >= vec3<f32>(0.0)) && abs(texel.a - here.a) < 1.0 + here.a * 0.03
+            && dot(face_at(other.xy), face_at(surface.xy)) > 0.8;
+    }
+    // Only one call, since it is large and Windows takes long to prepare each.
+    let calls = select(count, 1, is_flat);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < calls; i++) {
+        sum += through_own_eyes(uv, first + vec2<i32>(i % SAMPLES, i / SAMPLES), vec4<f32>(paint, select(0.0, 1.0, is_flat)));
+    }
+    return sum / f32(calls);
+}
+
+// The paint may be given, if its last part is above zero.
+fn through_own_eyes(uv: vec2<f32>, pixel: vec2<i32>, paint: vec4<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(canvas));
     let flat_pixel = floor(uv * lighting.canvas.xy);
     let ray = ray_to(pixel, size);
     var here = spot_at(pixel, size);
     var beside = array<Spot, 4>(
-        spot_at(pixel - vec2<i32>(1, 0), size),
-        spot_at(pixel + vec2<i32>(1, 0), size),
-        spot_at(pixel - vec2<i32>(0, 1), size),
-        spot_at(pixel + vec2<i32>(0, 1), size),
+        spot_at(pixel - vec2<i32>(1, 0) * SAMPLES, size),
+        spot_at(pixel + vec2<i32>(1, 0) * SAMPLES, size),
+        spot_at(pixel - vec2<i32>(0, 1) * SAMPLES, size),
+        spot_at(pixel + vec2<i32>(0, 1) * SAMPLES, size),
     );
     var normal = vec3<f32>(0.0);
     var gloss = 0.0;
     if here.far > 0.0 && here.kind != HAZE && here.kind != GLOWS {
         let surface = floor(here.paint / 32.0);
-        here.paint -= surface * 32.0;
+        here.paint = select(here.paint - surface * 32.0, paint.rgb, paint.a > 0.0);
         normal = face_at(surface.xy);
         gloss = surface.z / 255.0;
     }
@@ -1547,7 +1575,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         if here.kind != HAZE && here.kind != GLOWS && here.far < 420.0 {
             contact *= open_around(here, normal, pixel, size);
             if floor_here.b < 0.5 && here.kind != HANDS {
-                light *= open_sky(start, pixel);
+                light *= open_sky(start, pixel / SAMPLES);
             }
         }
         var glint = vec3<f32>(0.0);
@@ -1682,7 +1710,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         let behind = mist_before(ray, depth, cars.y) * select(1.0, lighting.gorge.w, is_in_there);
         let mist = 1.0 - (1.0 - before) * (1.0 - behind);
         color = mix(color, air_far_away(), mist * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w);
-        color += lit_air(lighting.eye.xyz, ray, depth, pixel) * vec3<f32>(1.18, 1.16, 1.08);
+        color += lit_air(lighting.eye.xyz, ray, depth, pixel / SAMPLES) * vec3<f32>(1.18, 1.16, 1.08);
     }
     for (var nth = 0; nth < i32(lighting.shown_count.z); nth++) {
         let source = lighting.lights[i32(lighting.shown[nth].z)];
