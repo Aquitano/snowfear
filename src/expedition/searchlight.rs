@@ -111,7 +111,7 @@ impl Beam {
             Stop::Signals if enemy.is_steady() && self.reaches(ground, origin, at) => {
                 enemy.stagger(0.82);
             }
-            Stop::Array if self.reaches(ground, origin, at) => enemy.chill(),
+            Stop::Array if self.reaches(ground, origin, at) => enemy.chill(4.0),
             _ => {}
         }
     }

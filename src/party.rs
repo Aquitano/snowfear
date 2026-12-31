@@ -149,11 +149,11 @@ struct Session {
 }
 
 /// All computers read the same entries in the same order.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Entry {
     Deeds(Deeds),
     /// Only the host says this.
-    Start(Start),
+    Start(Box<Start>),
     /// Only the host says this as well. From here on keys count so many steps later, or sooner.
     Shift(i8),
     /// There is nothing behind it, and from here on keys count so many steps earlier.
@@ -435,7 +435,8 @@ impl Party {
         own.rounds == 0 && own.progress == Progress::default()
     }
 
-    pub fn toggle_skill(&mut self, run: &mut Run, perk: crate::learn::Perk) -> bool {
+    /// Lets this change what the player on turn keeps between rounds, and writes it down.
+    pub fn change(&mut self, run: &mut Run, does: impl FnOnce(&mut Progress) -> bool) -> bool {
         // Every peer replays this seat's menu input. Only the owner writes to disk.
         let who = run.turn();
         let progress = match (who, &mut self.session) {
@@ -443,7 +444,7 @@ impl Party {
             (_, Some(session)) => &mut session.guests[who - 1],
             _ => return false,
         };
-        if !progress.toggle(perk) {
+        if !does(progress) {
             return false;
         }
         let selected = *progress;
@@ -522,7 +523,7 @@ impl Party {
                 return Next::Wait;
             }
             for who in session.seats() {
-                if let Some(Entry::Left(why, sooner)) = session.coming[who].front().copied() {
+                if let Some(Entry::Left(why, sooner)) = session.coming[who].front().cloned() {
                     session.count_sooner(sooner);
                     session.taken[who] = false;
                     session.coming[who].clear();
@@ -531,8 +532,8 @@ impl Party {
                     return Next::Left(who, why);
                 }
             }
-            match session.coming[0].front().copied() {
-                Some(Entry::Start(start)) => self.start = Some(start),
+            match session.coming[0].front().cloned() {
+                Some(Entry::Start(start)) => self.start = Some(*start),
                 Some(Entry::Shift(steps)) => session.shift(steps),
                 _ => return Next::Step(self.take_step(here())),
             }
@@ -986,7 +987,7 @@ impl Party {
             self.start = Some(start);
             return;
         };
-        session.coming[0].push_back(Entry::Start(start));
+        session.coming[0].push_back(Entry::Start(Box::new(start)));
         for (guest, seat) in host.inside() {
             let start = Start { you: seat, ..start };
             host.link.send(guest.line, Note::Start(start));
@@ -1222,7 +1223,7 @@ impl Party {
             } if is_other(seat) && seat != 0 => (seat, Entry::Left(why, sooner)),
             Note::Start(start) if start.you == self.me => {
                 let delay = start.delay.clamp(1, LONGEST_DELAY);
-                (0, Entry::Start(Start { delay, ..start }))
+                (0, Entry::Start(Box::new(Start { delay, ..start })))
             }
             _ => return false,
         };

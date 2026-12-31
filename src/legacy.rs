@@ -2,6 +2,7 @@
 //! the train behind.
 
 mod progress;
+pub mod rack;
 pub use progress::Progress;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -240,6 +241,10 @@ mod tests {
         };
         assert_eq!(Legacy::read("1 4 1 5 1 9"), Some(old), "from before");
         assert_eq!(Legacy::read("1 4 1 5 1 9 2"), Some(legacy));
+        let ranks = vec!["0"; Perk::ALL.len() * 2].join(" ");
+        let marks = Legacy::read(&format!("2 4 1 5 1 9 2 30 {ranks}")).unwrap();
+        assert_eq!(marks.progress.marks(), 30, "before there were upgrades");
+        assert_eq!(marks.progress.rack.purse(), 30);
         assert_eq!(Legacy::read("2 1 1 1 1 1"), None);
         assert_eq!(Legacy::read("nonsense"), None);
     }

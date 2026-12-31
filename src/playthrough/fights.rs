@@ -84,8 +84,8 @@ fn a_dash_waits_until_the_blow_has_landed() {
 }
 
 /// One of them comes at somebody with a gun, until its arm is up.
-fn at_gunpoint(gun: Gun) -> Game {
-    let mut game = against(Breed::Walker, 1);
+fn at_gunpoint(gun: Gun, breed: Breed) -> Game {
+    let mut game = against(breed, 1);
     game.run().take_gun(gun);
     game.wait_until(10.0, |game| {
         let at = foe(game, |_, at| at);
@@ -105,7 +105,7 @@ fn foe<T>(game: &mut Game, tells: impl Fn(&Stranger, Vec2) -> T) -> T {
 #[test]
 fn only_a_fresh_shot_in_the_gap_throws_somebody_down() {
     for is_fresh in [true, false] {
-        let mut game = at_gunpoint(Gun::Nailer);
+        let mut game = at_gunpoint(Gun::Nailer, Breed::Walker);
         let at = foe(&mut game, |_, at| at);
         if !is_fresh {
             // The first nail goes elsewhere, and the button stays down.
@@ -122,7 +122,7 @@ fn only_a_fresh_shot_in_the_gap_throws_somebody_down() {
 #[test]
 fn a_step_aside_is_enough_against_a_lunge() {
     for steps_aside in [true, false] {
-        let mut game = at_gunpoint(Gun::Longarm);
+        let mut game = at_gunpoint(Gun::Longarm, Breed::Walker);
         let (me, at) = (game.place(), foe(&mut game, |_, at| at));
         let way = if steps_aside {
             (at - me).perp()
@@ -161,4 +161,51 @@ fn a_gun_far_away_does_not_keep_somebody_from_the_door() {
     other.come_in();
     game.send(other, OUTSIDE_THE_DOOR + Vec2::X * 2.0, 0.0);
     game.wait_until(8.0, |game| foe(game, |other, _| other.aboard));
+}
+
+#[test]
+fn upgrades_give_rounds_back_in_the_right_moment() {
+    let after_a_shot = |gun: Gun, level: u8| {
+        let mut game = at_gunpoint(gun, Breed::Brute);
+        game.run().me.forged = [level; 9];
+        game.run().me.held_mut(gun).unwrap().loaded = 1;
+        game.run().me.rounds = 0;
+        game.press(MouseButton::Left, 0.05);
+        game.wait(0.2);
+        assert!(foe(&mut game, |other, _| other.is_thrown()
+            || other.health() <= 0.0));
+        game.run().me.held_mut(gun).unwrap().loaded
+    };
+    assert_eq!(after_a_shot(Gun::Nailer, 1), 0);
+    assert_eq!(after_a_shot(Gun::Nailer, 2), 3);
+    assert_eq!(after_a_shot(Gun::Scattergun, 0), 0);
+    assert_eq!(after_a_shot(Gun::Scattergun, 1), 1);
+}
+
+#[test]
+fn an_upgraded_bar_throws_down_those_beside_as_well() {
+    for (level, thrown) in [(0, 1), (1, 2)] {
+        let mut game = against(Breed::Brute, 1);
+        game.run().me.forged[0] = level;
+        game.wait_until(10.0, |game| {
+            let at = foe(game, |_, at| at);
+            game.aim(at);
+            foe(game, |other, _| other.is_open())
+        });
+        let at = foe(&mut game, |_, at| at);
+        let away = (at - game.place()).normalize();
+        game.put(at - away, 0.0, false);
+        let beside = at + away * 1.2;
+        game.send(
+            new_stranger(Breed::Brute, false).hunt_at_once(),
+            beside,
+            0.0,
+        );
+        game.press(MouseButton::Right, 0.05);
+        game.wait(0.15);
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        let down = strangers.iter(world).filter(|it| it.is_thrown()).count();
+        assert_eq!(down, thrown, "level {level}");
+    }
 }

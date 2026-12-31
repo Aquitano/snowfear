@@ -117,6 +117,7 @@ fn the_maw_falls_to_whoever_leaves_the_marked_ground() {
         let mut game = Game::at_a_new_ice_stop(Stop::Crevasse);
         // The title deals from the clock. Over 24 deals it took 27 to 100 s and 0 to 4 bites.
         game.run().rng.seed(7);
+        game.upgrade_weapons();
         let (seconds, bites) = game.fight_the_maw(gun, comes_to);
         println!("{gun:?}: {seconds} s, {bites} bites");
         assert!(bites <= 4, "{gun:?}: {bites} bites");

@@ -3,9 +3,11 @@
 use bevy::prelude::*;
 
 use crate::{
+    arms::Item,
     controls::Controls,
     hud::pointer::DOUBLE_CLICK,
     learn::{Card, Perk},
+    legacy::rack::WEAPONS,
     menu::{Menu, MenuKind},
     party::Party,
     run::Run,
@@ -27,6 +29,12 @@ pub enum Choice {
     Land(Land),
     Legacy,
     Skill(Perk),
+    /// What marks have made of the weapons.
+    Weapons,
+    Forge(Item),
+    /// Only in this prototype.
+    /// How deep the cold is in the next round.
+    Cold,
     Friend,
     /// Makes a code that the friend needs.
     Invite,
@@ -65,6 +73,10 @@ impl Choice {
             Choice::Land(land) => land.name(),
             Choice::Legacy => "Legacy",
             Choice::Skill(perk) => Card::Perk(perk).facts().0,
+            Choice::Weapons => "Weapons",
+            Choice::Forge(Item::Bar) => "Crowbar",
+            Choice::Forge(Item::Gun(gun)) => Card::Recipe(gun.recipe()).facts().0,
+            Choice::Cold => "Deeper cold",
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
@@ -143,8 +155,9 @@ impl MenuKind {
                 Choice::Back,
             ],
             MenuKind::Legacy => {
-                const BOOK: [Choice; Perk::ALL.len() + 1] = {
-                    let mut rows = [Choice::Back; Perk::ALL.len() + 1];
+                const BOOK: [Choice; Perk::ALL.len() + 2] = {
+                    let mut rows = [Choice::Back; Perk::ALL.len() + 2];
+                    rows[Perk::ALL.len()] = Choice::Weapons;
                     let mut i = 0;
                     while i < Perk::ALL.len() {
                         rows[i] = Choice::Skill(Perk::ALL[i]);
@@ -153,6 +166,19 @@ impl MenuKind {
                     rows
                 };
                 &BOOK
+            }
+            MenuKind::Weapons => {
+                const RACK: [Choice; WEAPONS.len() + 2] = {
+                    let mut rows = [Choice::Back; WEAPONS.len() + 2];
+                    rows[WEAPONS.len()] = Choice::Cold;
+                    let mut i = 0;
+                    while i < WEAPONS.len() {
+                        rows[i] = Choice::Forge(WEAPONS[i]);
+                        i += 1;
+                    }
+                    rows
+                };
+                &RACK
             }
             MenuKind::Pause if tryout::IS_IN => &[
                 Choice::KeepGoing,
@@ -285,6 +311,7 @@ impl MenuKind {
             }
             MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent => Some(MenuKind::Try),
             MenuKind::Album(_) => Some(MenuKind::Trophies),
+            MenuKind::Weapons => Some(MenuKind::Legacy),
             _ => None,
         }
     }
@@ -354,7 +381,7 @@ pub fn use_choices(
         }));
     }
     let under_mouse = mouse.row.filter(|row| *row < choices.len());
-    let step = if kind == MenuKind::Legacy && turn != 0 {
+    let step = if matches!(kind, MenuKind::Legacy | MenuKind::Weapons) && turn != 0 {
         turn * choices.len().div_ceil(2) as i32
     } else {
         step
@@ -396,11 +423,24 @@ pub fn use_choices(
         }
         Choice::Legacy => go(&mut menu, Some(MenuKind::Legacy), &mut cues),
         Choice::Skill(perk) => {
-            if !party.toggle_skill(&mut run, perk) {
+            if !party.change(&mut run, |book| book.toggle(perk)) {
                 cues.write(by(Cue::MenuRefuse));
                 return;
             }
             cues.write(by(Cue::MenuConfirm));
+        }
+        Choice::Weapons => go(&mut menu, Some(MenuKind::Weapons), &mut cues),
+        Choice::Forge(item) => {
+            let is_done = party.change(&mut run, |book| book.rack.buy(item));
+            cues.write(by(if is_done { Cue::Built } else { Cue::MenuRefuse }));
+        }
+        Choice::Cold => {
+            let is_done = party.change(&mut run, |book| book.rack.deepen());
+            cues.write(by(if is_done {
+                Cue::MenuConfirm
+            } else {
+                Cue::MenuRefuse
+            }));
         }
         Choice::Friend => {
             let page = match party.is_alone() {

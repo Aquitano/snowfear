@@ -17,6 +17,7 @@ impl Game {
         run.me.hand = 0;
         run.me.rounds = 500;
         run.me.bag.clear();
+        game.upgrade_weapons();
         game.put(Vec2::new(12.5, 5.5), 0.0, false);
         game.wait(0.1);
         game

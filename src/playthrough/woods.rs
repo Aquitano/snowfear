@@ -254,7 +254,12 @@ fn the_drowned_dives_until_the_pumps_strand_it_and_it_turns_them_off() {
     game.put(Vec2::new(4.7, 14.5), 0.0, false);
     game.wait(2.0);
     assert_eq!(game.boss().unwrap().0, stranded, "it lies there");
-    game.wait_until(9.5, |game| !game.run().flooded.powered);
+    game.wait_until(9.5, |game| {
+        // It must not freeze or die first: this is about the pumps.
+        let mut run = game.run();
+        run.me.warmth = run.max_warmth();
+        !run.flooded.powered
+    });
     assert!(game.boss().unwrap().0.distance(stranded) > 1.0);
 }
 

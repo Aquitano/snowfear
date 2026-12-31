@@ -203,20 +203,20 @@ impl Released {
             }
             Reaction::Burst => {
                 if self.stop == Stop::DrillCamp {
-                    foe.chill();
+                    foe.chill(4.0);
                     foe.hurt(32., away * 14., true, owner);
                 } else {
                     foe.hurt(52., away * 19., true, owner);
                 }
             }
             Reaction::Snare => match self.stop {
-                Stop::Village => foe.chill(),
+                Stop::Village => foe.chill(4.0),
                 Stop::Lake => foe.stagger(2.6),
                 _ => foe.stagger(3.8),
             },
             Reaction::Lure if foe.can_be_called() => foe.call_to(base, 0.62),
             Reaction::Freeze => {
-                foe.chill();
+                foe.chill(4.0);
                 foe.stagger(1.35);
             }
             Reaction::Pull if self.ticks == HOLD => foe.hurt(24., away * 19., true, owner),
