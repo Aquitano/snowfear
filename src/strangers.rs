@@ -2284,9 +2284,9 @@ pub fn hunt(
                 let before = pos.tile;
                 let step = steer * traits.speed * CIRCLES_AT * dt;
                 let next = step_in_the_dark(&ground, shunned, before, step, aboard);
-                // Behind a corner it would only have to come back.
+                // Behind a corner or a thing it would only have to come back, also where one sees over it.
                 let is_a_step = before.distance(next) > traits.speed * CIRCLES_AT * dt * 0.1;
-                if is_a_step && ground.is_clear(next, at.tile) {
+                if is_a_step && ground.can_walk_to(next, at.tile, aboard) {
                     pos.tile = next;
                 }
                 other.face_walk(towards);
