@@ -10,7 +10,7 @@ use crate::{
     arms::swing_reaches,
     art::{Art, Look, figures::Pose},
     body::{Stance, spawn_above},
-    cold::{Exposure, Stage},
+    cold::Exposure,
     country::hardship,
     effects::{Effects, Say, chunks, speck, spray},
     flare::BurningFlare,
@@ -229,8 +229,8 @@ pub fn lie(
     // A step too near to it for a moment is not worth a word.
     if run.me.lie > 6.0 {
         effects.jolt(4.0);
-        // Any colder, and the warning about that comes with the same sound.
-        if Stage::of(run.warmth_share()) < Stage::Freezing {
+        // The warning that they freeze comes with the same sound.
+        if !exposure.is_about_to_warn(run.warmth_share()) {
             cues.write(by(Cue::NeedleFalls));
         }
         say.write(Say::new(match is_near {

@@ -113,8 +113,17 @@ pub struct Exposure {
     been_in: [bool; CARS],
 }
 
-/// Out of a hundred. From here on somebody who freezes again is warned again.
+/// Out of a hundred. Over these somebody who freezes again, or nearly dies again, is warned again.
 const WELL_OVER: f32 = 45.0;
+const OVER_THE_WORST: f32 = 25.0;
+
+impl Exposure {
+    /// Whether the next thing they are told is that they freeze.
+    pub fn is_about_to_warn(&self, share: f32) -> bool {
+        let stage = Stage::of(share);
+        stage >= Stage::Freezing && stage > self.worst
+    }
+}
 
 pub fn feel_the_cold(
     time: Res<Time>,
@@ -264,6 +273,9 @@ pub fn feel_the_cold(
         Stage::Warm => Stage::Warm,
         Stage::Chilled if run.warmth_share() > WELL_OVER => exposure.worst.min(Stage::Chilled),
         Stage::Chilled => exposure.worst.min(Stage::Freezing),
+        Stage::Freezing if run.warmth_share() > OVER_THE_WORST => {
+            exposure.worst.min(Stage::Freezing)
+        }
         Stage::Freezing | Stage::Numb => exposure.worst,
     };
     // Who believes in a fire that is none hears of it as soon as the needle falls.

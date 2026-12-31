@@ -2139,6 +2139,8 @@ fn whoever_freezes_is_warned_once_for_each_fall() {
     assert_eq!(falls(90.0, 35.0), ["YOU ARE FREEZING"]);
     assert!(falls(45.0, 35.0).is_empty(), "it does not nag at the edge");
     assert_eq!(falls(30.0, 15.0), ["YOU ARE NEARLY DEAD"]);
+    assert!(falls(20.0, 15.0).is_empty(), "nor there");
+    assert_eq!(falls(30.0, 15.0), ["YOU ARE NEARLY DEAD"]);
     assert_eq!(falls(70.0, 35.0), ["YOU ARE FREEZING"], "without the train");
 }
 
