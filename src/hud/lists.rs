@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, Tight, apart, cap, column,
+    ACCENT, DIM, Font, INK, REFUSED, TEXT, Tight, apart, blank_cap, cap, column,
     enamel::{CHAIN_INSET, CHAIN_WIDTH, Plate},
     friend::{OnlyAlone, spawn_places},
     full_screen, ink, lettering, light_the_row,
@@ -21,6 +21,7 @@ use crate::{
     menu::{Menu, MenuKind},
     party::Party,
     run::Run,
+    settings::{KEYS, Settings},
     stops::BossKind,
     trophies::{Achievement, Trophies, Wear, lair},
     tryout::Try,
@@ -43,6 +44,10 @@ pub enum Word {
     Loudness(Dial),
     /// Whether the picture shakes.
     Shake,
+    /// What this row is set to.
+    Value(usize),
+    /// What has become of the keys.
+    Note,
     /// Whether something is worn.
     Wear(Option<Wear>),
     /// Under the mirror: whose it is, what is marked.
@@ -70,34 +75,6 @@ pub enum Progress {
 #[derive(Component)]
 pub struct Loud(pub Dial, pub u8);
 
-/// The keys, and what they do. Two columns, and each has room for its widest key.
-const KEYS: [&[(&[&str], &str)]; 2] = [
-    &[
-        (&["W", "A", "S", "D"], "Walk, board or exit"),
-        (&["E"], "Use, hold to work"),
-        (&[LEFT], "Shoot, or strike"),
-        (&[RIGHT], "Strike with the bar"),
-        (&["SPACE"], "Dash or jump"),
-        (&["1", "2", "3"], "Weapons"),
-        (&["H"], "Whistle at a stop"),
-        (&["G"], "Hold for the map"),
-        (&["V"], "Change view"),
-    ],
-    &[
-        (&["Q"], "Build, or move"),
-        (&["TAB"], "Pack"),
-        (&["R"], "Load, or turn"),
-        (&["F"], "Throw a flare"),
-        (&["C"], "Use field tool"),
-        (&["X"], "Swap field tool"),
-        (&["M"], "Sound on or off"),
-        (&["-", "+"], "Cursor size"),
-        (&["ESC"], "Pause"),
-    ],
-];
-const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
-const KEY_HEIGHT: f32 = 17.0;
-const LABEL_WIDTH: f32 = 92.0;
 const PROGRESS_WIDTH: f32 = 164.0;
 /// The longest line about a land, so that the page does not change its size from one to the next.
 const PROMISE_WIDTH: f32 = 200.0;
@@ -108,7 +85,7 @@ pub fn show_lists(
     art: Res<Art>,
     menu: Res<Menu>,
     run: Res<Run>,
-    volume: Res<Volume>,
+    (volume, settings): (Res<Volume>, Res<Settings>),
     party: Res<Party>,
     pictures: Res<Time<Virtual>>,
     (updater, trophies, others): (Res<Updater>, Res<Trophies>, Res<Others>),
@@ -187,7 +164,24 @@ pub fn show_lists(
         }
     }
     for (word, mut text, mut color, mut node) in &mut words {
+        let value;
         let (line, tint) = match *word {
+            Word::Value(index) => {
+                let Some(choice) = choices.get(index) else {
+                    continue;
+                };
+                value = value_of(*choice, &settings);
+                let is_on_a_cap = matches!(choice, Choice::Key(_));
+                (value.as_str(), if is_on_a_cap { INK } else { TEXT })
+            }
+            Word::Note => match settings.waits_for {
+                Some(_) => ("Press the new key. ESC keeps the old one.", ACCENT),
+                None if settings.note.is_empty() => (
+                    "Click one to change its key. The left button shoots, the right one strikes.",
+                    DIM,
+                ),
+                None => (settings.note.as_str(), ACCENT),
+            },
             Word::SkillDetail | Word::SkillAction => {
                 let (detail, action) = super::legacy::hint(
                     choices[menu.cursor],
@@ -309,6 +303,25 @@ pub fn show_lists(
     }
 }
 
+fn value_of(choice: Choice, settings: &Settings) -> String {
+    let word = match choice {
+        Choice::Speed => return settings.speed_name(),
+        Choice::Lens => return settings.lens_name(),
+        Choice::Key(index) if settings.waits_for == Some(index) => "...",
+        Choice::Key(index) => return settings.name_of(index),
+        Choice::Inverted if settings.is_inverted => "Inverted",
+        Choice::Inverted => "Normal",
+        Choice::Cursor if settings.has_large_cursor => "Large",
+        Choice::Cursor => "Small",
+        Choice::Fullscreen if settings.is_fullscreen => "Whole screen",
+        Choice::Fullscreen => "Window",
+        Choice::Vsync if settings.has_vsync => "On",
+        Choice::Vsync => "Off",
+        _ => "",
+    };
+    word.into()
+}
+
 fn spawn_list(
     commands: &mut Commands,
     font: &Font,
@@ -327,7 +340,10 @@ fn spawn_list(
             | MenuKind::Call
             | MenuKind::Together
             | MenuKind::Update
-            | MenuKind::Settings { in_round: false }
+            | MenuKind::Settings {
+                in_round: false,
+                ..
+            }
     );
     let room = Node {
         padding: match kind {
@@ -370,8 +386,8 @@ fn spawn_list(
                 spawn_title(room, font, choices, legacy);
                 return;
             }
-            // The skill book and the settings have seven rows each and must fit at 640 × 360.
-            let (padding, gap) = if matches!(kind, MenuKind::Legacy | MenuKind::Settings { .. }) {
+            // The skill book has seven rows and must fit at 640 × 360.
+            let (padding, gap) = if kind == MenuKind::Legacy {
                 (10, 4.0)
             } else {
                 (14, 8.0)
@@ -406,14 +422,12 @@ fn spawn_list(
                     return;
                 }
                 spawn_head(page, font, kind);
-                if kind == MenuKind::Controls {
-                    spawn_keys(page, font);
+                if choices.contains(&Choice::UsualKeys) {
+                    page.spawn((Word::Note, lettering(font, "", 1.0, DIM)));
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
                     _ if kind == MenuKind::Lands => (14.0, 1.0),
-                    // As high as the bars.
-                    _ if matches!(kind, MenuKind::Settings { .. }) => (16.0, 2.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
@@ -421,12 +435,17 @@ fn spawn_list(
                 let ordered: Vec<_> = choices.iter().enumerate().collect();
                 // The long debug pages are two short columns, so every action stays on screen.
                 let column_height = match ordered.len() {
+                    count if choices.contains(&Choice::UsualKeys) => count.div_ceil(3),
                     11.. => ordered.len().div_ceil(2),
                     few => few.max(1),
                 };
                 page.spawn(apart(4.0)).with_children(|columns| {
                     for choices in ordered.chunks(column_height) {
-                        columns.spawn(column(gap)).with_children(|rows| {
+                        let wide = Node {
+                            flex_grow: 1.0,
+                            ..column(gap)
+                        };
+                        columns.spawn(wide).with_children(|rows| {
                             for &(index, choice) in choices {
                                 spawn_choice(rows, font, art, index, *choice, height);
                             }
@@ -780,6 +799,18 @@ fn spawn_choice(
             Choice::Shake => {
                 line.spawn((Word::Shake, lettering(font, "", 1.0, TEXT)));
             }
+            Choice::Speed
+            | Choice::Inverted
+            | Choice::Cursor
+            | Choice::Fullscreen
+            | Choice::Vsync
+            | Choice::Lens => {
+                line.spawn((Word::Value(index), lettering(font, "", 1.0, TEXT)));
+            }
+            Choice::Key(which) => {
+                let usual = Physical::Key(KEYS[usize::from(which)].0);
+                blank_cap(line, Some(usual)).with_child((Word::Value(index), ink(font, "", INK)));
+            }
             Choice::GiveUp => {
                 line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
             }
@@ -1058,70 +1089,6 @@ fn spawn_loudness(line: &mut ChildSpawnerCommands, font: &Font, dial: Dial) {
         ..default()
     })
     .with_child((Word::Loudness(dial), lettering(font, "", 1.0, TEXT)));
-}
-
-fn spawn_keys(page: &mut ChildSpawnerCommands, font: &Font) {
-    page.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: px(12),
-        ..default()
-    })
-    .with_children(|sides| {
-        for (keys, width) in KEYS.into_iter().zip(KEY_WIDTHS) {
-            sides.spawn(column(0.0)).with_children(|side| {
-                for (caps, label) in keys {
-                    spawn_key(side, font, caps, label, width);
-                }
-            });
-        }
-    });
-}
-
-fn spawn_key(
-    side: &mut ChildSpawnerCommands,
-    font: &Font,
-    caps: &'static [&'static str],
-    label: &str,
-    width: f32,
-) {
-    // The keys to walk with lie as they do under the hand.
-    let (above, below) = caps.split_at(usize::from(caps.len() == 4));
-    let lines = if above.is_empty() { 1.0 } else { 2.0 };
-    side.spawn(Node {
-        height: px(KEY_HEIGHT * lines),
-        ..row(8.0)
-    })
-    .with_children(|line| {
-        line.spawn(Node {
-            width: px(width),
-            align_items: AlignItems::Center,
-            ..column(2.0)
-        })
-        .with_children(|picture| {
-            for caps in [above, below] {
-                if caps.is_empty() {
-                    continue;
-                }
-                picture.spawn(apart(2.0)).with_children(|keys| {
-                    for name in caps {
-                        if let Some(Physical::Key(key @ (KeyCode::Minus | KeyCode::Equal))) =
-                            super::press_of(name)
-                        {
-                            keys.spawn((Presses(Some(key)), Node::default()))
-                                .with_children(|button| cap(button, font, name));
-                        } else {
-                            cap(keys, font, name);
-                        }
-                    }
-                });
-            }
-        });
-        line.spawn(Node {
-            width: px(LABEL_WIDTH),
-            ..default()
-        })
-        .with_child(lettering(font, label, 1.0, TEXT));
-    });
 }
 
 /// Who waits for the next one on the title page.

@@ -57,6 +57,7 @@ use crate::{
     rival::Phase,
     route_table::ShownTable,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
+    settings::{KEYS, Keyed, key},
     spots::ice_danger,
     stops::Stop,
     view::{WorldCamera, zoom},
@@ -556,17 +557,30 @@ const LEFT: &str = "left";
 const RIGHT: &str = "right";
 
 fn cap(parent: &mut ChildSpawnerCommands, font: &Font, name: &'static str) {
+    let press = press_of(name);
+    let mut cap = blank_cap(parent, press);
+    match press {
+        Some(Physical::Mouse(_)) => {}
+        Some(Physical::Key(code)) if KEYS.iter().any(|(it, _)| *it == code) => {
+            let keyed = Keyed("", code, "");
+            cap.with_child((ink(font, &keyed.line(), INK), keyed));
+        }
+        _ => {
+            cap.with_child(ink(font, name, INK));
+        }
+    }
+}
+
+fn blank_cap<'a>(
+    parent: &'a mut ChildSpawnerCommands,
+    press: Option<Physical>,
+) -> EntityCommands<'a> {
     let cap = Cap {
-        press: press_of(name),
+        press,
         is_held: false,
         is_refused: false,
     };
-    let is_mouse = matches!(cap.press, Some(Physical::Mouse(_)));
-    let plate = cap.plate(CapState::Ready);
-    let mut node = parent.spawn((cap, plate.node(), cap_node(1.0)));
-    if !is_mouse {
-        node.with_child(ink(font, name, INK));
-    }
+    parent.spawn((cap.plate(CapState::Ready).node(), cap, cap_node(1.0)))
 }
 
 pub fn spawn_hud(
@@ -1815,7 +1829,11 @@ pub fn offer_prompts(
             }
             PromptPart::Letter(_) => {
                 if let Some(mut text) = text {
-                    put(&mut text, prompt.button.name().into());
+                    let name = match prompt.button.press() {
+                        Physical::Key(code) => key(code),
+                        Physical::Mouse(_) => String::new(),
+                    };
+                    put(&mut text, name);
                 }
             }
             PromptPart::Label(_) => {

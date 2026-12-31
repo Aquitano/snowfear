@@ -34,20 +34,6 @@ pub enum Button {
 }
 
 impl Button {
-    /// What is written on its key. The mouse has a picture instead.
-    pub fn name(self) -> &'static str {
-        match self {
-            Button::Fire | Button::Hit => "",
-            Button::Use => "E",
-            Button::Dash => "SPACE",
-            Button::Reload => "R",
-            Button::Craft => "Q",
-            Button::Flare => "F",
-            Button::Pack => "TAB",
-            Button::Whistle => "H",
-        }
-    }
-
     pub fn press(self) -> Physical {
         match self {
             Button::Fire => Physical::Mouse(MouseButton::Left),

@@ -58,7 +58,7 @@ Only a real Windows PC and a real Mac can show this.
 1. Load a release with a browser and open it. Its number is on the title page.
 2. Release the next one, close the game and open it again.
 3. Is the update offered? On a Mac, press it once while the game is still in Downloads. It should ask you to move it to Applications. Do that and go on.
-4. Turn some rows on the page "Settings" down, play a round and give up, so that the game has something to remember.
+4. Turn some rows on the page "Sound" in the settings down, play a round and give up, so that the game has something to remember.
 5. Press the row. The bar runs, the window closes, and the new version opens by itself. The title page still knows your last round, and the rows are still where they were.
 6. After half a minute on the title page nothing in the folder of the game begins with `.snowfear-update`. On a Mac, Shift+Command+. shows hidden files.
 7. Do it again on another computer and pull out the network in the middle. The game says that the download broke off, and the old one still starts.

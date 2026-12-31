@@ -62,6 +62,7 @@ mod route_table;
 mod run;
 mod salvage;
 mod scenery;
+mod settings;
 mod sickbed;
 mod sky;
 mod snow;
@@ -137,6 +138,8 @@ fn main() {
     );
     app.add_plugins(engine());
     #[cfg(not(target_arch = "wasm32"))]
+    app.add_systems(PreUpdate, settings::fill_the_screen.after(InputSystems));
+    #[cfg(not(target_arch = "wasm32"))]
     app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
     #[cfg(target_arch = "wasm32")]
@@ -156,6 +159,7 @@ fn ready_in_browser() {
 
 /// The parts of Bevy that the game runs on.
 fn engine() -> PluginGroupBuilder {
+    let (mode, present_mode) = settings::Settings::load().window();
     DefaultPlugins
         .set(steady::one_thread_for_frames())
         .set(ImagePlugin::default_nearest())
@@ -164,6 +168,8 @@ fn engine() -> PluginGroupBuilder {
                 title: "Snowfear".into(),
                 resolution: WindowResolution::new(1280, 720),
                 fit_canvas_to_parent: true,
+                mode,
+                present_mode,
                 ..default()
             }),
             ..default()
@@ -194,7 +200,23 @@ fn lay_out_frames(app: &mut App) {
         body::drape.after(steps::run_steps).before(outline::show),
     )
     .add_systems(Startup, hud::spawn_hud)
-    .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
+    .add_systems(
+        PreUpdate,
+        (
+            (settings::press_with_the_mouse, settings::swap_keys)
+                .chain()
+                .before(InputSystems),
+            hud::pointer::read_pointer.after(InputSystems),
+        ),
+    )
+    .add_systems(
+        PostUpdate,
+        (
+            settings::fit_the_window,
+            settings::name_keys.before(UiSystems::Prepare),
+        )
+            .run_if(resource_changed::<settings::Settings>),
+    )
     .add_systems(
         Update,
         (
@@ -318,6 +340,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .insert_resource(volume::Volume::load())
+        .insert_resource(settings::Settings::load())
         .insert_resource(trophies::Trophies::load())
         .add_message::<effects::Say>()
         .add_message::<effects::Gain>()

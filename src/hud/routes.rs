@@ -18,6 +18,7 @@ use crate::{
     menu::{Menu, ROWS},
     route_table::{self, BACK, FRONT, GAP, Look, RIGHT, ShownTable, Tint, Way, tint_of},
     run::{Fork, Loot, Run},
+    settings::{Keyed, key},
     stops::{Land, Stop},
     view::zoom,
 };
@@ -118,13 +119,15 @@ fn spawn(commands: &mut Commands, font: &Font, art: &Art, one: f32) {
         let goes = super::pointer::Presses(Some(KeyCode::KeyE));
         page.spawn((Over::Sign, goes, Plate::Name.node(), placed(sign)))
             .with_children(|sign| {
-                let key = Node {
+                let plate = Node {
                     padding: UiRect::horizontal(px(4)),
                     margin: UiRect::vertical(px(1)),
                     ..default()
                 };
-                sign.spawn((BackgroundColor(ACCENT), key))
-                    .with_child(ink(font, "E", INK));
+                sign.spawn((BackgroundColor(ACCENT), plate)).with_child((
+                    ink(font, &key(KeyCode::KeyE), INK),
+                    Keyed("", KeyCode::KeyE, ""),
+                ));
                 sign.spawn((Words::Goes, ink(font, "", INK), one_line()));
             });
         spawn_question(page, font);

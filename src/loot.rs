@@ -575,7 +575,7 @@ fn take(
         }
         Loot::Flare => {
             if run.me.flares == 0 {
-                let how = "F throws it.";
+                let how = format!("{} throws it.", crate::settings::key(KeyCode::KeyF));
                 banner.tell(run.turn(), "Flare", how);
             }
             run.take_flares(1);
@@ -586,7 +586,10 @@ fn take(
             cues.write(by(Cue::Found));
             banner.show(
                 kind.make().title,
-                "Press Q in the train. It is under Found.",
+                format!(
+                    "Press {} in the train. It is under Found.",
+                    crate::settings::key(KeyCode::KeyQ)
+                ),
             );
         }
         Loot::Made(recipe) => {

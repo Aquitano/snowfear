@@ -11,6 +11,7 @@ use crate::{
     menu::{Menu, MenuKind},
     party::Party,
     run::Run,
+    settings::{KEYS, Page, Settings},
     sound::{By, Cue, by},
     steps,
     stops::{BossKind, Land, Stop},
@@ -49,7 +50,17 @@ pub enum Choice {
     HangUp,
     /// Loads the newer version.
     Update,
-    Settings,
+    Settings(Page),
+    /// Of the mouse.
+    Speed,
+    Inverted,
+    Cursor,
+    Fullscreen,
+    Vsync,
+    Lens,
+    /// Asks for another key.
+    Key(u8),
+    UsualKeys,
     /// What bosses have left behind in all rounds.
     Trophies,
     StampBook,
@@ -60,7 +71,6 @@ pub enum Choice {
     /// Whether the picture shakes.
     Shake,
     KeepGoing,
-    Controls,
     GiveUp,
     Try(Try),
     Back,
@@ -88,7 +98,21 @@ impl Choice {
             Choice::Contact(_) => "",
             Choice::HangUp => "Hang up",
             Choice::Update => "Update",
-            Choice::Settings => "Settings",
+            Choice::Settings(page) => match page {
+                Page::Main => "Settings",
+                Page::Sound => "Sound",
+                Page::Mouse => "Mouse",
+                Page::Graphics => "Graphics",
+                Page::Controls => "Controls",
+            },
+            Choice::Speed => "Speed in first person",
+            Choice::Inverted => "Up and down",
+            Choice::Cursor => "Cursor",
+            Choice::Fullscreen => "Screen",
+            Choice::Vsync => "Vsync",
+            Choice::Lens => "View in first person",
+            Choice::Key(index) => KEYS[usize::from(index)].1,
+            Choice::UsualKeys => "Reset all keys",
             Choice::Trophies => "Trophies",
             Choice::StampBook => "Stamp book",
             Choice::Page(land) => land.name(),
@@ -97,7 +121,6 @@ impl Choice {
             Choice::Loudness(dial) => dial.label(),
             Choice::Shake => "Screen shake",
             Choice::KeepGoing => "Keep going",
-            Choice::Controls => "Controls",
             Choice::GiveUp => "Give up",
             Choice::Try(what) => what.label(),
             Choice::Back => "Back",
@@ -113,7 +136,7 @@ impl MenuKind {
                 Choice::Begin,
                 Choice::Friend,
                 Choice::Trophies,
-                Choice::Settings,
+                Choice::Settings(Page::Main),
                 Choice::Legacy,
             ],
             // The one with Halt 14 comes first, so whoever knows no land yet begins there.
@@ -182,26 +205,16 @@ impl MenuKind {
             }
             MenuKind::Pause if tryout::IS_IN => &[
                 Choice::KeepGoing,
-                Choice::Controls,
-                Choice::Settings,
+                Choice::Settings(Page::Main),
                 Choice::Try(Try::Page(MenuKind::Try)),
                 Choice::GiveUp,
             ],
             MenuKind::Pause => &[
                 Choice::KeepGoing,
-                Choice::Controls,
-                Choice::Settings,
+                Choice::Settings(Page::Main),
                 Choice::GiveUp,
             ],
-            MenuKind::Settings { .. } => &[
-                Choice::Loudness(Dial::All),
-                Choice::Loudness(Dial::Fights),
-                Choice::Loudness(Dial::Train),
-                Choice::Loudness(Dial::Weather),
-                Choice::Loudness(Dial::Small),
-                Choice::Shake,
-                Choice::Back,
-            ],
+            MenuKind::Settings { page, .. } => page.choices(),
             MenuKind::Try => &[
                 Choice::Try(Try::Supplies),
                 Choice::Try(Try::Unhurt),
@@ -281,7 +294,7 @@ impl MenuKind {
                 Choice::HangUp,
                 Choice::Remember,
             ],
-            MenuKind::Controls | MenuKind::Update => &[Choice::Back],
+            MenuKind::Update => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
             | MenuKind::Blueprints
@@ -300,19 +313,74 @@ impl MenuKind {
             | MenuKind::Friend
             | MenuKind::Together
             | MenuKind::Update
-            | MenuKind::Trophies
-            | MenuKind::Settings { in_round: false } => Some(MenuKind::Title),
+            | MenuKind::Trophies => Some(MenuKind::Title),
+            MenuKind::Settings { page, in_round } => match (page, in_round) {
+                (Page::Main, true) => Some(MenuKind::Pause),
+                (Page::Main, false) => Some(MenuKind::Title),
+                _ => Some(MenuKind::Settings {
+                    page: Page::Main,
+                    in_round,
+                }),
+            },
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
             MenuKind::Crew { forget: false } => Some(MenuKind::Friend),
             MenuKind::Crew { forget: true } => Some(MenuKind::Crew { forget: false }),
-            MenuKind::Controls | MenuKind::Try | MenuKind::Settings { in_round: true } => {
-                Some(MenuKind::Pause)
-            }
+            MenuKind::Try => Some(MenuKind::Pause),
             MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent => Some(MenuKind::Try),
             MenuKind::Album(_) => Some(MenuKind::Trophies),
             MenuKind::Weapons => Some(MenuKind::Legacy),
             _ => None,
+        }
+    }
+}
+
+impl Page {
+    fn choices(self) -> &'static [Choice] {
+        const CONTROLS: [Choice; KEYS.len() + 2] = {
+            let mut rows = [Choice::Back; KEYS.len() + 2];
+            rows[KEYS.len()] = Choice::UsualKeys;
+            let mut i = 0;
+            while i < KEYS.len() {
+                rows[i] = Choice::Key(i as u8);
+                i += 1;
+            }
+            rows
+        };
+        match self {
+            Page::Main => &[
+                Choice::Settings(Page::Sound),
+                Choice::Settings(Page::Mouse),
+                Choice::Settings(Page::Graphics),
+                Choice::Settings(Page::Controls),
+                Choice::Back,
+            ],
+            Page::Sound => &[
+                Choice::Loudness(Dial::All),
+                Choice::Loudness(Dial::Fights),
+                Choice::Loudness(Dial::Train),
+                Choice::Loudness(Dial::Weather),
+                Choice::Loudness(Dial::Small),
+                Choice::Back,
+            ],
+            Page::Mouse => &[
+                Choice::Speed,
+                Choice::Inverted,
+                Choice::Cursor,
+                Choice::Back,
+            ],
+            // A browser has its own ways for the first two.
+            Page::Graphics if cfg!(target_arch = "wasm32") => {
+                &[Choice::Lens, Choice::Shake, Choice::Back]
+            }
+            Page::Graphics => &[
+                Choice::Fullscreen,
+                Choice::Vsync,
+                Choice::Lens,
+                Choice::Shake,
+                Choice::Back,
+            ],
+            Page::Controls => &CONTROLS,
         }
     }
 }
@@ -328,7 +396,7 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
             Choice::Begin,
             Choice::Friend,
             Choice::Trophies,
-            Choice::Settings,
+            Choice::Settings(Page::Main),
             Choice::Legacy,
             Choice::Update,
         ],
@@ -345,7 +413,7 @@ pub fn use_choices(
     mut controls: ResMut<Controls>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
-    mut volume: ResMut<Volume>,
+    (mut volume, mut settings): (ResMut<Volume>, ResMut<Settings>),
     mut party: ResMut<Party>,
     mut updater: ResMut<Updater>,
     mut trophies: ResMut<Trophies>,
@@ -368,6 +436,7 @@ pub fn use_choices(
         controls.only_walk();
     }
     if goes_back {
+        settings.note.clear();
         back(kind, &mut menu, &mut party, &mut cues);
         return;
     }
@@ -404,6 +473,9 @@ pub fn use_choices(
     if choice == Choice::Shake && turn != 0 && is_here {
         volume.shake(turn > 0);
         cues.write(by(Cue::MenuConfirm));
+    }
+    if turn != 0 && is_here && adjust(choice, turn, false, &mut settings) {
+        cues.write(by(Cue::MenuMove));
     }
     if !confirms && !(mouse.clicked && under_mouse.is_some()) {
         return;
@@ -494,7 +566,30 @@ pub fn use_choices(
                 }));
             }
         }
-        Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
+        Choice::Speed
+        | Choice::Inverted
+        | Choice::Cursor
+        | Choice::Fullscreen
+        | Choice::Vsync
+        | Choice::Lens => {
+            if is_here {
+                adjust(choice, 1, true, &mut settings);
+                cues.write(by(Cue::MenuConfirm));
+            }
+        }
+        Choice::Key(index) => {
+            if is_here {
+                settings.note.clear();
+                settings.waits_for = Some(index);
+                cues.write(by(Cue::MenuConfirm));
+            }
+        }
+        Choice::UsualKeys => {
+            if is_here {
+                settings.use_the_usual_keys();
+                cues.write(by(Cue::MenuConfirm));
+            }
+        }
         // Two would have to agree on it.
         Choice::Try(_) if party.is_together() => {
             cues.write(by(Cue::MenuRefuse));
@@ -509,9 +604,14 @@ pub fn use_choices(
             }
         }
         Choice::KeepGoing | Choice::Back => back(kind, &mut menu, &mut party, &mut cues),
-        Choice::Settings => {
-            let in_round = kind == MenuKind::Pause;
-            go(&mut menu, Some(MenuKind::Settings { in_round }), &mut cues);
+        Choice::Settings(page) => {
+            let in_round = match kind {
+                MenuKind::Settings { in_round, .. } => in_round,
+                _ => kind == MenuKind::Pause,
+            };
+            settings.note.clear();
+            let to = MenuKind::Settings { page, in_round };
+            go(&mut menu, Some(to), &mut cues);
         }
         Choice::Loudness(dial) => {
             if is_here {
@@ -549,6 +649,21 @@ pub fn use_choices(
     }
 }
 
+/// Changes what the row is about, and says whether it is about anything. At the last step it only goes on from the
+/// first one if somebody clicks.
+fn adjust(choice: Choice, by: i32, goes_around: bool, settings: &mut Settings) -> bool {
+    match choice {
+        Choice::Speed => settings.turn_speed(by, goes_around),
+        Choice::Lens => settings.turn_lens(by, goes_around),
+        Choice::Inverted => settings.change(|it| it.is_inverted = !it.is_inverted),
+        Choice::Cursor => settings.change(|it| it.has_large_cursor = !it.has_large_cursor),
+        Choice::Fullscreen => settings.change(|it| it.is_fullscreen = !it.is_fullscreen),
+        Choice::Vsync => settings.change(|it| it.has_vsync = !it.has_vsync),
+        _ => return false,
+    }
+    true
+}
+
 fn back(kind: MenuKind, menu: &mut Menu, party: &mut Party, cues: &mut MessageWriter<By>) {
     if kind == (MenuKind::Crew { forget: false }) {
         party.forget_news();
@@ -574,8 +689,9 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                 Choice::Begin => left == Some(MenuKind::Lands),
                 Choice::Trophies => left == Some(MenuKind::Trophies),
                 Choice::StampBook => matches!(left, Some(MenuKind::Album(_))),
-                Choice::Controls => left == Some(MenuKind::Controls),
-                Choice::Settings => matches!(left, Some(MenuKind::Settings { .. })),
+                Choice::Settings(to) => {
+                    matches!(left, Some(MenuKind::Settings { page, .. }) if page == *to)
+                }
                 Choice::Try(Try::Page(page)) => left == Some(*page),
                 _ => false,
             };

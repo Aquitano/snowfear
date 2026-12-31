@@ -287,8 +287,10 @@ pub fn use_device(
             signal(&mut commands, &art, at, land);
             say.write(Say::new(if new_tool {
                 format!(
-                    "C   {}     Q   {}",
+                    "{}   {}     {}   {}",
+                    crate::settings::key(KeyCode::KeyC),
                     kit::name(land),
+                    crate::settings::key(KeyCode::KeyQ),
                     crate::train::Kind::Appliance(land).make().title
                 )
             } else {

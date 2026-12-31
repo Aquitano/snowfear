@@ -35,7 +35,8 @@ To play again without sending a code, the host and each interested guest choose 
 | --- | --- |
 | WASD or arrow keys | Walk. At a stop, walk through the yellow stripes to get on or off any car. A + W boards and D + S steps out in the overhead view. |
 | Mouse | Aim |
-| + or - | Make the cursor larger or smaller. You can also click these keys on the Controls page. |
+| + or - | Make the cursor larger or smaller |
+| F11 | Whole screen, or a window again. Not in a browser, which has its own. |
 | E | Use what the pointer is on, or what you stand beside: search, break open, throw in coal or pieces, open, shut, pull. Hold it to go on. In lists it takes the row. |
 | Left button | The weapon in your hand. While you place something, put it down. |
 | Right button | Strike with the bar. Click when somebody flashes to throw them off their feet. While you place something, take it back. |
@@ -50,8 +51,10 @@ To play again without sending a code, the host and each interested guest choose 
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
-| M | Sound on or off. “Settings” on the title and the pause page has a row for everything together and one for each kind of sound. Click a bar, or use A and D. “Screen shake” there keeps the picture still. The game remembers it. |
+| M | Sound on or off |
 | ESC | Pause, or one page back |
+
+“Settings” on the title and the pause page has the loudness of each kind of sound, how fast the mouse turns the view, the window, the field of view, the screen shake, and the keys above except ESC, F11, + and -. Click a key there and press another one, which may also be a button at the side of the mouse. If something else has it, the two swap. The game remembers all of it.
 
 In the menus, click a row or use W and S to move between rows. A and D move across icons. Press ENTER to choose.
 

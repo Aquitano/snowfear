@@ -13,6 +13,7 @@ use crate::{
     menu::Menu,
     own::Own,
     run::{Journey, Run},
+    settings::{Keyed, key},
     station::Works,
     stops::{self, MAP_CORNER, PLATFORM, Stop, districts},
     train::{CAR_LENGTH, CARS, Compartment, TRAIN_WIDTH, car_start, doorstep},
@@ -52,6 +53,11 @@ pub enum ToolLabel {
     Guide,
 }
 
+/// It is there from the start, so `name_keys` fills it in.
+fn keyed(font: &Font, line: Keyed, color: Color) -> impl Bundle {
+    (lettering(font, "", 1., color), line)
+}
+
 pub fn hint(left: &mut ChildSpawnerCommands, font: &Font) {
     left.spawn((
         Key,
@@ -62,7 +68,7 @@ pub fn hint(left: &mut ChildSpawnerCommands, font: &Font) {
             ..padded(4., 1.)
         },
     ))
-    .with_child(lettering(font, "Hold G   Map", 1., ACCENT))
+    .with_child(keyed(font, Keyed("Hold ", KeyCode::KeyG, "   Map"), ACCENT))
     .with_child((ToolLabel::Short, lettering(font, "", 1., TEXT)));
 }
 
@@ -111,7 +117,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         ));
                         left.spawn((Title, lettering(font, "", 1., ACCENT)));
                     });
-                    line.spawn(lettering(font, "LIVE   /   G", 1., DIM));
+                    line.spawn(keyed(font, Keyed("LIVE   /   ", KeyCode::KeyG, ""), DIM));
                 });
                 page.spawn((
                     Map,
@@ -447,21 +453,22 @@ pub fn equipment(
         let name = kit::name(tool);
         let ready = field.ready(who);
         let busy = field.remaining(who);
+        let [use_it, swap] = [KeyCode::KeyC, KeyCode::KeyX].map(key);
         let line = match label {
             ToolLabel::Short if busy.is_some() => {
                 format!("{name}  {}s", busy.unwrap_or_default().ceil() as i32)
             }
             ToolLabel::Short if !ready => "Tool spent".into(),
-            ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
-            ToolLabel::Short => format!("C  {name}"),
+            ToolLabel::Short if run.kit.has_choice() => format!("{use_it}  {name}  {swap}"),
+            ToolLabel::Short => format!("{use_it}  {name}"),
             ToolLabel::Guide if !ready => "Field tools recharge at the next stop.".into(),
             ToolLabel::Guide => format!(
-                "C   {}{}",
+                "{use_it}   {}{}",
                 kit::guide(tool),
                 if run.kit.has_choice() {
-                    "   X   Swap"
+                    format!("   {swap}   Swap")
                 } else {
-                    ""
+                    String::new()
                 }
             ),
         };
