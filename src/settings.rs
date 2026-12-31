@@ -328,8 +328,8 @@ fn next_of(all: &[u16], now: u16, by: i32, goes_around: bool) -> u16 {
     } as usize]
 }
 
-/// Every key that somebody could want.
-const CODES: [KeyCode; 83] = {
+/// Every key that somebody could want. Those for the size of the cursor stay what they are.
+const CODES: [KeyCode; 79] = {
     use KeyCode::*;
     [
         KeyA,
@@ -388,8 +388,6 @@ const CODES: [KeyCode; 83] = {
         AltLeft,
         AltRight,
         CapsLock,
-        Minus,
-        Equal,
         BracketLeft,
         BracketRight,
         Semicolon,
@@ -410,8 +408,6 @@ const CODES: [KeyCode; 83] = {
         Numpad7,
         Numpad8,
         Numpad9,
-        NumpadAdd,
-        NumpadSubtract,
         NumpadMultiply,
         NumpadDivide,
         NumpadDecimal,
@@ -529,11 +525,15 @@ pub fn swap_keys(
     mut settings: ResMut<Settings>,
     mut held: ResMut<ButtonInput<KeyCode>>,
     mut cues: MessageWriter<By>,
-    (mut before, mut taken): (
-        Local<Option<[Physical; KEYS.len()]>>,
-        Local<Option<KeyCode>>,
-    ),
+    mut before: Local<Option<[Physical; KEYS.len()]>>,
 ) {
+    // Whatever was down before the last change would never come up again under its new name.
+    if before
+        .replace(settings.keys)
+        .is_some_and(|it| it != settings.keys)
+    {
+        held.reset_all();
+    }
     if settings.waits_for.is_some() && !asks(&menu) {
         settings.waits_for = None;
     }
@@ -543,16 +543,10 @@ pub fn swap_keys(
             continue;
         }
         let code = event.key_code;
-        // Whoever chooses a key may hold it down for a while, and that is not yet a use of it.
-        if *taken == Some(code) {
-            let is_held = event.state == ButtonState::Pressed && event.repeat;
-            if !is_held {
-                *taken = None;
-            }
-            if is_held || event.state == ButtonState::Released {
-                drop_key(event);
-                continue;
-            }
+        // A key that is held down is down already. Without this, one that has just been chosen would count as pressed.
+        if event.repeat {
+            drop_key(event);
+            continue;
         }
         if let Some(name) = print_of(&event.logical_key)
             && settings.printed(code) != name
@@ -560,11 +554,9 @@ pub fn swap_keys(
             settings.printed.insert(code, name);
         }
         if event.state == ButtonState::Pressed
-            && !event.repeat
             && let Some(index) = settings.waits_for.take()
         {
             drop_key(event);
-            *taken = Some(code);
             settings.note.clear();
             if code == KeyCode::Escape {
                 continue;
@@ -587,13 +579,6 @@ pub fn swap_keys(
             drop_key(event);
             event.key_code = usual;
         }
-    }
-    // Whatever is down now would never come up again under its new name.
-    if before
-        .replace(settings.keys)
-        .is_some_and(|it| it != settings.keys)
-    {
-        held.reset_all();
     }
 }
 
@@ -748,6 +733,25 @@ mod tests {
         assert_eq!(keyboard.down(), [KeyCode::Tab]);
         keyboard.button(MouseButton::Back, Released);
         assert_eq!(keyboard.down(), []);
+        // Somebody walks while they give that to another key. It still ends when they let go.
+        keyboard.key(KeyCode::KeyW, "w", Pressed);
+        assert_eq!(keyboard.down(), [KeyCode::KeyW]);
+        keyboard.asks_for(0);
+        for (key_code, sign) in [(KeyCode::KeyW, "w"), (KeyCode::KeyI, "i")] {
+            let window = keyboard.0.world_mut().spawn_empty().id();
+            keyboard.0.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Character(sign.into()),
+                state: Pressed,
+                text: None,
+                repeat: sign == "w",
+                window,
+            });
+        }
+        keyboard.0.update();
+        keyboard.key(KeyCode::KeyW, "w", Released);
+        assert_eq!(keyboard.down(), []);
+        keyboard.key(KeyCode::KeyI, "i", Released);
         // Nobody can give away the way out, and on a German keyboard this one is called Z.
         keyboard.asks_for(5);
         keyboard.key(KeyCode::Enter, "\r", Pressed);

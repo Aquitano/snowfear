@@ -54,7 +54,7 @@ To play again without sending a code, the host and each interested guest choose 
 | M | Sound on or off |
 | ESC | Pause, or one page back |
 
-“Settings” on the title and the pause page has the loudness of each kind of sound, how fast the mouse turns the view, the window, the field of view, the screen shake, and the keys above except ESC, F11, + and -. Click a key there and press another one, which may also be a button at the side of the mouse. If something else has it, the two swap. The game remembers all of it.
+“Settings” on the title and the pause page has the loudness of each kind of sound, how fast the mouse turns the view, the window, the field of view, the screen shake, and the keys above. ESC, F11, + and -, the arrow keys and the left and right mouse buttons stay as they are. Click a key there and press another one, which may also be a button at the side of the mouse. If something else has it, the two swap. The game remembers all of it.
 
 In the menus, click a row or use W and S to move between rows. A and D move across icons. Press ENTER to choose.
 
