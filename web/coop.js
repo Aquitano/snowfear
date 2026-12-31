@@ -114,7 +114,9 @@ const field = inviteDialog.querySelector("input");
 const submit = inviteDialog.querySelector("button[type=submit]");
 const dismiss = inviteDialog.querySelector("button[type=button]");
 const note = inviteDialog.querySelector("p");
+const joinHint = "Paste a link or code.";
 let joined;
+let opening = 0;
 
 function snowfearTakeJoin() {
   const code = joined;
@@ -123,9 +125,11 @@ function snowfearTakeJoin() {
 }
 
 function snowfearInvite(code, hosting) {
+  opening++;
   const link = hosting && /^https?:$/.test(location.protocol);
   inviteDialog.querySelector("h2").textContent = hosting ? "Invite friends" : "Join friends";
-  note.textContent = hosting ? "Anyone with this invite can join while you host." : "Paste a link or code";
+  note.textContent = hosting ? "Anyone with this invite can join while you host." : joinHint;
+  field.removeAttribute("aria-invalid");
   field.readOnly = hosting;
   field.value = link ? location.origin + location.pathname + "#join=" + code : code;
   submit.textContent = hosting ? (link ? "Copy link" : "Copy code") : "Join";
@@ -135,25 +139,36 @@ function snowfearInvite(code, hosting) {
 }
 
 inviteDialog.onkeydown = event => event.stopPropagation();
+field.oninput = () => {
+  if (!field.hasAttribute("aria-invalid")) return;
+  field.removeAttribute("aria-invalid");
+  note.textContent = joinHint;
+};
 dismiss.onclick = () => inviteDialog.close();
 inviteDialog.onclose = () => {
+  if (inviteDialog.open) return;
   field.value = "";
   document.querySelector("canvas")?.focus();
 };
 inviteDialog.querySelector("form").onsubmit = async event => {
   event.preventDefault();
   if (field.readOnly) {
+    // A clipboard prompt can outlive the dialog, even if the host reopens the same link.
+    const current = opening;
     try {
       await navigator.clipboard.writeText(field.value);
     } catch {
+      if (!inviteDialog.open || current !== opening) return;
       field.select();
-      note.textContent = "Select the invite and press Ctrl+C or Command+C.";
+      note.textContent = "Use Copy on the selected invite.";
       return;
     }
+    if (current !== opening) return;
   } else {
     const code = field.value.match(/(?:^|[^a-zA-Z0-9_-])(tc[a-zA-Z0-9_-]{39,191})(?![a-zA-Z0-9_-])/);
     if (!code) {
-      note.textContent = "Check the link or code and try again.";
+      note.textContent = "Check the link or code.";
+      field.setAttribute("aria-invalid", "true");
       field.select();
       return;
     }

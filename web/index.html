@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#09121d" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,/*ICON*/" />
     <title>Snowfear</title>
     <style>
@@ -11,15 +12,22 @@
         font-display: block;
         src: url(data:font/ttf;base64,/*JERSEY*/) format("truetype");
       }
+      html {
+        --safe: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        -webkit-text-size-adjust: 100%;
+      }
       html,
       body {
         margin: 0;
-        height: 100%;
+        height: 100dvh;
         overflow: hidden;
+        overscroll-behavior: none;
         background: #090b16;
         color: #c9c2b2;
         font: 14px/1.5 ui-monospace, monospace;
       }
+      /* Bevy sizes the canvas to the content box. Keep its controls clear of the notch. */
+      body { box-sizing: border-box; padding: var(--safe) }
       canvas {
         display: block;
         outline: none;
@@ -28,22 +36,50 @@
         background: #101923;
         color: #ede6cd;
         border: 2px solid #bb9562;
-        padding: 24px;
-        width: min(400px, 76vw);
+        box-sizing: border-box;
+        inset: var(--safe);
+        padding: clamp(14px, 5vmin, 24px);
+        width: min(440px, 100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 24px);
+        max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+        overscroll-behavior: contain;
       }
       #invite::backdrop { background: #090b16b8 }
-      #invite h2 { margin: 0; font: 38px Jersey, monospace }
+      #invite form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+      #invite :is(h2, p, input) { grid-column: 1 / -1; margin: 0 }
+      #invite h2 { font: 38px Jersey, monospace }
+      /* Leave room for the copy instructions if the clipboard is unavailable. */
+      #invite:has(input[readonly]) #hint { min-height: 2lh }
+      #invite:has([aria-invalid=true]) #hint { color: #ffbf6a }
       #invite input, #invite button {
         color: inherit;
         background: #090b16;
         border: 1px solid #8e9ba1;
         padding: 8px 12px;
-        font: inherit;
+        box-sizing: border-box;
+        min-height: 44px;
+        font: 16px/1.5 ui-monospace, monospace;
       }
-      #invite input { width: 100%; box-sizing: border-box; margin-bottom: 18px }
-      #invite button { cursor: pointer; font: 24px Jersey, monospace }
+      #invite input { min-width: 0 }
+      #invite button {
+        cursor: pointer;
+        font: 24px Jersey, monospace;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+      }
       #invite button[type=submit] { background: #ffbf6a; color: #101923 }
-      #invite :focus-visible, #invite button:hover { outline: 2px solid #ede6cd; outline-offset: 2px }
+      #invite :focus-visible { outline: 2px solid #ede6cd; outline-offset: 2px }
+      @media (hover: hover) and (pointer: fine) {
+        #invite button:hover { border-color: #ede6cd }
+      }
+      #invite button:active { filter: brightness(.8) }
+      @media (max-height: 280px) {
+        #invite { padding-block: 8px }
+        #invite form { row-gap: 4px }
+        #invite h2 { font: 26px/1 Jersey, monospace }
+        #invite p { line-height: 18px }
+      }
       #look {
         position: fixed;
         z-index: 1;
@@ -60,26 +96,32 @@
         position: fixed;
         inset: 0;
         z-index: 2;
+        padding: var(--safe);
         display: grid;
         place-items: center;
         background: #09121d;
         pointer-events: none;
       }
       #status section {
-        width: min(94vw, 1060px, 160vh);
+        width: min(94%, 1060px, 160svh);
         text-align: center;
-        font-family: Jersey, monospace;
+        /* Reserve the caption while the inline scenery streams in. */
+        display: grid;
+        grid-template-rows: auto auto 1.1em;
+        row-gap: 1.5svh;
+        font: clamp(18px, 3.6vmin, 30px)/1.1 Jersey, monospace;
       }
       #status h1 {
         font: 400 clamp(36px, 11vmin, 104px)/0.82 Jersey, monospace;
         letter-spacing: 0.045em;
         color: #ede6cd;
-        margin: 0 0 1.5vh;
+        margin: 0;
         text-shadow: 0 0.04em #8e9ba1, 0 0.09em #203449;
       }
       #scenery {
         position: relative;
         overflow: hidden;
+        width: 100%;
         aspect-ratio: 360 / 128;
       }
       #scenery svg { width: 100%; display: block }
@@ -94,18 +136,16 @@
         animation: snow 6s linear infinite;
       }
       #load {
-        display: flex;
+        display: grid;
+        grid-template-columns: 9% min(65%, 8em) 9%;
+        white-space: nowrap;
         justify-content: center;
         align-items: center;
-        gap: 1em;
+        gap: min(7%, 1em);
         color: #ffbf6a;
-        margin: 1.8vh auto 0;
-        font-size: clamp(18px, 3.6vmin, 30px);
-        line-height: 1.1;
       }
       #load::before, #load::after {
         content: "";
-        width: 9%;
         height: 2px;
         background: linear-gradient(90deg, transparent, #89663c);
       }
@@ -136,7 +176,8 @@
       <form>
         <h2 id="action"></h2>
         <p id="hint" role="status"></p>
-        <input aria-labelledby="action" aria-describedby="hint" autocomplete="off" spellcheck="false" autofocus />
+        <input aria-labelledby="action" aria-describedby="hint" autocomplete="off" spellcheck="false"
+               autocapitalize="off" autocorrect="off" enterkeyhint="go" autofocus />
         <button type="submit"></button>
         <button type="button"></button>
       </form>
@@ -159,8 +200,6 @@
           : Uint8Array.from(atob(content), c => c.charCodeAt(0));
       }
       const status = document.getElementById("status");
-      // The right button swings the bar.
-      addEventListener("contextmenu", (event) => event.preventDefault());
       // On the first dive the browser may finish painting the world
       // after the V key has stopped counting as a user gesture.
       const mouseLook = (canvas) => {
@@ -230,6 +269,8 @@
           const canvas = document.querySelector("canvas");
           if (!canvas) return;
           observer.disconnect();
+          // The right button swings the bar. Leave Copy and Paste available in the invite.
+          canvas.addEventListener("contextmenu", event => event.preventDefault());
           mouseLook(canvas);
           canvas.focus();
         }).observe(document.body, { childList: true });
