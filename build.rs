@@ -31,7 +31,7 @@ fn name_the_last_release() {
 }
 
 /// Gives the game a number that changes with its rules. Two computers only stay in the same world if
-/// theirs is the same.
+/// theirs is the same. What comes from other repositories counts as well, because `Cargo.lock` has its version.
 fn number_the_rules() {
     let mut hash = 0xcbf2_9ce4_8422_2325;
     for path in ["src", "assets", "Cargo.lock"] {

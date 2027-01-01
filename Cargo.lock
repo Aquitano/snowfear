@@ -3727,6 +3727,65 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kit-link"
+version = "0.1.0"
+source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "futures-util",
+ "js-sys",
+ "keyring",
+ "kit-update",
+ "serde",
+ "serde_json",
+ "tailcat-rust",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "kit-look"
+version = "0.1.0"
+source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+dependencies = [
+ "bevy",
+ "fastrand",
+]
+
+[[package]]
+name = "kit-sound"
+version = "0.1.0"
+source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+dependencies = [
+ "bevy",
+ "claxon",
+ "fastrand",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "kit-update"
+version = "0.1.0"
+source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "reqwest",
+ "ring",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zip",
+]
+
+[[package]]
 name = "lalrpop-util"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5572,26 +5631,21 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy",
- "claxon",
  "fastrand",
- "futures-util",
- "js-sys",
- "keyring",
+ "kit-link",
+ "kit-look",
+ "kit-sound",
+ "kit-update",
  "libc",
  "proptest",
- "reqwest",
- "ring",
- "rustix 1.1.7",
  "serde",
  "serde_json",
- "tailcat-rust",
  "tokio",
  "tracing",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
- "zip",
 ]
 
 [[package]]

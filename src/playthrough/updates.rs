@@ -19,7 +19,8 @@ fn a_newer_version_is_loaded_only_when_the_player_wants_it() {
     let mut game = Game::at_the_title();
     game.0.add_systems(Update, keep_up);
     assert!(!game.title_rows().contains(&Choice::Update));
-    game.0.insert_resource(Updater::offering("0.4.1"));
+    game.0
+        .insert_resource(Updater::offering(&crate::update::GAME, "0.4.1"));
     game.wait(0.2);
     // The first row is still the one under the cursor, and the new one is above it.
     assert_eq!(game.title_rows()[0], Choice::Begin);

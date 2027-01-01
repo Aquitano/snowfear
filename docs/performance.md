@@ -95,7 +95,7 @@ Two things look or behave differently. A crate that is half broken stays half br
 ## Least sure about
 - `src/steady.rs`: its effect on Windows and macOS is not measured. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
 - `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
-- The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.
+- The map of heights in `kit-look` is the largest change. A test compares it with one that is drawn anew.
 
 ## Watch a sequence at game speed
 

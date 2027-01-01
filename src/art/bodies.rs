@@ -203,36 +203,6 @@ fn stiff(cloth: Ramp) -> Material {
     textured(cloth, Texture::Creased)
 }
 
-impl Model {
-    /// A ball with few corners.
-    fn lump(self, center: [f32; 3], [deep, wide, high]: [f32; 3], material: Material) -> Self {
-        let rings = [(-1.0, 0.5), (-0.5, 0.92), (0.35, 0.98), (1.0, 0.52)];
-        let rings = rings.map(|(up, full)| [deep * full, wide * full, high * up]);
-        self.turned(center, &rings, material)
-    }
-
-    /// Something round along the upright line, by its height and how thick it is there, from below.
-    fn limb(self, rings: &[(f32, f32)], material: Material) -> Self {
-        self.round([0.0; 3], rings, material)
-    }
-
-    /// The same around the upright line through another place.
-    pub(super) fn round(self, base: [f32; 3], rings: &[(f32, f32)], material: Material) -> Self {
-        let rings: Vec<[f32; 3]> = rings
-            .iter()
-            .map(|&(up, thick)| [thick, thick, up])
-            .collect();
-        self.turned(base, &rings, material)
-    }
-
-    /// Something thin along a bent line.
-    pub(super) fn bent(self, line: &[[f32; 3]], thick: f32, material: Material) -> Self {
-        line.array_windows::<2>().fold(self, |model, &[from, to]| {
-            model.capsule(from, to, thick, material)
-        })
-    }
-}
-
 /// Both feet of somebody are the same. The toes shine where the leather has worn off.
 fn boot(leg: Model, ankle: f32, sole: f32, leather: Material) -> Model {
     let foot = [

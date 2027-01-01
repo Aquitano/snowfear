@@ -8,10 +8,7 @@ use std::{
 };
 
 use super::{Choice, Contact, Link, Menu, MenuKind, News, Note, Party, Progress, TO_THE_HOST};
-use crate::link::{
-    Card,
-    crew::{self, Book, Edit, LIMIT},
-};
+use crate::link::crew::{self, Book, Card, Edit, LIMIT};
 
 #[derive(Default)]
 struct Pair {
@@ -328,7 +325,9 @@ impl Party {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{legacy::Legacy, link::CARD_BYTES};
+    use kit_link::CARD_BYTES;
+
+    use crate::legacy::Legacy;
     use std::time::Duration;
 
     #[test]

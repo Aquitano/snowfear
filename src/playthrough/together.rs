@@ -910,7 +910,10 @@ fn play_at_random(seed: u64) -> Seen {
 #[test]
 fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
     let mut pair = Group::apart(5, [SMOOTH; 2].map(computer).into());
-    pair.computers[0].insert_resource(crate::update::Updater::offering("9.0.0"));
+    pair.computers[0].insert_resource(crate::update::Updater::offering(
+        &crate::update::GAME,
+        "9.0.0",
+    ));
     pair.wait(0.2);
     pair.join(1, 0, way_for(4));
     pair.wait(0.5);

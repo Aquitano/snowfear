@@ -4,26 +4,17 @@
 use std::sync::Arc;
 
 use bevy::{
-    asset::{AssetEventSystems, RenderAssetUsages, embedded_asset},
+    asset::AssetEventSystems,
     camera::primitives::Aabb,
     ecs::system::SystemParam,
-    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    mesh::MeshTag,
     platform::{collections::HashMap, time::Instant},
     prelude::*,
-    reflect::TypePath,
-    render::{
-        RenderApp,
-        mesh::allocator::MeshAllocatorSettings,
-        render_resource::{
-            AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-            TextureDimension, TextureFormat,
-        },
-        renderer::RenderAdapterInfo,
-    },
-    shader::ShaderRef,
-    sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
+
+pub use kit_look::solid::{Coat, Kind};
+use kit_look::solid::{GRAIN, Painted, SolidPlugin};
 
 use super::{
     EyeCamera, Gaze,
@@ -70,8 +61,7 @@ pub struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        embedded_asset!(app, "solid.wesl");
-        app.add_plugins(Material2dPlugin::<Painted>::default())
+        app.add_plugins(SolidPlugin)
             .init_resource::<Stage>()
             .add_systems(
                 PostUpdate,
@@ -83,84 +73,6 @@ impl Plugin for StagePlugin {
                     .before(AssetEventSystems),
             );
     }
-
-    fn finish(&self, app: &mut App) {
-        let Some(drawing) = app.get_sub_app_mut(RenderApp) else {
-            return;
-        };
-        let card = drawing.world().resource::<RenderAdapterInfo>();
-        if card.name.contains("Paravirtual") {
-            pack_few_together(drawing.world_mut());
-        }
-    }
-}
-
-/// The driver of a Mac that runs inside another one only keeps the lower 16 bits of the number of the first
-/// corner. Bevy packs many meshes into one buffer, and those behind that many corners came out torn.
-fn pack_few_together(world: &mut World) {
-    // Keep the smaller stride as the limit for other meshes sharing the allocator.
-    const CORNER: u64 = size_of::<([f32; 3], [f32; 2], [f32; 2])>() as u64;
-    let mut settings = world.resource_mut::<MeshAllocatorSettings>();
-    settings.max_slab_size = CORNER << 16;
-    settings.large_threshold = CORNER << 16;
-}
-
-/// A mesh with a picture on it, in the way that `solid.wesl` describes.
-#[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct Painted {
-    #[texture(0)]
-    picture: Handle<Image>,
-    #[texture(1)]
-    grain: Handle<Image>,
-}
-
-const SHADER: &str = "embedded://snowfear/eyes/solid.wesl";
-
-impl Material2d for Painted {
-    fn vertex_shader() -> ShaderRef {
-        SHADER.into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        SHADER.into()
-    }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let layout = layout.0.get_layout(&[
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
-            Mesh::ATTRIBUTE_UV_1.at_shader_location(2),
-            Mesh::ATTRIBUTE_COLOR.at_shader_location(3),
-            Mesh::ATTRIBUTE_NORMAL.at_shader_location(4),
-        ])?;
-        descriptor.vertex.buffers = vec![layout];
-        descriptor.primitive.cull_mode = Some(Face::Back);
-        Ok(())
-    }
-}
-
-/// How the light pass has to take a thing. The numbers are those in `solid.wesl`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    Thing,
-    /// Has a dark line around it.
-    Person,
-    /// Is as bright as it is painted.
-    Glows,
-    Haze,
-    /// Has the light line around what would be used.
-    Marked,
-    /// Only drawn so far. Glows in one colour.
-    Plan,
-    /// The hands of the player, right before the camera.
-    Hands,
-    /// Its lamp or its fire is out.
-    Unlit,
 }
 
 /// Whether the camera has to look through it on its way into the head, like the flat picture does.
@@ -177,58 +89,6 @@ fn is_wall(look: Look) -> bool {
             | Look::Roofs(_)
             | Look::Skyscraper(_)
     )
-}
-
-/// How a copy differs from the others with the same mesh.
-#[derive(Clone, Copy, Debug)]
-pub struct Coat {
-    pub color: LinearRgba,
-    /// Up to which share of its height there is anything of it.
-    pub grown: f32,
-    /// How much of its own fire shows on somebody who has been hit. It goes where the others have `grown`.
-    pub heat: f32,
-    /// Steps of ice, up to 3.
-    pub rime: u8,
-    pub kind: Kind,
-    pub is_wall: bool,
-}
-
-impl Coat {
-    pub fn new(color: impl Into<LinearRgba>, kind: Kind) -> Self {
-        Self {
-            color: color.into(),
-            grown: 1.0,
-            heat: 0.0,
-            rime: 0,
-            kind,
-            is_wall: false,
-        }
-    }
-
-    /// For the shader. Dark colours have finer steps than bright ones.
-    fn tag(self) -> u32 {
-        let part = |value: f32| (value.max(0.0).sqrt() * 16.0).round().min(63.0) as u32;
-        let share = |value: f32| (value.clamp(0.0, 1.0) * 15.0).round() as u32;
-        let LinearRgba {
-            red,
-            green,
-            blue,
-            alpha,
-        } = self.color;
-        let grown = match self.grown {
-            _ if self.kind == Kind::Person => share(self.heat),
-            1.0.. => 0,
-            some => share(some).max(1),
-        };
-        part(red)
-            | part(green) << 6
-            | part(blue) << 12
-            | share(alpha) << 18
-            | grown << 22
-            | u32::from(self.rime.min(3)) << 26
-            | (self.kind as u32) << 28
-            | u32::from(self.is_wall) << 31
-    }
 }
 
 /// Something that can be set up any number of times.
@@ -341,10 +201,6 @@ impl<Raw: Send + 'static, Baked> Baking<Raw, Baked> {
     }
 }
 
-/// One picture for every model, including the ones built by the hands.
-/// A separate resource would renumber the entities used for lamp flicker.
-const GRAIN: Handle<Image> = bevy::asset::uuid_handle!("c8d020a8-41b6-4488-8be1-7b9df99817da");
-
 /// Makes meshes and pictures out of shells.
 #[derive(SystemParam)]
 pub struct Workshop<'w> {
@@ -358,30 +214,17 @@ impl Workshop<'_> {
         if shell.indices.is_empty() {
             return None;
         }
-        let mut picture = Image::new_uninit(
-            Extent3d {
-                width: shell.size.x,
-                height: shell.size.y,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-        picture.texture_descriptor.mip_level_count = shell.sizes;
-        picture.data = Some(shell.pixels.clone());
-        let picture = self.images.add(picture);
+        let picture = self.images.add(shell.picture());
         let visible = bounds(&shell.places);
         let (aim_bounds, end) = match shell.solid {
             Some((corners, end)) => (bounds(&shell.places[..corners]), end),
             None => (visible, shell.indices.len()),
         };
         Some(Solid {
-            mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone(), false),
-            material: self.materials.add(Painted {
-                picture,
-                grain: GRAIN,
-            }),
+            mesh: self
+                .meshes
+                .add(shell.mesh(shell.places.clone(), shell.indices.clone(), false)),
+            material: self.materials.add(Painted::new(picture)),
             bounds: visible,
             aim_bounds,
             sides: sides(&shell.places, &shell.indices[..end]),
@@ -395,40 +238,11 @@ impl Workshop<'_> {
         let end = shell.solid.map_or(indices.len(), |(_, end)| end);
         Solid {
             sides: sides(&places, &indices[..end]),
-            mesh: self.mesh(shell, places, indices, true),
+            mesh: self.meshes.add(shell.mesh(places, indices, true)),
             material: solid.material.clone(),
             bounds: (solid.bounds.0.zyx(), solid.bounds.1.zyx()),
             aim_bounds: (solid.aim_bounds.0.zyx(), solid.aim_bounds.1.zyx()),
         }
-    }
-
-    fn mesh(
-        &mut self,
-        shell: &Shell,
-        places: Vec<[f32; 3]>,
-        indices: Vec<u32>,
-        mirrored: bool,
-    ) -> Handle<Mesh> {
-        let normals = if shell.normals.is_empty() {
-            vec![[0.; 3]; places.len()]
-        } else if mirrored {
-            shell.normals.iter().map(|&[x, y, z]| [z, y, x]).collect()
-        } else {
-            shell.normals.clone()
-        };
-        debug_assert_eq!(normals.len(), places.len());
-        self.meshes.add(
-            Mesh::new(
-                PrimitiveTopology::TriangleList,
-                RenderAssetUsages::RENDER_WORLD,
-            )
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, shell.uvs.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, shell.shares.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, shell.grain.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-            .with_inserted_indices(Indices::U32(indices)),
-        )
     }
 }
 
