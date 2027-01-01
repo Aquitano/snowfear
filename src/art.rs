@@ -606,6 +606,29 @@ pub struct Art {
 }
 
 impl Art {
+    /// Gives the pictures to the game, if they have been drawn before it was there.
+    #[cfg(target_arch = "wasm32")]
+    pub fn move_to(
+        &mut self,
+        game: &mut Assets<Image>,
+        drawn: &mut Assets<Image>,
+        footprints: &mut Footprints,
+    ) {
+        // The same number means another picture in the game.
+        let mut moved = Footprints::default();
+        for picture in self.pictures.values_mut().chain(self.rimed.values_mut()) {
+            let old = picture.image.id();
+            let Some(image) = drawn.remove(old) else {
+                continue;
+            };
+            picture.image = game.add(image);
+            if let Some(footprint) = footprints.remove(&old) {
+                moved.insert(picture.image.id(), footprint);
+            }
+        }
+        *footprints = moved;
+    }
+
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
@@ -1229,6 +1252,37 @@ pub fn take_in_figures(mut commands: Commands) {
 }
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
+    let (art, footprints) = bevy::tasks::block_on(draw_in_slices(&mut images, async |_| {}));
+    commands.insert_resource(art);
+    commands.insert_resource(footprints);
+}
+
+/// Says after each picture which share of them is done. A browser has only one thread, and there the page
+/// needs a moment now and then to show it.
+pub async fn draw_in_slices(
+    images: &mut Assets<Image>,
+    mut pause: impl AsyncFnMut(f32),
+) -> (Art, Footprints) {
+    let models = all_models();
+    let flat: Vec<_> = snowfields()
+        .chain([Look::Track, Look::Platform, Look::IceHole])
+        .chain(Stop::ALL.map(Look::StopGround))
+        .chain((0..3).map(Look::IceCrack))
+        .chain((0..FISSURES).map(Look::Fissure))
+        .chain(crate::station::ROOF.map(Look::RoofPiece))
+        .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge))
+        .collect();
+    let all = models.len()
+        + flat.len()
+        + creatures::how_many()
+        + Skin::ALL.into_iter().flat_map(iced_looks).count()
+        + Planned::all().count()
+        + all_that_rimes().count() * usize::from(RIME);
+    let mut done = 0;
+    let mut next = async || {
+        done += 1;
+        pause(done as f32 / all as f32).await;
+    };
     let mut pictures = HashMap::new();
     let mut footprints = Footprints::default();
     let mut add = |look: Look, (image, origin): (Image, Vec2)| {
@@ -1257,7 +1311,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         );
         id
     };
-    for (look, model) in all_models() {
+    for (look, model) in models {
+        next().await;
         let picture = match look {
             Look::Bridge(part) => part.draw(&model),
             _ => model.draw(),
@@ -1278,16 +1333,10 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         };
         footprints.insert(id, walls.footprint());
     }
-    let flat = snowfields()
-        .chain([Look::Track, Look::Platform, Look::IceHole])
-        .chain(Stop::ALL.map(Look::StopGround))
-        .chain((0..3).map(Look::IceCrack))
-        .chain((0..FISSURES).map(Look::Fissure))
-        .chain(crate::station::ROOF.map(Look::RoofPiece))
-        .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge));
     {
         let field = stops::Grain::new();
         for look in flat {
+            next().await;
             if let Look::StopGround(stop) = look {
                 add(look, field.floor(stop));
             } else if let Some(picture) = paint_flat(Seen::Slanted, look) {
@@ -1312,8 +1361,9 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         add(Look::Icon(icon), (picture, Vec2::ZERO));
     }
     for cut in creatures::cut_all() {
+        next().await;
         let look = cut.look();
-        let picture = drawn(cut.picture, &mut images);
+        let picture = drawn(cut.picture, images);
         if let Some(footprint) = cut.footprint {
             footprints.insert(picture.image.id(), footprint);
         }
@@ -1325,6 +1375,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             continue;
         };
         for look in looks {
+            next().await;
             let Look::Iced {
                 pose, direction, ..
             } = look
@@ -1334,12 +1385,13 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             let Some(cut) = sheet.iced(pose, direction) else {
                 continue;
             };
-            let picture = drawn(cut, &mut images);
+            let picture = drawn(cut, images);
             footprints.insert(picture.image.id(), figures::stand_in().footprint());
             pictures.insert(look, picture);
         }
     }
     for planned in Planned::all() {
+        next().await;
         let whole = &pictures[&planned.look()];
         let Some(drawing) = images.get(&whole.image).map(raster::blueprint_of) else {
             continue;
@@ -1356,21 +1408,21 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for (look, stands_alone) in all_that_rimes() {
         let whole = &pictures[&look];
         for steps in 1..=RIME {
+            next().await;
             let share = f32::from(steps) / f32::from(RIME);
             let bare = match look {
                 Look::Forge => Some((&cold_forge.0, cold_forge.1)),
                 _ => images.get(&whole.image).map(|image| (image, whole.origin)),
             };
             let Some(bare) = bare else { continue };
-            let picture = drawn(cars::rimed(bare, share, stands_alone), &mut images);
+            let picture = drawn(cars::rimed(bare, share, stands_alone), images);
             if let Some(footprint) = footprints.get(&whole.image.id()).cloned() {
                 footprints.insert(picture.image.id(), footprint);
             }
             rimed.insert((look, steps), picture);
         }
     }
-    commands.insert_resource(Art { pictures, rimed });
-    commands.insert_resource(footprints);
+    (Art { pictures, rimed }, footprints)
 }
 
 /// Noise that repeats every ground chunk, in patches that lie across the screen.

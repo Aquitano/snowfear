@@ -38,6 +38,8 @@ mod last_words;
 mod learn;
 mod legacy;
 mod link;
+#[cfg(target_arch = "wasm32")]
+mod loading;
 mod loot;
 mod lying_fire;
 mod mate;
@@ -126,6 +128,13 @@ fn main() {
     }
     #[cfg(not(target_arch = "wasm32"))]
     last_words::keep();
+    #[cfg(target_arch = "wasm32")]
+    loading::run(whole_game);
+    #[cfg(not(target_arch = "wasm32"))]
+    whole_game().run();
+}
+
+fn whole_game() -> App {
     let mut app = App::new();
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(Startup, update::wake_up).add_systems(
@@ -141,19 +150,7 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
-    #[cfg(target_arch = "wasm32")]
-    app.add_systems(PostUpdate, ready_in_browser.run_if(run_once));
-    app.run();
-}
-
-/// The page can lift its curtain once the first world has been built.
-#[cfg(target_arch = "wasm32")]
-fn ready_in_browser() {
-    if let Some(window) = web_sys::window()
-        && let Ok(event) = web_sys::Event::new("snowfear-ready")
-    {
-        let _ = window.dispatch_event(&event);
-    }
+    app
 }
 
 /// The parts of Bevy that the game runs on.

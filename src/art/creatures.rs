@@ -274,6 +274,13 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
     })
 }
 
+/// The pictures that `cut_all` makes.
+pub fn how_many() -> usize {
+    let creatures = notes().into_iter().flat_map(|notes| notes.creatures);
+    let frames = creatures.flat_map(|(_, about)| about.frames.into_values());
+    frames.map(|frames| usize::from(frames.count) * 8).sum()
+}
+
 /// Half the thickness of a body, in pixels of model space.
 const HALF_THICK: f32 = 4.0;
 
