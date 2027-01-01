@@ -3729,7 +3729,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "kit-link"
 version = "0.1.0"
-source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+source = "git+https://github.com/Aquitano/game-kit#6679741e5fcd4a6b6edcf11e6a4202e1f77e5e72"
 dependencies = [
  "anyhow",
  "bevy",
@@ -3749,7 +3749,7 @@ dependencies = [
 [[package]]
 name = "kit-look"
 version = "0.1.0"
-source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+source = "git+https://github.com/Aquitano/game-kit#6679741e5fcd4a6b6edcf11e6a4202e1f77e5e72"
 dependencies = [
  "bevy",
  "fastrand",
@@ -3758,7 +3758,7 @@ dependencies = [
 [[package]]
 name = "kit-sound"
 version = "0.1.0"
-source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+source = "git+https://github.com/Aquitano/game-kit#6679741e5fcd4a6b6edcf11e6a4202e1f77e5e72"
 dependencies = [
  "bevy",
  "claxon",
@@ -3772,7 +3772,7 @@ dependencies = [
 [[package]]
 name = "kit-update"
 version = "0.1.0"
-source = "git+https://github.com/Aquitano/game-kit#9d30cbd13d82eca0de06d910e8a2adddfe3c138e"
+source = "git+https://github.com/Aquitano/game-kit#6679741e5fcd4a6b6edcf11e6a4202e1f77e5e72"
 dependencies = [
  "anyhow",
  "bevy",

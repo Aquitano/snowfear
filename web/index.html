@@ -94,31 +94,37 @@
         animation: snow 6s linear infinite;
       }
       #load {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        gap: 1em;
         color: #ffbf6a;
         margin: 1.8vh auto 0;
         font-size: clamp(18px, 3.6vmin, 30px);
         line-height: 1.1;
       }
-      #load::before, #load::after {
-        content: "";
-        width: 9%;
-        height: 2px;
-        background: linear-gradient(90deg, transparent, #89663c);
+      #bar {
+        position: relative;
+        overflow: hidden;
+        width: min(70%, 520px);
+        height: 10px;
+        margin: 1.2vh auto 0;
+        border: 2px solid #89663c;
+        background: #090b16;
       }
-      #load::after { transform: scaleX(-1) }
-      #load::before, #load::after { animation: pulse 2s ease-in-out infinite alternate }
+      #bar div { height: 100%; background: #ffbf6a; transform: scaleX(0); transform-origin: left }
+      /* It moves while the game keeps the thread of the page. */
+      #bar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent 35%, #fff6 50%, transparent 65%);
+        animation: shine 1.6s linear infinite;
+      }
       @keyframes snow {
         from { transform: translate(2%, -10%); opacity: 0 }
         15%, 85% { opacity: .6 }
         to { transform: translate(-5%, 10%); opacity: 0 }
       }
-      @keyframes pulse { from { opacity: .42 } to { opacity: 1 } }
+      @keyframes shine { from { transform: translateX(-70%) } to { transform: translateX(70%) } }
       @media (prefers-reduced-motion: reduce) {
-        #scenery::after, #load::before, #load::after { animation: none }
+        #scenery::after, #bar::after { animation: none }
       }
       #status[role=alert] { pointer-events: auto; padding: 1.5em; overflow-wrap: anywhere }
     </style>
@@ -128,7 +134,8 @@
       <section>
         <h1>SNOWFEAR</h1>
         <div id="scenery" aria-hidden="true"><!--SCENE--></div>
-        <div id="load">Unpacking the game</div>
+        <div id="load">Loading the game</div>
+        <div id="bar" role="progressbar" aria-labelledby="load" aria-valuenow="0"><div></div></div>
       </section>
     </div>
     <script type="text/plain" id="font-license">/*OFL*/</script>
@@ -147,18 +154,56 @@
     <script>/*LOADER*/</script>
     <script>
       /*COOP*/
-      async function payload(id) {
+      async function payload(id, came = () => {}) {
         const content = document.getElementById(id).textContent;
         if (content.endsWith(".bin")) {
           const response = await fetch(content);
           if (!response.ok) throw Error("Download failed. Reload and try again.");
-          return new Uint8Array(await response.arrayBuffer());
+          const all = Number(response.headers.get("content-length"));
+          const parts = [];
+          let here = 0;
+          for (const reader = response.body.getReader(); ;) {
+            const { done, value } = await reader.read();
+            if (done) return new Uint8Array(await new Blob(parts).arrayBuffer());
+            parts.push(value);
+            came(here += value.length, all);
+          }
         }
         return Uint8Array.fromBase64
           ? Uint8Array.fromBase64(content)
           : Uint8Array.from(atob(content), c => c.charCodeAt(0));
       }
       const status = document.getElementById("status");
+      // Where each step begins on the bar, how much of it is its own, and what it is called.
+      const steps = {
+        fetch: [0, 0.3, "Downloading the game"],
+        draw: [0.3, 0.45, "Drawing the railway"],
+        light: [0.75, 0.25, "Preparing the lights"],
+      };
+      const turn = new MessageChannel();
+      const loads = (step, share, note = "") => {
+        const [from, own, name] = steps[step];
+        const at = from + own * share;
+        const text = name + note;
+        const load = document.getElementById("load");
+        if (load && load.textContent !== text) load.textContent = text;
+        const bar = document.getElementById("bar");
+        bar?.setAttribute("aria-valuenow", Math.round(at * 100));
+        bar?.firstElementChild.style.setProperty("transform", `scaleX(${at})`);
+      };
+      // The game calls this. A hidden tab paints nothing, so there it only gets its turn.
+      const snowfearLoads = (step, share) => {
+        loads(step, share, step === "light" && isFirst ? ". Later visits skip most of this" : "");
+        return new Promise((next) => {
+          if (step === "light" && !document.hidden) {
+            requestAnimationFrame(() => requestAnimationFrame(next));
+          } else {
+            turn.port1.onmessage = next;
+            turn.port2.postMessage(0);
+          }
+        });
+      };
+      let isFirst = false;
       // The right button swings the bar.
       addEventListener("contextmenu", (event) => event.preventDefault());
       // On the first dive the browser may finish painting the world
@@ -215,13 +260,16 @@
         // Let the bundled typeface load while the stream is unpacked.
         // Drawing the maps then occupies the main thread for several seconds.
         const lettering = document.fonts.load("40px Jersey").catch(() => {});
-        const packed = await payload("game");
+        const packed = await payload("game", (here, all) => {
+          if (all) loads("fetch", here / all, `, ${Math.round(here / 1e6)} of ${Math.round(all / 1e6)} MB`);
+        });
+        isFirst = performance.getEntriesByType("resource")
+          .some((file) => file.name.endsWith(".bin") && file.transferSize > file.encodedBodySize);
         document.getElementById("game").remove();
         const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
         const bytes = await new Response(stream).arrayBuffer();
         await lettering;
-        document.getElementById("load").textContent = "Drawing the railway";
-        await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+        await snowfearLoads("draw", 0);
         // The canvas exists before any scenery or lights have been drawn.
         addEventListener("snowfear-ready", () => {
           requestAnimationFrame(() => requestAnimationFrame(() => status.remove()));
@@ -235,12 +283,15 @@
         }).observe(document.body, { childList: true });
         await wasm_bindgen({ module_or_path: bytes });
       };
-      start().catch((error) => {
+      const fail = (error) => {
         // Bevy leaves the start function through an exception that is not an error.
-        if (String(error).includes("Using exceptions for control flow")) return;
+        if (!status.isConnected || String(error).includes("Using exceptions for control flow")) return;
         status.setAttribute("role", "alert");
         status.textContent = `The game could not start. ${error}`;
-      });
+      };
+      // The game draws its pictures after the start function has returned.
+      addEventListener("error", (event) => event.error && fail(event.error));
+      start().catch(fail);
     </script>
   </body>
 </html>
