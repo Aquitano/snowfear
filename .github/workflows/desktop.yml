@@ -47,6 +47,8 @@ jobs:
           echo "55daad8f5c26263a94a08202784bc959d6001f361fc6a9a915ffaf2be44572cb  $RUNNER_TEMP/xwin.tgz" | shasum -a 256 -c
           tar xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP"
           printf '%s\n' "$RUNNER_TEMP" "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: "${{ matrix.kind }}"
@@ -89,6 +91,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.kind == 'tests'
         with: { name: "tests-${{ matrix.name }}", path: tests.exe }
+      # The cache is open to forks, and the code of game-kit is not.
+      - if: always()
+        run: rm -rf ~/.cargo/git/db/game-kit-* ~/.cargo/git/checkouts/game-kit-*
   try:
     needs: build
     strategy:

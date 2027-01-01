@@ -1,0 +1,19 @@
+name: game-kit
+description: Lets Cargo load the private repository game-kit
+inputs:
+  key:
+    description: The secret GAME_KIT_KEY, which can only read that repository. A fork has none.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+      run: |
+        (umask 077 && printf '%s\n' "$KEY" > "$RUNNER_TEMP/game-kit")
+        git config --global url.ssh://git@github.com/Aquitano/game-kit.insteadOf https://github.com/Aquitano/game-kit
+        {
+          echo CARGO_NET_GIT_FETCH_WITH_CLI=true
+          echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/game-kit -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+        } >> "$GITHUB_ENV"
