@@ -1,10 +1,8 @@
-//! Everything you can hear. `library` holds the recordings, `mix` decides what plays, and a speaker
-//! for each platform plays it.
+//! Everything you can hear. `library` holds the recordings, `mix` decides what plays, and the
+//! speaker of `kit_sound` plays it.
 
 mod library;
 mod mix;
-#[cfg_attr(target_arch = "wasm32", path = "sound/web.rs")]
-mod speaker;
 
 #[cfg(target_arch = "wasm32")]
 use std::time::Duration;
@@ -34,9 +32,9 @@ use crate::{
     volume::{self, Dial, Volume},
 };
 #[cfg(target_arch = "wasm32")]
-use library::Clip;
+use kit_sound::Clip;
+use kit_sound::{Level, Speaker};
 use mix::{Director, Scene, Walker, Work};
-use speaker::Speaker;
 
 /// Where those who never stand open are heard to reach for the player, in tiles.
 const ARMS_LENGTH: f32 = 1.05;
@@ -223,51 +221,7 @@ impl Cue {
     }
 }
 
-/// How a sound is played.
-#[derive(Clone, Copy)]
-struct Level {
-    gain: f32,
-    /// -1 is left, 1 is right.
-    pan: f32,
-    rate: f32,
-    /// Low-pass cutoff in Hz for sounds that can pass through a wall.
-    cutoff: Option<f32>,
-}
-
-impl Level {
-    fn new(gain: f32, pan: f32, rate: f32) -> Self {
-        Self {
-            gain,
-            pan,
-            rate,
-            cutoff: None,
-        }
-    }
-
-    fn behind_wall(mut self, blocked: bool) -> Self {
-        if blocked {
-            self.gain *= 0.58;
-        }
-        // Keep the same filter on a continuous voice as it comes into the clear.
-        self.cutoff = Some(if blocked {
-            950.0
-        } else {
-            library::RATE as f32 / 2.0
-        });
-        self
-    }
-}
-
-/// Quieter than this, a sound goes out as it is.
-const BENDS_AT: f32 = 0.6;
-
-/// Loud moments bend instead of breaking.
-fn limit(x: f32) -> f32 {
-    let over = (x.abs() - BENDS_AT).max(0.0) / (0.95 - BENDS_AT);
-    (x.abs().min(BENDS_AT) + (0.95 - BENDS_AT) * over.tanh()).copysign(x)
-}
-
-/// Peaks of a busy moment just reach the bend of `limit`.
+/// Peaks of a busy moment just reach the bend of the speaker.
 const MASTER: f32 = 1.4;
 
 /// What decoding may take from each frame, except that one recording is always finished.
@@ -278,7 +232,7 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        let speaker = Speaker::open(app);
+        let speaker = Speaker::open(app, library::FILES);
         app.insert_non_send(speaker)
             .add_systems(Update, volume::mute)
             // The picture of this frame is done by then, and the sound belongs to it.
@@ -293,7 +247,7 @@ impl Plugin for SoundPlugin {
 #[cfg(target_arch = "wasm32")]
 fn warm_up(mut speaker: NonSendMut<Speaker>, mut done: Local<usize>) {
     let begun = Instant::now();
-    for clip in Clip::all().skip(*done) {
+    for clip in Clip::all(library::FILES).skip(*done) {
         speaker.prepare(clip);
         *done += 1;
         if begun.elapsed() > WARM_UP {
@@ -441,7 +395,7 @@ mod tests {
             director.cue(&scene, Cue::Shot(Gun::Longarm), away, 1.0, &mut speaker);
             let mut samples = speaker.decoder();
             let mut energy = Vec2::ZERO;
-            for _ in 0..library::RATE / 2 {
+            for _ in 0..kit_sound::RATE / 2 {
                 let frame = Vec2::new(samples.next().unwrap(), samples.next().unwrap());
                 energy += frame * frame;
             }

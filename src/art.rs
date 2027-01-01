@@ -18,9 +18,7 @@ pub mod institute;
 mod leftovers;
 pub mod models;
 pub mod monuments;
-pub mod palette;
 mod pit;
-pub mod raster;
 pub mod reactor;
 pub mod shells;
 mod spots;
@@ -64,6 +62,7 @@ pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 pub use hull::raiders::phase as drive_phase;
 pub use ice::{FISSURES, Frozen};
 use icons::Icon;
+pub use kit_look::{palette, raster};
 use models::*;
 use palette::*;
 pub use pit::mine::{self, Mine};
@@ -509,7 +508,7 @@ pub enum Ruin {
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
-pub const SOLID: SpriteAlphaMode = SpriteAlphaMode::Mask(0.2);
+pub use kit_look::sprites::SOLID;
 
 pub const GROUND_CHUNK: f32 = 16.0;
 /// Distance between two masts of the overhead line, in tiles.

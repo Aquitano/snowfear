@@ -68,7 +68,7 @@ The [field guide](docs/expeditions.md) covers the stops, their machinery and the
 
 ## Build it yourself
 
-You need [mise](https://mise.jdx.dev) and a C compiler. On Windows that is the C++ Build Tools of Visual Studio, on a Mac the command line tools of Xcode, on Linux gcc or clang. mise installs Rust and the other tools.
+You need [mise](https://mise.jdx.dev) and a C compiler. On Windows that is the C++ Build Tools of Visual Studio, on a Mac the command line tools of Xcode, on Linux gcc or clang. mise installs Rust and the other tools. The models, light, sound, connection and updates come from `game-kit`, a private repository, so you also need access to that.
 
 ```sh
 mise trust

@@ -28,6 +28,8 @@ jobs:
           rustup default 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: lint-check }
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
 
   # Compiles the tests once. Then several computers share them.
@@ -44,6 +46,8 @@ jobs:
           rustup default 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: test-check }
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       # Without the notes for a debugger the file is a fifth of the size. A failed test still names its line.
       - run: |
           cargo test --no-run --locked --message-format=json-render-diagnostics > built.json

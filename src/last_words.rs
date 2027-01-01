@@ -15,7 +15,7 @@ use bevy::{
     render::error_handler::{RenderErrorHandler, RenderErrorPolicy},
 };
 
-use crate::{update::Version, volume::folder};
+use crate::{update, volume::folder};
 
 /// The game may live on without one of its threads, so what goes wrong later is written below the first.
 static HAS_WRITTEN: AtomicBool = AtomicBool::new(false);
@@ -44,7 +44,7 @@ fn note(about: &str) {
 }
 
 fn write(folder: &Path, about: &str) {
-    let version = Version::here().map_or("a build without a version".into(), |it| it.to_string());
+    let version = update::here().map_or("a build without a version".into(), |it| it.to_string());
     let (system, trace) = (std::env::consts::OS, Backtrace::force_capture());
     let text = format!("Snowfear {version} on {system}\n{about}\n\n{trace}\n");
     // There is nobody left to tell if this fails too.

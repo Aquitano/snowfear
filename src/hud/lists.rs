@@ -26,7 +26,7 @@ use crate::{
     trophies::{Achievement, Trophies, Wear, lair},
     tryout::Try,
     turns::{Others, Place},
-    update::{Updater, Version},
+    update::{self, Updater},
     volume::{Dial, LOUDEST, Volume},
 };
 
@@ -558,7 +558,7 @@ fn spawn_title(room: &mut ChildSpawnerCommands, font: &Font, choices: &[Choice],
                 }
 
                 // A home build says which release it comes after.
-                let version = Version::here().map(|version| version.to_string());
+                let version = update::here().map(|version| version.to_string());
                 let version =
                     version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
                 if let Some(version) = version {

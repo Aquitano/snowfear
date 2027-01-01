@@ -68,10 +68,10 @@ Nobody has tried two things yet. Windows Defender may hold on to the new program
 
 ## How it works
 
-`src/update.rs` holds what the game knows about it, `src/update/fetch.rs` asks and loads, `src/update/place.rs` puts the new one in place, and `.github/offer.sh` writes and signs `latest.json`.
+`src/update.rs` holds the name, the address and the key of this game. `kit-update` from [game-kit](https://github.com/Aquitano/game-kit) asks, loads and puts the new one in place, and `.github/offer.sh` writes and signs `latest.json`.
 
 - The file is `{"signed": "...", "signature": "..."}`. The text in `signed` has the version, the number of the build, and address, size and SHA-256 for each system. The signature is Ed25519, and the game checks it before it reads anything else.
 - Every address has to be https. The game sends its version and nothing about the player. GitHub sees the internet address of the player, as with any download.
 - The zip stays in memory until all of it is there and right. Then it is unpacked beside the game, and the game asks the new one for its version. Only then do the two change places: on a Mac the whole bundle in one step, on Windows by moving the old program aside first. The old one goes away once the new one has shown its title page for 10 seconds.
 - It all happens while the page about it is open. ESC stops it.
-- Versions that call each other send their number in bytes that older ones read over (`Note::Build` in `src/link/tunnel.rs`).
+- Versions that call each other send their number in bytes that older ones read over (`Note::Build` in `kit-link`).

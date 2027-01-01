@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes latest.json, which tells the game of every friend that there is a newer version, and signs it.
 # usage: UPDATE_KEY="$(cat key.pem)" offer.sh <version> <build> <folder with the zip files> <address of the release>
-# The game trusts nothing but this signature: src/update/fetch.rs reads what is written here.
+# The game trusts nothing but this signature: kit-update reads what is written here, and src/update.rs tests it.
 set -euo pipefail
 version=$1 build=$2 folder=$3 address=$4
 key_in_the_game=$(tr -d '[:space:]' < "$(dirname "$0")/../assets/update-key.txt")

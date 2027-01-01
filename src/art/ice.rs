@@ -13,10 +13,6 @@ use super::{
     wilds::{CONTAINER_HALF, STEEL},
 };
 
-/// Snow without any soot in it, blue wherever the sky does not reach.
-pub const FIRN: Ramp = [0x274a68, 0x4c7c9c, 0x83b1c9, 0xbcdcea, 0xf0fafc];
-/// Old ice, from its depth to its edge.
-pub const GLACIER: Ramp = [0x0f3350, 0x1f5f83, 0x3f93b4, 0x86cadd, 0xe2f8fb];
 /// What the frost has not covered of the rock.
 const SLATE: Ramp = [0x10161f, 0x1f2a37, 0x354556, 0x556a7c, 0x8198a7];
 

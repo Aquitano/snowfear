@@ -12,6 +12,11 @@ measure = ["bevy/debug", "bevy/trace", "dep:libc", "dep:tracing", "dep:wgpu"]
 
 [dependencies]
 # Without `2d_bevy_render`, which would also build animations, gizmos and post processing.
+# What the games share. `cargo update -p kit-look` takes the newest version of all four.
+kit-link = { git = "https://github.com/Aquitano/game-kit" }
+kit-look = { git = "https://github.com/Aquitano/game-kit" }
+kit-sound = { git = "https://github.com/Aquitano/game-kit" }
+kit-update = { git = "https://github.com/Aquitano/game-kit" }
 bevy = { version = "0.20.1", default-features = false, features = [
     "async_executor",
     "bevy_asset",
@@ -31,12 +36,10 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "webgl2",
     "x11",
 ] }
-claxon = "0.4"
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 tokio = { version = "1", features = ["sync", "io-util", "macros"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -44,48 +47,15 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_audio",
     "system_clipboard",
 ] }
-# For newer versions of the game: loads them, checks who made them, and opens them. All but zip are part
-# of tailcat-rust or Bevy anyway.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-ring = "0.17"
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# Finds the way to the computer of the other player. Look at what changed before taking a newer one.
-tailcat-rust = "=0.2.2"
 tokio = { version = "1", features = ["rt", "time"] }
 # Bevy uses these too. They are only named here for `measure`.
 tracing = { version = "0.1", optional = true }
 wgpu = { version = "30", default-features = false, features = ["noop"], optional = true }
 
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
-
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
-
-# On the web the browser mixes the sound, because Bevy's mixer would share a thread with the frames.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
-web-sys = { version = "0.3", features = [
-    "AudioBuffer",
-    "AudioBufferSourceNode",
-    "AudioContext",
-    "AudioContextOptions",
-    "AudioContextState",
-    "AudioDestinationNode",
-    "AudioNode",
-    "AudioParam",
-    "BiquadFilterNode",
-    "Document",
-    "Event",
-    "EventTarget",
-    "GainNode",
-    "StereoPannerNode",
-    "Storage",
-    "WaveShaperNode",
-    "Window",
-] }
+web-sys = { version = "0.3", features = ["Event", "EventTarget", "Storage", "Window"] }
 
 # Counts processor time for `measure`.
 [target.'cfg(target_os = "linux")'.dependencies]

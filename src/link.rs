@@ -1,81 +1,56 @@
-//! The connection to the computers of the others, as the game sees it: notes go out, news come in. The
-//! host has a line to each guest, and a guest has one to the host. Guests do not know each other's.
+//! What the computers of the players say to each other in the words of this game. `kit_link` carries it.
 
-#[cfg(target_arch = "wasm32")]
-mod browser;
-#[cfg_attr(target_arch = "wasm32", path = "link/browser_crew.rs")]
-pub mod crew;
-mod tunnel;
-
-use std::{
-    thread::JoinHandle,
-    time::{Duration, Instant},
-};
-
-use tokio::sync::mpsc::{Receiver, UnboundedSender};
+pub use kit_link::{LONGEST_DELAY, TO_THE_HOST, Why};
+use kit_link::{Rules, Wire};
 
 use crate::{
     controls::Deeds,
     legacy::{Legacy, Progress},
     run::SEATS,
-    update::Version,
+    update,
     wardrobe::Skin,
 };
 
-/// Steps until a key counts, at most.
-pub const LONGEST_DELAY: u32 = 15;
-/// The line of a guest to the host. The host counts its own from 1.
-pub const TO_THE_HOST: usize = 0;
-pub const CARD_BYTES: usize = 192;
+pub type Link = kit_link::Link<Online>;
+pub type News = kit_link::News<Online>;
+pub type Note = kit_link::Note<Online>;
 
-/// A map-based Tailcat invitation, padded to a fixed wire size. Never print its secret.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Card(pub [u8; CARD_BYTES]);
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Online;
 
-impl std::fmt::Debug for Card {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Card")
+impl Rules for Online {
+    const SEATS: usize = SEATS;
+    type Start = Start;
+    type Deeds = Deeds;
+    type Progress = Progress;
+
+    fn game() -> &'static kit_update::Game {
+        &update::GAME
+    }
+
+    fn session(start: &Start) -> u8 {
+        start.session
     }
 }
 
-pub const LIMIT: usize = 6;
+/// Friends to play with again.
+pub mod crew {
+    pub use kit_link::{Card, Edit, LIMIT, crew::Book};
 
-impl Card {
-    pub(super) fn new(code: &str) -> Self {
-        let mut card = Self([0; CARD_BYTES]);
-        card.0[..code.len()].copy_from_slice(code.as_bytes());
-        card
+    /// Run on a worker.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn edit(change: Edit, expected: Option<&Book>) -> anyhow::Result<Option<Book>> {
+        use anyhow::Context;
+        let shelf = kit_link::crew::Shelf {
+            folder: crate::volume::folder().context("no settings folder")?,
+            name: "Snowfear",
+        };
+        kit_link::crew::edit(&shelf, change, expected)
     }
 
-    pub(super) fn code(&self) -> anyhow::Result<&str> {
-        Ok(std::str::from_utf8(&self.0)?.trim_end_matches('\0'))
-    }
+    #[cfg(target_arch = "wasm32")]
+    pub use kit_link::crew::edit;
 }
-
-/// Stable call signs instead of sharing a login or computer name.
-fn name(key: [u8; 32]) -> String {
-    let names = [
-        "Pine", "Snow", "Hare", "Fox", "Owl", "Wolf", "Birch", "Elk", "Pike", "Crow", "Lynx",
-        "Ash", "Seal", "Oak", "Deer", "Bear",
-    ];
-    let [a, b, c, ..] = key;
-    format!(
-        "{} {:04X}",
-        names[usize::from(a % 16)],
-        u16::from_le_bytes([b, c])
-    )
-}
-
-#[derive(Clone, Copy)]
-pub enum Edit {
-    Read,
-    Prepare,
-    Add(Card),
-    Forget(usize),
-}
-
-/// How long the last words may take when the window closes.
-const GOODBYE: Duration = Duration::from_millis(400);
 
 /// Everybody begins in the same world, on the title page.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,158 +71,130 @@ pub struct Start {
     pub guests: [Progress; SEATS - 1],
 }
 
-/// Why somebody is not there any more.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Why {
-    Left,
-    /// Four are there already.
-    Full,
-    /// Their world was another one.
-    Differs,
-    /// Everybody has waited too long for them.
-    Silent,
-    /// They have said what the game never says.
-    Nonsense,
+fn take<const COUNT: usize>(bytes: &mut &[u8]) -> Option<[u8; COUNT]> {
+    let (first, rest) = bytes.split_first_chunk()?;
+    *bytes = rest;
+    Some(*first)
 }
 
-impl Why {
-    const ALL: [Why; 5] = [
-        Why::Left,
-        Why::Full,
-        Why::Differs,
-        Why::Silent,
-        Why::Nonsense,
-    ];
-}
+impl Wire for Start {
+    const LENGTH: usize = 12 + SEATS + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
 
-/// What the computers tell each other. Whatever belongs to a session has its number, because there may
-/// still be some of the last one on the way when the next one begins.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Note {
-    /// The number of the rules, and the version if it is a release.
-    Build(u64, Option<Version>),
-    Ping,
-    Pong,
-    /// Exchanged only between the host and a seated guest, outside the simulation.
-    Remember,
-    Card(Card),
-    /// A round is running. They come in when it is over. The host says it every second, and whoever is
-    /// still at the door answers with `Pong`.
-    Wait,
-    /// They cannot stay, and why.
-    Out(Why),
-    Start(Start),
-    /// What the one on this seat does in their next step. How many keys of the reader the sender has
-    /// in store only means something between the host and a guest.
-    Keys {
-        session: u8,
-        seat: usize,
-        deeds: Deeds,
-        in_store: u32,
-    },
-    /// From here on every key counts so many steps later, or sooner if it is less than nothing.
-    Shift {
-        session: u8,
-        steps: i8,
-    },
-    /// Nothing comes from this seat any more after what has come already. From there on every key counts
-    /// so many steps earlier, if whoever has left had the slowest line.
-    Left {
-        session: u8,
-        seat: usize,
-        why: Why,
-        sooner: u32,
-    },
-    /// What the world of the sender adds up to after this step.
-    Sum {
-        session: u8,
-        step: u32,
-        sum: u64,
-    },
-    /// What the one on this seat wears. Nothing but the picture depends on it.
-    Wears {
-        session: u8,
-        seat: usize,
-        wear: u8,
-    },
-    Bye,
-}
-
-impl Note {
-    /// The session it belongs to, if it belongs to one.
-    pub fn session(&self) -> Option<u8> {
-        match *self {
-            Note::Start(Start { session, .. })
-            | Note::Keys { session, .. }
-            | Note::Shift { session, .. }
-            | Note::Left { session, .. }
-            | Note::Sum { session, .. }
-            | Note::Wears { session, .. } => Some(session),
-            _ => None,
-        }
-    }
-}
-
-pub enum News {
-    Listing(usize, String),
-    Open(String),
-    /// The host waits. Whoever has this code can join.
-    Code(String),
-    /// Somebody with the same game is at the door, and this is how long it takes to them and back.
-    Here(usize, Duration, Progress),
-    Note(usize, Note),
-    /// A line of the host has ended, and why if it did not end by itself.
-    Lost(usize, Option<String>),
-    /// All of it is over, and why if it did not end by itself.
-    Gone(Option<String>),
-}
-
-pub struct Link {
-    out: Option<UnboundedSender<(usize, Note)>>,
-    news: Receiver<News>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Link {
-    /// The host ends a line with `Note::Bye`.
-    pub fn send(&self, line: usize, note: Note) {
-        if let Some(out) = &self.out {
-            // If the other end is gone, the news say so.
-            let _ = out.send((line, note));
+    fn write(self, to: &mut Vec<u8>) {
+        let small = |number: usize| u8::try_from(number).unwrap_or(u8::MAX);
+        let seats = self.seats.iter().rev();
+        let seats = seats.fold(0, |all, it| all << 1 | u8::from(*it));
+        to.push(self.session);
+        to.extend(self.seed.to_le_bytes());
+        to.extend([small(self.delay as usize), seats, small(self.you)]);
+        to.extend((self.skins).map(|skin| skin.map_or(u8::MAX, |skin| skin as u8)));
+        to.extend(self.legacy.pack());
+        for guest in self.guests {
+            to.extend(guest.pack());
         }
     }
 
-    pub fn hear(&mut self) -> Option<News> {
-        self.news.try_recv().ok()
+    fn read(mut bytes: &[u8]) -> Option<Self> {
+        let bytes = &mut bytes;
+        let [session] = take(bytes)?;
+        let seed = u64::from_le_bytes(take(bytes)?);
+        let [delay, seats, you] = take(bytes)?;
+        let skins = take::<SEATS>(bytes)?.map(|id| Skin::ALL.get(usize::from(id)).copied());
+        let legacy = Legacy::unpack(take(bytes)?)?;
+        let mut guests = [Progress::default(); SEATS - 1];
+        for guest in &mut guests {
+            *guest = Progress::unpack(&take::<{ Progress::LENGTH }>(bytes)?)?;
+        }
+        Some(Self {
+            session,
+            seed,
+            delay: u32::from(delay),
+            seats: std::array::from_fn(|who| seats >> who & 1 == 1),
+            skins,
+            you: Some(usize::from(you)).filter(|you| *you < SEATS)?,
+            legacy,
+            guests,
+        })
+    }
+}
+
+impl Wire for Deeds {
+    const LENGTH: usize = Deeds::LENGTH;
+
+    fn write(self, to: &mut Vec<u8>) {
+        to.extend(Deeds::write(self));
     }
 
-    /// An end with nothing behind it yet: what is sent comes out, and what goes in is heard.
-    #[cfg(test)]
-    pub fn loose() -> (
-        Self,
-        tokio::sync::mpsc::UnboundedReceiver<(usize, Note)>,
-        tokio::sync::mpsc::Sender<News>,
-    ) {
-        let (out, notes) = tokio::sync::mpsc::unbounded_channel();
-        let (tell, news) = tokio::sync::mpsc::channel(10_000);
-        let link = Self {
-            out: Some(out),
-            news,
-            thread: None,
+    fn read(bytes: &[u8]) -> Option<Self> {
+        Some(Deeds::read(bytes.try_into().ok()?))
+    }
+}
+
+impl Wire for Progress {
+    const LENGTH: usize = Progress::LENGTH;
+
+    fn write(self, to: &mut Vec<u8>) {
+        to.extend(self.pack());
+    }
+
+    fn read(bytes: &[u8]) -> Option<Self> {
+        Progress::unpack(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arms::Gun;
+
+    fn arrives<T: Wire>(what: T) {
+        let mut bytes = Vec::new();
+        what.write(&mut bytes);
+        assert_eq!(bytes.len(), T::LENGTH, "{what:?}");
+        assert_eq!(T::read(&bytes), Some(what));
+    }
+
+    #[test]
+    fn a_start_and_all_that_somebody_does_arrive_as_they_were() {
+        let guest = |who: usize| {
+            let mut bytes = [0; Progress::LENGTH];
+            bytes[0] = who as u8;
+            Progress::unpack(&bytes).unwrap()
         };
-        (link, notes, tell)
-    }
-}
-
-impl Drop for Link {
-    /// Without a moment for the last words the other players would wait for somebody who has closed
-    /// the window.
-    fn drop(&mut self) {
-        self.out = None;
-        let Some(thread) = &self.thread else { return };
-        let since = Instant::now();
-        while !thread.is_finished() && since.elapsed() < GOODBYE {
-            std::thread::sleep(Duration::from_millis(5));
+        arrives(guest(2));
+        arrives(Start {
+            session: 255,
+            seed: u64::MAX - 7,
+            delay: 5,
+            seats: [true, false, true, true],
+            guests: std::array::from_fn(guest),
+            skins: [Some(Skin::Lineman), None, Some(Skin::Drifter), None],
+            you: 3,
+            legacy: Legacy {
+                rounds: 4,
+                line: 1,
+                skin: Some(Skin::Hunter),
+                gun: Some(Gun::Scattergun),
+                best_level: 9,
+                given_up: 2,
+                ..Legacy::default()
+            },
+        });
+        let mut rng = fastrand::Rng::with_seed(3);
+        for _ in 0..1000 {
+            arrives(Deeds::any(&mut rng));
         }
+    }
+
+    #[test]
+    fn nonsense_is_no_start_and_no_panic() {
+        let mut rng = fastrand::Rng::with_seed(5);
+        for _ in 0..20_000 {
+            let bytes: Vec<u8> = (0..<Start as Wire>::LENGTH).map(|_| rng.u8(..)).collect();
+            assert!(Start::read(&bytes).is_none_or(|start| start.you < SEATS));
+            let bytes: Vec<u8> = (0..Deeds::LENGTH).map(|_| rng.u8(..)).collect();
+            assert!(<Deeds as Wire>::read(&bytes).is_some());
+        }
+        assert!(Start::read(&[1]).is_none());
     }
 }

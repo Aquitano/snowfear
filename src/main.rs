@@ -13,7 +13,6 @@ mod choices;
 mod cold;
 mod controls;
 mod country;
-mod dice;
 mod draught;
 mod dread;
 mod effects;
@@ -64,7 +63,6 @@ mod salvage;
 mod scenery;
 mod settings;
 mod sickbed;
-mod sky;
 mod snow;
 mod sound;
 mod spots;
@@ -97,6 +95,7 @@ use bevy::{
     ui::UiSystems,
     window::WindowResolution,
 };
+use kit_look::{dice, sky};
 
 use art::{Art, creatures::Creatures, figures::Figures};
 use choices::Begin;
@@ -122,7 +121,7 @@ struct Playing;
 
 fn main() {
     #[cfg(not(target_arch = "wasm32"))]
-    if update::say_version() {
+    if update::say_version(&update::GAME) {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -303,7 +302,7 @@ fn rules(app: &mut App) {
         .insert_resource(Run::new(1, Legacy::load()))
         .init_resource::<Party>()
         .init_resource::<Others>()
-        .init_resource::<update::Updater>()
+        .insert_resource(update::Updater::of(&update::GAME))
         .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
         .init_resource::<Extras>()

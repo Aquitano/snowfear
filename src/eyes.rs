@@ -20,6 +20,8 @@ use bevy::{
     window::PrimaryWindow,
 };
 
+pub use kit_look::light::{EyeCamera, NEAR};
+
 use crate::{
     choices::Begin,
     effects::Effects,
@@ -44,11 +46,6 @@ pub enum Eyes {
     /// Out of the head of the player.
     Own,
 }
-
-/// Marks the camera.
-#[derive(Component)]
-pub struct EyeCamera;
-
 /// Where somebody looks.
 #[derive(Resource)]
 pub struct Gaze {
@@ -188,8 +185,6 @@ const WARMS_UP: f32 = 0.25;
 const NARROW: f32 = 0.04;
 /// Tiles from the left to the right edge of a tile on the flat picture, for each of its pixels.
 const PIXEL: f32 = 1.0 / 22.6;
-/// Before the camera, in tiles.
-pub const NEAR: f32 = 0.05;
 
 pub struct EyesPlugin;
 

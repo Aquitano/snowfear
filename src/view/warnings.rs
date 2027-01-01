@@ -12,7 +12,8 @@ use crate::{
     iso::Pos,
     stops::Stop,
 };
-use bevy::{prelude::*, render::render_resource::ShaderType};
+use bevy::prelude::*;
+use kit_look::light::{STRIKES, Strike, Warnings};
 
 pub(super) type Signals<'w, 's> = (
     Query<
@@ -28,139 +29,104 @@ pub(super) type Signals<'w, 's> = (
     Query<'w, 's, (&'static Pos, &'static Released)>,
 );
 
-// At most six jets of the vessel or its beam, and with them a few rods or
-// lanes of the crane. Leave room for the floor marks from broken equipment.
-// Hostile strikes always have first claim on the buffer.
-const STRIKES: usize = 16;
-const WALLS: usize = 96;
-
-#[derive(ShaderType, Debug, Default, Clone, Copy)]
-struct Strike {
-    /// Origin, inner and outer radius (or half-width and length) in tiles.
-    shape: Vec4,
-    /// Direction along a lane, style and elapsed fraction.
-    trace: Vec4,
-}
-
-impl Strike {
-    fn new(at: Vec2, hit: &Omen, signal: Signal, duration: f32) -> Self {
-        let (axis, inner, outer) = match hit.reach {
-            Reach::Circle(far) => (Vec2::ZERO, 0., far),
-            Reach::Ring(near, far) => (Vec2::ZERO, near, far),
-            Reach::Lane { along, half } => (along.normalize_or_zero(), half, along.length()),
-        };
-        let style = match signal {
-            Signal::Rail => 1.,
-            Signal::Wave => 2.,
-            Signal::Plunger => 3.,
-            Signal::Dive => 4.,
-            Signal::Weld => 5.,
-            Signal::Steam => 4.,
-            Signal::Beam => 16.,
-            Signal::Hammer => 17.,
-            Signal::Heat => 18.,
-        };
-        let t = (1. - hit.left / duration).clamp(0., 1.);
-        Self {
-            shape: at.extend(inner).extend(outer),
-            trace: axis.extend(style).extend(t),
-        }
-    }
-
-    fn equipment(at: Vec2, effect: (Stop, f32, f32)) -> Option<Self> {
-        use Stop::*;
-        let (stop, radius, age) = effect;
-        let style = match stop {
-            Village => 6.,
-            Lake => 7.,
-            Ward => 8.,
-            Laboratory => 9.,
-            Glasshouse => 10.,
-            Halt | Caravan => 11.,
-            Pit => 12.,
-            DrillCamp => 13.,
-            IceShelf => 14.,
-            Signals | TowerBlock | Array => 15.,
-            _ => return None,
-        };
-        Some(Self {
-            shape: at.extend(0.).extend(radius),
-            trace: Vec4::new(0., 0., style, age),
-        })
-    }
-
-    fn screened(&self) -> bool {
-        self.shape.z > 0. || (6. ..17.).contains(&self.trace.z)
-    }
-
-    /// Reject walls too far away to block any part of the strike.
-    /// Include the safe centre of a ring, as it can contain cover too.
-    fn reaches(&self, wall: Rect) -> bool {
-        let at = self.shape.xy();
-        let way = self.trace.xy();
-        if way == Vec2::ZERO {
-            return self.screened()
-                && at.distance_squared(at.clamp(wall.min, wall.max)) <= self.shape.w.powi(2);
-        }
-        let side = way.perp();
-        // Test the wall's axes as well as the rail's. A long train wall
-        // can span both projections from the other side of the district.
-        let end = at + way * self.shape.w;
-        let width = side.abs() * self.shape.z;
-        if wall.max.cmplt(at.min(end) - width).any() || wall.min.cmpgt(at.max(end) + width).any() {
-            return false;
-        }
-        let offset = wall.center() - at;
-        let extent = wall.half_size();
-        let along = offset.dot(way);
-        let extra = extent.dot(way.abs());
-        along >= -extra
-            && along <= self.shape.w + extra
-            && offset.dot(side).abs() <= self.shape.z + extent.dot(side.abs())
+fn strike_at(at: Vec2, hit: &Omen, signal: Signal, duration: f32) -> Strike {
+    let (axis, inner, outer) = match hit.reach {
+        Reach::Circle(far) => (Vec2::ZERO, 0., far),
+        Reach::Ring(near, far) => (Vec2::ZERO, near, far),
+        Reach::Lane { along, half } => (along.normalize_or_zero(), half, along.length()),
+    };
+    let style = match signal {
+        Signal::Rail => 1.,
+        Signal::Wave => 2.,
+        Signal::Plunger => 3.,
+        Signal::Dive => 4.,
+        Signal::Weld => 5.,
+        Signal::Steam => 4.,
+        Signal::Beam => 16.,
+        Signal::Hammer => 17.,
+        Signal::Heat => 18.,
+    };
+    let t = (1. - hit.left / duration).clamp(0., 1.);
+    Strike {
+        shape: at.extend(inner).extend(outer),
+        trace: axis.extend(style).extend(t),
     }
 }
 
-#[derive(ShaderType, Debug, Clone)]
-pub(super) struct Floor {
-    counts: Vec4,
-    strikes: [Strike; STRIKES],
-    walls: [Vec4; WALLS],
+fn equipment_at(at: Vec2, effect: (Stop, f32, f32)) -> Option<Strike> {
+    use Stop::*;
+    let (stop, radius, age) = effect;
+    let style = match stop {
+        Village => 6.,
+        Lake => 7.,
+        Ward => 8.,
+        Laboratory => 9.,
+        Glasshouse => 10.,
+        Halt | Caravan => 11.,
+        Pit => 12.,
+        DrillCamp => 13.,
+        IceShelf => 14.,
+        Signals | TowerBlock | Array => 15.,
+        _ => return None,
+    };
+    Some(Strike {
+        shape: at.extend(0.).extend(radius),
+        trace: Vec4::new(0., 0., style, age),
+    })
 }
 
-impl Default for Floor {
-    fn default() -> Self {
-        Self {
-            counts: Vec4::ZERO,
-            strikes: [Strike::default(); STRIKES],
-            walls: [Vec4::ZERO; WALLS],
-        }
+fn is_screened(strike: &Strike) -> bool {
+    strike.shape.z > 0. || (6. ..17.).contains(&strike.trace.z)
+}
+
+/// Reject walls too far away to block any part of the strike.
+/// Include the safe centre of a ring, as it can contain cover too.
+fn reaches(strike: &Strike, wall: Rect) -> bool {
+    let at = strike.shape.xy();
+    let way = strike.trace.xy();
+    if way == Vec2::ZERO {
+        return is_screened(strike)
+            && at.distance_squared(at.clamp(wall.min, wall.max)) <= strike.shape.w.powi(2);
     }
+    let side = way.perp();
+    // Test the wall's axes as well as the rail's. A long train wall
+    // can span both projections from the other side of the district.
+    let end = at + way * strike.shape.w;
+    let width = side.abs() * strike.shape.z;
+    if wall.max.cmplt(at.min(end) - width).any() || wall.min.cmpgt(at.max(end) + width).any() {
+        return false;
+    }
+    let offset = wall.center() - at;
+    let extent = wall.half_size();
+    let along = offset.dot(way);
+    let extra = extent.dot(way.abs());
+    along >= -extra
+        && along <= strike.shape.w + extra
+        && offset.dot(side).abs() <= strike.shape.z + extent.dot(side.abs())
 }
 
-impl Floor {
-    pub fn gather(&mut self, ground: &Ground, (signals, equipment): Signals) {
-        self.counts = Vec4::ZERO;
-        for (i, (pos, hit, signal, duration)) in signals.iter().take(STRIKES).enumerate() {
-            self.strikes[i] = Strike::new(pos.tile, hit, *signal, duration.0);
-            self.counts.x += 1.;
-        }
-        let start = self.counts.x as usize;
-        let marks = equipment
-            .iter()
-            .filter_map(|(pos, wave)| Strike::equipment(pos.tile, wave.footprint()));
-        for (slot, mark) in self.strikes[start..].iter_mut().zip(marks) {
-            *slot = mark;
-            self.counts.x += 1.;
-        }
-        let strikes = &self.strikes[..self.counts.x as usize];
-        if strikes.iter().any(Strike::screened) {
-            self.counts.y = blockers(ground, strikes, &mut self.walls) as f32;
-        }
+pub(super) fn gather(floor: &mut Warnings, ground: &Ground, (signals, equipment): Signals) {
+    floor.counts = Vec4::ZERO;
+    for (i, (pos, hit, signal, duration)) in signals.iter().take(STRIKES).enumerate() {
+        floor.strikes[i] = strike_at(pos.tile, hit, *signal, duration.0);
+        floor.counts.x += 1.;
+    }
+    let start = floor.counts.x as usize;
+    let marks = equipment
+        .iter()
+        .filter_map(|(pos, wave)| equipment_at(pos.tile, wave.footprint()));
+    for (slot, mark) in floor.strikes[start..].iter_mut().zip(marks) {
+        *slot = mark;
+        floor.counts.x += 1.;
+    }
+    let strikes = &floor.strikes[..floor.counts.x as usize];
+    if strikes.iter().any(is_screened) {
+        floor.counts.y = blockers(ground, strikes, &mut floor.walls) as f32;
     }
 }
 
 fn blockers(ground: &Ground, strikes: &[Strike], walls: &mut [Vec4]) -> usize {
-    let nearby = |wall: &Rect| strikes.iter().any(|strike| strike.reaches(*wall));
+    let nearby = |wall: &Rect| strikes.iter().any(|strike| reaches(strike, *wall));
     let mut count = 0;
     for wall in ground.hull().filter(nearby) {
         walls[count] = Vec4::new(wall.min.x, wall.min.y, wall.max.x, wall.max.y);
@@ -197,10 +163,12 @@ fn blockers(ground: &Ground, strikes: &[Strike], walls: &mut [Vec4]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use kit_look::light::WALLS;
+
     use super::*;
 
     fn warn(at: Vec2, reach: Reach, kind: Signal) -> Strike {
-        Strike::new(
+        strike_at(
             at,
             &Omen {
                 reach,
@@ -244,7 +212,7 @@ mod tests {
     #[test]
     fn a_wall_cuts_off_the_spilled_net_even_though_its_centre_is_filled() {
         let at = Vec2::new(11.5, 15.5);
-        let net = Strike::equipment(at, (Stop::Lake, 2.85, 0.5)).unwrap();
+        let net = equipment_at(at, (Stop::Lake, 2.85, 0.5)).unwrap();
         assert_eq!(net.shape, Vec4::new(11.5, 15.5, 0., 2.85));
         assert_eq!(net.trace, Vec4::new(0., 0., 7., 0.5));
         let mut ground = Ground::default();
