@@ -26,14 +26,11 @@ jobs:
           rustc --version | grep -qF 'rustc 1.100.1 ' && exit
           rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
           rustup default 1.100.1
-      - uses: ./.github/actions/game-kit
-        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: lint-check }
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
-      # The cache is open to forks, and the code of game-kit is not.
-      - if: always()
-        run: rm -rf ~/.cargo/git/db/game-kit-* ~/.cargo/git/checkouts/game-kit-*
 
   # Compiles the tests once. Then several computers share them.
   build:
@@ -47,18 +44,16 @@ jobs:
           rustc --version | grep -qF 'rustc 1.100.1 ' && exit
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
-      - uses: ./.github/actions/game-kit
-        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: test-check }
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       # Without the notes for a debugger the file is a fifth of the size. A failed test still names its line.
       - run: |
           cargo test --no-run --locked --message-format=json-render-diagnostics > built.json
           strip --strip-debug -o tests "$(jq -r 'select(.executable and .profile.test).executable' built.json)"
       - uses: actions/upload-artifact@v7
         with: { name: tests, path: tests, compression-level: 1, retention-days: 1 }
-      - if: always()
-        run: rm -rf ~/.cargo/git/db/game-kit-* ~/.cargo/git/checkouts/game-kit-*
 
   test:
     name: test ${{ matrix.part }}

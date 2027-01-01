@@ -47,13 +47,13 @@ jobs:
           echo "55daad8f5c26263a94a08202784bc959d6001f361fc6a9a915ffaf2be44572cb  $RUNNER_TEMP/xwin.tgz" | shasum -a 256 -c
           tar xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP"
           printf '%s\n' "$RUNNER_TEMP" "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/game-kit
-        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: "${{ matrix.kind }}"
           save-if: "${{ github.ref_type == 'branch' }}"
           cache-directories: xwin
+      - uses: ./.github/actions/game-kit
+        with: { key: "${{ secrets.GAME_KIT_KEY }}" }
       - run: ${{ matrix.cargo }} build --release --locked
         if: matrix.kind == 'game'
       - name: Pack for Windows
@@ -88,12 +88,13 @@ jobs:
         run: |
           ${{ matrix.cargo }} test --no-run --profile measure --locked --message-format=json > built.json
           cp "$(jq -r 'select(.executable and .profile.test).executable' built.json)" tests.exe
+          # The tests of the updates are in game-kit, which Cargo has loaded by now.
+          ${{ matrix.cargo }} test --no-run --locked -p kit-update --target-dir "$RUNNER_TEMP/kit" \
+            --manifest-path "$(echo ~/.cargo/git/checkouts/game-kit-*/*/Cargo.toml)" --message-format=json > built.json
+          cp "$(jq -r 'select(.executable and .profile.test).executable' built.json)" updates.exe
       - uses: actions/upload-artifact@v7
         if: matrix.kind == 'tests'
-        with: { name: "tests-${{ matrix.name }}", path: tests.exe }
-      # The cache is open to forks, and the code of game-kit is not.
-      - if: always()
-        run: rm -rf ~/.cargo/git/db/game-kit-* ~/.cargo/git/checkouts/game-kit-*
+        with: { name: "tests-${{ matrix.name }}", path: "*.exe" }
   try:
     needs: build
     strategy:
@@ -124,8 +125,10 @@ jobs:
         with: { name: "version-${{ matrix.name }}", path: "version-*.txt" }
       - name: Play at random and write down what the world was like, and replace a running program
         run: |
-          chmod +x tests-${{ matrix.name }}/tests.exe
-          tests-${{ matrix.name }}/tests.exe --nocapture two_computers_stay_in_the_same_world update:: | tee log.txt
+          chmod +x tests-${{ matrix.name }}/*.exe
+          tests-${{ matrix.name }}/tests.exe --nocapture two_computers_stay_in_the_same_world | tee log.txt
+          tests-${{ matrix.name }}/updates.exe | tee updates.txt
+          grep -q 'a_running_program_is_replaced.* ok' updates.txt
           grep '^world' log.txt | sort > worlds-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v7
         with: { name: "worlds-${{ matrix.name }}", path: "worlds-*.txt" }
